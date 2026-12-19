@@ -1,0 +1,12 @@
+{
+  "attractions": [
+    {"id":"11","name":"湖畔步道","openTime":"08:00-17:00","tags":"自然风光","position":[120.15,30.25],"price":0},
+    {"id":"12","name":"南岸展馆","openTime":"09:00-17:00","tags":"历史文化","position":[120.16,30.25],"price":20},
+    {"id":"13","name":"茶园","openTime":"08:30-16:00","price":30},
+    {"id":"14","name":"运河古街","openTime":"09:00-19:00","price":10}
+  ],
+  "hotels": [
+    {"id":"81","name":"湖滨客舍","price":300},
+    {"id":"82","name":"茶山小院","price":350}
+  ]
+}

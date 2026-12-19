@@ -1,0 +1,14 @@
+id:1
+event:ready
+data:""
+
+id:2
+event:delta
+data:"第一晚住湖滨客舍"
+
+id:3
+event:cancelled
+data:"已取消回复"
+
+
+: end

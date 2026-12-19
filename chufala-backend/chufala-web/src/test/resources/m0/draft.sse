@@ -1,0 +1,14 @@
+id:1
+event:ready
+data:""
+
+id:2
+event:bookingDraft
+data:"{\"draftId\":\"00000000-0000-4000-8000-000000000017\",\"hotelId\":\"81\",\"roomTypeId\":\"820\",\"roomType\":\"湖景双床房\",\"checkIn\":\"2030-04-01\",\"checkOut\":\"2030-04-03\",\"roomCount\":1,\"totalPrice\":600,\"expiresAt\":1901203500000}"
+
+id:3
+event:complete
+data:""
+
+
+: end

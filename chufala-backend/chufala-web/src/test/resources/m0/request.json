@@ -1,0 +1,11 @@
+{
+  "destination": "杭州",
+  "people": 2,
+  "startDate": "2030-04-01",
+  "dayNum": 3,
+  "preferences": ["历史文化", "自然风光"],
+  "budget": 2000,
+  "roomCount": 1,
+  "checkIn": "2030-04-01",
+  "checkOut": "2030-04-03"
+}

@@ -1,0 +1,14 @@
+id:1
+event:ready
+data:""
+
+id:2
+event:delta
+data:"杭州"
+
+id:3
+event:failed
+data:"回复中断，请稍后重试"
+
+
+: end

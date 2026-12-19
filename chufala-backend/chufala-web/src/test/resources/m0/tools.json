@@ -1,0 +1,11 @@
+{
+  "weather": {
+    "forecasts": [{"casts":[
+      {"date":"2030-03-31","dayweather":"大雨","nighttemp":"5","daytemp":"11"},
+      {"date":"2030-04-03","dayweather":"小雨","nighttemp":"11","daytemp":"17"},
+      {"date":"2030-04-01","dayweather":"晴天","nighttemp":"12","daytemp":"21"},
+      {"date":"2030-04-02","dayweather":"多云","nighttemp":"13","daytemp":"20"}
+    ]}]
+  },
+  "bookingDraft": {"draftId":"00000000-0000-4000-8000-000000000017","hotelId":"81","roomTypeId":"820","roomType":"湖景双床房","checkIn":"2030-04-01","checkOut":"2030-04-03","roomCount":1,"totalPrice":600,"expiresAt":1901203500000}
+}
