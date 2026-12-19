@@ -15,7 +15,7 @@
 
 | 场景 | 设计与实现 | 代码入口 |
 | --- | --- | --- |
-| AI 行程规划 | 用 LangGraph4j 将候选数据、行程、天气、路程、酒店和预算组织成六节点流水线；任务交给专用线程池异步执行，完成后保存历史结果。 | [AgentService](chufala-backend/chufala-web/src/main/java/com/hope/chufala/agent/AgentService.java) |
+| AI 行程规划 | Java 逐步调度候选、行程、天气、路程、酒店和预算。默认使用 Java 节点，可选 Python 规划。按节点保存检查点，按任务编号写入唯一历史。 | [AgentService](chufala-backend/chufala-web/src/main/java/com/hope/chufala/agent/AgentService.java) |
 | 长任务可观测性 | Redis 保存规划任务与事件；SSE 推送阶段进度，支持 `Last-Event-ID` 补发，并校验任务所属用户。聊天流也有独立的事件续传机制。 | [进度流管理](chufala-backend/chufala-web/src/main/java/com/hope/chufala/infra/stream/PlanProgressStreamManager.java) · [聊天流管理](chufala-backend/chufala-web/src/main/java/com/hope/chufala/infra/stream/ChatStreamManager.java) |
 | 热点查询与分页 | 列表采用游标分页；景点首页使用 Caffeine + Redis 两级缓存，更新时通过版本切换和 Redis 通知失效；详情查询包含空值缓存、逻辑过期与异步重建。 | [景点列表缓存](chufala-backend/chufala-web/src/main/java/com/hope/chufala/infra/cache/AttractionListCache.java) · [缓存工具](chufala-backend/chufala-web/src/main/java/com/hope/chufala/infra/cache/CacheClient.java) |
 | 酒店库存与超时关单 | 下单在事务中按入住日期逐晚条件扣库存，任一晚不足即回滚；订单提交后投递 RabbitMQ 延迟消息，定时任务兜底。取消前查询并关闭渠道侧待支付交易，避免本地释放库存后支付仍能完成。 | [酒店订单服务](chufala-backend/chufala-web/src/main/java/com/hope/chufala/service/impl/HotelOrderServiceImpl.java) · [关单保护](chufala-backend/chufala-web/src/main/java/com/hope/chufala/service/impl/HotelPaymentCloseGuard.java) |
@@ -48,7 +48,7 @@ flowchart LR
 
 ```text
 .
-├── chufala-ai/                   可选的内部景点选择服务与 v1 契约
+├── chufala-ai/                   可选的内部规划服务与 v1 契约
 ├── chufala-frontend/             Vue 前端与可选的分享截图服务
 ├── chufala-backend/
 │   ├── chufala-common/           通用模型、工具与异常处理
@@ -110,11 +110,17 @@ npm run dev
 
 默认前端地址为 `http://localhost:8881`，`/api` 代理到后端 `http://localhost:9010`。本地 HTTPS 需要另行配置，参见[证书说明](chufala-frontend/HTTPS_CERT_GUIDE.md)。前端的分享截图服务位于 [`chufala-frontend/server`](chufala-frontend/server)，需要时单独安装依赖并运行 `node index.js`（默认端口 `3000`）。
 
-### 可选的 Python 景点选择
+### 可选的 Python 规划服务
 
-默认使用 Java 做规划和聊天，无需启动 Python。要单独验证跨语言选点，先按 [内部服务说明](chufala-ai/README.md) 启动 FastAPI，检查 `GET /ready`。Java 进程设置 `AI_PLANNING_SELECTOR=python`、`AI_INTERNAL_URL`（默认 `http://127.0.0.1:8010`），并使用与 Python 相同的 `AI_INTERNAL_TOKEN`。模板见 [application.yml.example](chufala-backend/chufala-web/src/main/resources/application.yml.example)。已有配置请同步模板中的日志级别，避免 SDK 输出原文。
+规划和聊天默认均由 Java 执行。启用 Python 前按 [内部服务说明](chufala-ai/README.md) 启动 FastAPI，检查 `GET /ready`。为 Java 配置 `AI_INTERNAL_URL`（默认 `http://127.0.0.1:8010`）及双方共用的 `AI_INTERNAL_TOKEN`。已有配置请同步 [后端模板](chufala-backend/chufala-web/src/main/resources/application.yml.example) 的规划选项和日志级别。
 
-切换前先等当前规划结束，重启 Java 使配置生效。Python 只返回候选编号和提示，后续校验、保存和进度仍由 Java 完成。上游出错时本次任务失败，不会切换到其他模型。恢复 `AI_PLANNING_SELECTOR=java` 并重启 Java 后即可独立运行。离线测试见 [跨语言回放](chufala-backend/M1.md)。
+| AI_PLANNING_ENGINE | AI_PLANNING_SELECTOR | 新规划 |
+| --- | --- | --- |
+| java | java | 全程 Java，默认无需 Python |
+| java | python | 仅选点使用 Python，见 [M1 回放](chufala-backend/M1.md) |
+| python | 忽略 | [六节点 Python 规划](chufala-backend/M2.md)，Java 负责业务数据、保存和进度 |
+
+重启 Java 后开关对新任务生效。回退时把两个开关都设为 `java`，保留原有服务地址、凭证和 Python 进程直至在途任务结束。已创建的任务按原工作流恢复。聊天同样从 Java 入口使用，本次开关不影响聊天。
 
 ### 验证与测试
 
