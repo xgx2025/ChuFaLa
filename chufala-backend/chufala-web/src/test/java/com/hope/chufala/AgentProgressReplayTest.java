@@ -1,5 +1,7 @@
 package com.hope.chufala;
 
+import com.hope.chufala.agent.PlanningService;
+
 import com.hope.chufala.agent.AgentTask;
 import com.hope.chufala.agent.TaskStatus;
 import com.hope.chufala.common.util.ThreadLocalUtils;
@@ -31,8 +33,7 @@ class AgentProgressReplayTest {
         AgentTask task = new AgentTask("task-1", 7L, null, TaskStatus.COMPLETED);
         task.setResult(result);
         when(queue.getTask("task-1")).thenReturn(task);
-        ReflectionTestUtils.setField(controller, "planTaskStore", queue);
-        ReflectionTestUtils.setField(controller, "planProgressStreamManager", sse);
+        ReflectionTestUtils.setField(controller, "planning", new PlanningService(null, queue, sse, null));
         Claims claims = Jwts.claims();
         claims.put("userId", 7L);
         ThreadLocalUtils.set(claims);
@@ -51,8 +52,7 @@ class AgentProgressReplayTest {
         PlanProgressStreamManager sse = mock(PlanProgressStreamManager.class);
         AgentTask task = new AgentTask("task-2", 7L, null, TaskStatus.FAILED);
         when(queue.getTask("task-2")).thenReturn(task);
-        ReflectionTestUtils.setField(controller, "planTaskStore", queue);
-        ReflectionTestUtils.setField(controller, "planProgressStreamManager", sse);
+        ReflectionTestUtils.setField(controller, "planning", new PlanningService(null, queue, sse, null));
         Claims claims = Jwts.claims();
         claims.put("userId", 7L);
         ThreadLocalUtils.set(claims);
@@ -71,8 +71,7 @@ class AgentProgressReplayTest {
         PlanProgressStreamManager sse = mock(PlanProgressStreamManager.class);
         AgentTask task = new AgentTask("task-3", 7L, null, TaskStatus.PROCESSING);
         when(queue.getTask("task-3")).thenReturn(task);
-        ReflectionTestUtils.setField(controller, "planTaskStore", queue);
-        ReflectionTestUtils.setField(controller, "planProgressStreamManager", sse);
+        ReflectionTestUtils.setField(controller, "planning", new PlanningService(null, queue, sse, null));
         Claims claims = Jwts.claims();
         claims.put("userId", 7L);
         ThreadLocalUtils.set(claims);
@@ -91,8 +90,7 @@ class AgentProgressReplayTest {
         PlanProgressStreamManager sse = mock(PlanProgressStreamManager.class);
         when(queue.getTask("task-4")).thenReturn(
                 new AgentTask("task-4", 8L, null, TaskStatus.PROCESSING));
-        ReflectionTestUtils.setField(controller, "planTaskStore", queue);
-        ReflectionTestUtils.setField(controller, "planProgressStreamManager", sse);
+        ReflectionTestUtils.setField(controller, "planning", new PlanningService(null, queue, sse, null));
         Claims claims = Jwts.claims();
         claims.put("userId", 7L);
         ThreadLocalUtils.set(claims);

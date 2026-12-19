@@ -162,4 +162,5 @@ deepseek:
 logging:
   level:
     root: INFO
-    org.springframework.ai: DEBUG
+    # 避免 SDK 转换失败时将模型原文或请求体写入日志
+    org.springframework.ai: "OFF"

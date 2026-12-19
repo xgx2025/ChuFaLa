@@ -1,5 +1,12 @@
 package com.hope.chufala;
 
+import com.hope.chufala.agent.PlanningService;
+import com.hope.chufala.agent.ChatService;
+import com.hope.chufala.agent.ChatTools;
+import com.hope.chufala.agent.JavaChatEngine;
+import com.hope.chufala.agent.ModelPolicy;
+import java.util.Map;
+
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.hope.chufala.agent.AgentTask;
 import com.hope.chufala.agent.TaskStatus;
@@ -56,7 +63,7 @@ class PlanHistoryResultTest {
         ThreadLocalUtils.set(claims);
         setField(history, "planHistoryMapper", mapper);
         setField(controller, "planHistoryService", history);
-        setField(controller, "planTaskStore", tasks);
+        setField(controller, "planning", new PlanningService(null, tasks, null, history));
         when(mapper.insert(any(PlanHistory.class))).thenAnswer(call -> {
             if (!row.compareAndSet(null, call.getArgument(0))) throw new DuplicateKeyException("task_id");
             return 1;
@@ -152,16 +159,12 @@ class PlanHistoryResultTest {
             var message = new AssistantMessage(grounded ? answer : "未获取选中的行程");
             return Flux.just(new ChatResponse(List.of(new Generation(message))));
         });
-        setField(controller, "chatStreamManager", streams);
-        setField(controller, "aiConversationService", conversations);
-        setField(controller, "defaultChatClient", ChatClient.create(model));
-        setField(controller, "chatMemoryAdvisor",
-                MessageChatMemoryAdvisor.builder(MessageWindowChatMemory.builder().build()).build());
-        setField(controller, "orderTools", new OrderTools());
-        setField(controller, "attractionTools", new AttractionTools());
-        setField(controller, "hotelInfoTools", new HotelInfoTools());
-        setField(controller, "userInfoTools", new UserInfoTools());
-        setField(controller, "otherTools", new TimeTools());
+        var tools = new ChatTools(streams, new OrderTools(), new AttractionTools(),
+                new UserInfoTools(), new HotelInfoTools(), new TimeTools());
+        var engine = new JavaChatEngine(Map.of("qwen", ChatClient.create(model)),
+                MessageChatMemoryAdvisor.builder(MessageWindowChatMemory.builder().build()).build(), tools);
+        setField(controller, "chats", new ChatService(engine, new ModelPolicy(null), history, conversations,
+                null, null, streams));
         var chat = new ChatRequest();
         chat.setConversationId("41");
         chat.setMessage("住哪，预算还缺什么？");

@@ -27,7 +27,7 @@ import org.springframework.stereotype.Service;
 /** 按节点保存候选和行程快照，重启时从第一个未完成的节点继续。 */
 @Slf4j
 @Service
-public class AgentService {
+public class AgentService implements TravelPlanningEngine {
     @Autowired
     private FetchCandidatesNode fetchCandidatesNode;
     @Autowired
@@ -52,6 +52,7 @@ public class AgentService {
 
     private record Step(String name, NodeAction<TravelPlanState> action) {}
 
+    @Override
     @Async("planExecutor")
     public void planTravel(String taskId, Long userId) {
         long started = System.currentTimeMillis();

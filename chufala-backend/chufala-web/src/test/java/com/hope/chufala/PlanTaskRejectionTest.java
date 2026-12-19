@@ -1,5 +1,7 @@
 package com.hope.chufala;
 
+import com.hope.chufala.agent.PlanningService;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hope.chufala.agent.AgentService;
 import com.hope.chufala.common.constant.ResultCode;
@@ -72,8 +74,7 @@ class PlanTaskRejectionTest {
                 anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
                 .thenReturn(1L);
         RedisPlanTaskStore planTaskStore = new RedisPlanTaskStore(redis, new ObjectMapper().findAndRegisterModules());
-        ReflectionTestUtils.setField(controller, "agentService", agentService);
-        ReflectionTestUtils.setField(controller, "planTaskStore", planTaskStore);
+        ReflectionTestUtils.setField(controller, "planning", new PlanningService(agentService, planTaskStore, null, null));
         doThrow(new RejectedExecutionException("full")).when(agentService).planTravel(anyString(), eq(7L));
         Claims claims = Jwts.claims();
         claims.put("userId", 7L);

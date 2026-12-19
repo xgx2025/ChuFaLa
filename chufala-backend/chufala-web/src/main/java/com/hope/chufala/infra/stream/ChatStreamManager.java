@@ -141,7 +141,7 @@ public class ChatStreamManager {
                     if (events.size() < BATCH_SIZE) return;
                 }
             } catch (Exception e) {
-                log.warn("投递聊天事件失败，messageId={}", connection.messageId, e);
+                log.warn("投递聊天事件失败，messageId={}, reason={}", connection.messageId, e.getClass().getSimpleName());
             }
         }
     }

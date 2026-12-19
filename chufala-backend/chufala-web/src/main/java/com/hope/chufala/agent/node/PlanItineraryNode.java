@@ -1,5 +1,6 @@
 package com.hope.chufala.agent.node;
 
+import com.hope.chufala.agent.ModelPolicy;
 import com.hope.chufala.agent.TravelPlanState;
 import com.hope.chufala.infra.stream.PlanProgressStreamManager;
 import com.hope.chufala.model.dto.UserPlanDTO;
@@ -34,7 +35,7 @@ import org.springframework.stereotype.Component;
 @Slf4j
 @Component
 public class PlanItineraryNode implements NodeAction<TravelPlanState> {
-    @Resource(name = "deepseek")
+    @Resource(name = ModelPolicy.STRUCTURED_PLANNING)
     private ChatClient chatClient;
     @Autowired
     private PlanProgressStreamManager planProgressStreamManager;

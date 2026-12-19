@@ -81,7 +81,7 @@ public class PlanProgressStreamManager {
                 deliverAll(taskId);
             }
         } catch (RuntimeException e) {
-            log.warn("保存规划节点进度失败，taskId={}", taskId, e);
+            log.warn("保存规划节点进度失败，taskId={}, reason={}", taskId, e.getClass().getSimpleName());
         }
     }
 
@@ -100,7 +100,7 @@ public class PlanProgressStreamManager {
                 deliverAll(taskId);
             }
         } catch (RuntimeException e) {
-            log.warn("保存逐日天气预览失败，taskId={}", taskId, e);
+            log.warn("保存逐日天气预览失败，taskId={}, reason={}", taskId, e.getClass().getSimpleName());
         }
     }
 
@@ -114,7 +114,7 @@ public class PlanProgressStreamManager {
                 deliverAll(taskId);
             }
         } catch (RuntimeException e) {
-            log.warn("保存规划阶段失败，taskId={}, stageId={}", taskId, stageId, e);
+            log.warn("保存规划阶段失败，taskId={}, stageId={}, reason={}", taskId, stageId, e.getClass().getSimpleName());
         }
     }
 
@@ -129,7 +129,7 @@ public class PlanProgressStreamManager {
         try {
             state = planTaskStore.getReplayState(taskId);
         } catch (RuntimeException e) {
-            log.warn("查询规划失败状态出错，taskId={}", taskId, e);
+            log.warn("查询规划失败状态出错，taskId={}, reason={}", taskId, e.getClass().getSimpleName());
             state = null;
         }
         if (state == null || (state.status() != TaskStatus.FAILED
@@ -195,7 +195,7 @@ public class PlanProgressStreamManager {
                     if (batch.events().size() < REPLAY_BATCH_SIZE) return;
                 }
             } catch (RuntimeException e) {
-                log.warn("补推规划进度失败，taskId={}", connection.taskId, e);
+                log.warn("补推规划进度失败，taskId={}, reason={}", connection.taskId, e.getClass().getSimpleName());
                 // Redis 暂时不可用时保留连接，下一轮再从已投递 ID 继续。
             }
         }

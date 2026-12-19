@@ -1,6 +1,6 @@
 package com.hope.chufala.task;
 
-import com.hope.chufala.agent.AgentService;
+import com.hope.chufala.agent.TravelPlanningEngine;
 import com.hope.chufala.infra.task.RedisPlanTaskStore;
 import lombok.RequiredArgsConstructor;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -13,7 +13,7 @@ import java.util.concurrent.RejectedExecutionException;
 @RequiredArgsConstructor
 public class PlanRecoveryTask {
     private final RedisPlanTaskStore tasks;
-    private final AgentService agent;
+    private final TravelPlanningEngine agent;
 
     @Scheduled(fixedDelay = 10000)
     public void recover() {

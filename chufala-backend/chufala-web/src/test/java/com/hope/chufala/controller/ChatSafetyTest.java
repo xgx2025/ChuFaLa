@@ -1,6 +1,7 @@
 package com.hope.chufala.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hope.chufala.agent.JavaChatEngine;
 import com.hope.chufala.agent.tool.BoundedToolCallback;
 import com.hope.chufala.agent.tool.OrderTools;
 import com.hope.chufala.infra.stream.ChatStreamManager;
@@ -94,7 +95,7 @@ class ChatSafetyTest {
         var jpg = new UploadedFile();
         png.setFileUrl("https://example.invalid/a.png");
         jpg.setFileUrl("https://example.invalid/b.jpg");
-        AgentController.attachImages(user, List.of(png, jpg));
+        JavaChatEngine.attachImages(user, List.of(png, jpg));
         verify(user).media(MediaType.IMAGE_PNG, new UrlResource(png.getFileUrl()));
         verify(user).media(MediaType.IMAGE_JPEG, new UrlResource(jpg.getFileUrl()));
     }

@@ -19,8 +19,8 @@ import org.springframework.context.annotation.Configuration;
 /**
  * AI 客户端与对话记忆配置。
  *
- * <p>注册四个 ChatClient，Bean 名即模型标识，供 AgentController 按名取用：
- * zhipu / deepseek / qwen / doubao（后两者中的 deepseek、doubao 走 OpenAI 兼容协议）。
+ * <p>注册四个 ChatClient，Bean 名即模型标识，供 Java 引擎按能力选用：
+ * zhipu / deepseek / qwen / doubao（deepseek、doubao 走 OpenAI 兼容协议）。
  * 同时装配基于 JDBC 的窗口式对话记忆，最多保留 15 条消息。
  *
  * @author 谢光湘
@@ -59,7 +59,7 @@ public class AiConfig {
 
 
     /**
-     * DeepSeek ChatClient（Bean 名 deepseek，仅 VIP 可用）。
+     * DeepSeek ChatClient（Bean 名 deepseek，聊天仅 VIP 可用）。
      *
      * @param chatModel 由 LLMConfig 提供的 OpenAI 兼容模型
      * @return ChatClient
