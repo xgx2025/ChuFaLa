@@ -31,7 +31,7 @@ import org.springframework.stereotype.Component;
 @Component
 @ConditionalOnProperty(name = "ai.planning.selector", havingValue = "python")
 final class PythonAttractionSelector implements AttractionSelector {
-    private static final JsonMapper JSON = JsonMapper.builder()
+    static final JsonMapper JSON = JsonMapper.builder()
             .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
             .enable(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES)
@@ -64,7 +64,7 @@ final class PythonAttractionSelector implements AttractionSelector {
     record Usage(Integer inputTokens, Integer outputTokens) {}
     record Response(String taskId, String model, String promptVersion, Usage usage, List<PlanVo.Schedule> schedules) {}
 
-    private static Long cents(Double yuan) {
+    static Long cents(Double yuan) {
         if (yuan == null || !Double.isFinite(yuan) || yuan < 0) return null;
         return BigDecimal.valueOf(yuan).movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValueExact();
     }

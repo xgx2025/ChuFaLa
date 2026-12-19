@@ -3,7 +3,10 @@ package com.hope.chufala.infra.task;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hope.chufala.agent.AgentTask;
+import com.hope.chufala.agent.PlanExecution;
+import com.hope.chufala.agent.PlanStep;
 import com.hope.chufala.agent.TaskStatus;
+import com.hope.chufala.agent.TravelPlanState;
 import com.hope.chufala.model.dto.UserPlanDTO;
 import com.hope.chufala.model.vo.AttractionInfoVO;
 import com.hope.chufala.model.vo.HotelInfoVO;
@@ -17,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -41,7 +45,8 @@ public class RedisPlanTaskStore {
             redis.call('ZADD', 'plan:active', ARGV[4], ARGV[1])
             redis.call('HSET', KEYS[1], 'taskId', ARGV[1], 'userId', ARGV[2],
                 'userPlan', ARGV[3], 'status', 'PENDING', 'createdAt', ARGV[4],
-                'workerId', ARGV[5])
+                'workerId', ARGV[5], 'attempt', '1', 'engine', ARGV[7], 'workflowVersion', ARGV[8],
+                'schemaVersion', '1', 'step', 'FetchCandidates')
             redis.call('PEXPIRE', KEYS[1], ARGV[6])
             return 1
             """);
@@ -50,38 +55,40 @@ public class RedisPlanTaskStore {
             local user = 'plan:user:' .. redis.call('HGET', KEYS[1], 'userId')
             if redis.call('GET', user) == redis.call('HGET', KEYS[1], 'taskId') then redis.call('DEL', user) end
             """;
-    private static final DefaultRedisScript<Long> START_SCRIPT = script("""
-            if redis.call('HGET', KEYS[1], 'status') ~= 'PENDING' then return 0 end
-            if redis.call('HGET', KEYS[1], 'workerId') ~= ARGV[2] then return 0 end
-            redis.call('HSET', KEYS[1], 'status', 'PROCESSING')
-            redis.call('PEXPIRE', KEYS[1], ARGV[1])
+    // ARGV[1..4] 始终为进程、归属、批次、步骤。旧任务仅在首次启动时绑定步骤。
+    private static final String OWNER = """
+            local function field(k) return redis.call('HGET', KEYS[1], k) end
+            local function owns()
+                return field('workerId') == ARGV[1] and field('userId') == ARGV[2]
+                    and (field('attempt') or '1') == ARGV[3] and (field('step') or ARGV[4]) == ARGV[4]
+            end
+            """;
+    private static final String CURRENT = OWNER + """
+            if not owns() or field('status') ~= 'PROCESSING' then return 0 end
+            """;
+    private static final DefaultRedisScript<Long> START_SCRIPT = script(OWNER + """
+            if not owns() or field('status') ~= 'PENDING' then return 0 end
+            redis.call('HSET', KEYS[1], 'status', 'PROCESSING', 'step', ARGV[4])
             return 1
             """);
-    private static final DefaultRedisScript<Long> COMPLETE_SCRIPT = script("""
-            if redis.call('HGET', KEYS[1], 'status') ~= 'PROCESSING' then return 0 end
-            if redis.call('HGET', KEYS[1], 'workerId') ~= ARGV[4] then return 0 end
+    private static final DefaultRedisScript<Long> COMPLETE_SCRIPT = script(CURRENT + """
+            if not field('saving') or field('step') ~= 'Save' then return 0 end
             """ + RELEASE + """
             redis.call('HDEL', KEYS[1], 'checkpoint')
-            redis.call('HSET', KEYS[1], 'status', 'COMPLETED', 'result', ARGV[1])
+            redis.call('HSET', KEYS[1], 'status', 'COMPLETED', 'result', ARGV[5])
             local id = redis.call('HINCRBY', KEYS[1], 'eventSeq', 1)
             redis.call('HSET', KEYS[1], 'event:' .. id .. ':type', 'complete',
                 'event:' .. id .. ':data', '')
-            if id > tonumber(ARGV[3]) then
-                local old = id - tonumber(ARGV[3])
+            if id > tonumber(ARGV[7]) then
+                local old = id - tonumber(ARGV[7])
                 redis.call('HDEL', KEYS[1], 'event:' .. old .. ':type', 'event:' .. old .. ':data')
             end
-            redis.call('PEXPIRE', KEYS[1], ARGV[2])
+            redis.call('PEXPIRE', KEYS[1], ARGV[6])
             return 1
             """);
-    private static final DefaultRedisScript<Long> FAIL_SCRIPT = script("""
-            local status = redis.call('HGET', KEYS[1], 'status')
-            if status ~= 'PENDING' and status ~= 'PROCESSING' then return 0 end
-            if ARGV[4] == 'cancel' then
-                if redis.call('HGET', KEYS[1], 'userId') ~= ARGV[5] or redis.call('HEXISTS', KEYS[1], 'saving') == 1 then return 0 end
-            elseif redis.call('HGET', KEYS[1], 'workerId') ~= ARGV[4] then return 0 end
-            """ + RELEASE + """
+    private static final String FAILURE = RELEASE + """
             redis.call('HDEL', KEYS[1], 'checkpoint')
-            redis.call('HSET', KEYS[1], 'status', 'FAILED', 'failureMessage', ARGV[2])
+            redis.call('HSET', KEYS[1], 'status', 'FAILED', 'failureMessage', ARGV[6])
             local currentStage = redis.call('HGET', KEYS[1], 'currentStage')
             if currentStage then
                 redis.call('HSET', KEYS[1], 'stage:' .. currentStage .. ':state', 'FAILED')
@@ -90,38 +97,38 @@ public class RedisPlanTaskStore {
             redis.call('HDEL', KEYS[1], 'result')
             local id = redis.call('HINCRBY', KEYS[1], 'eventSeq', 1)
             redis.call('HSET', KEYS[1], 'event:' .. id .. ':type', 'failed',
-                'event:' .. id .. ':data', ARGV[2])
-            if id > tonumber(ARGV[3]) then
-                local old = id - tonumber(ARGV[3])
+                'event:' .. id .. ':data', ARGV[6])
+            if id > tonumber(ARGV[7]) then
+                local old = id - tonumber(ARGV[7])
                 redis.call('HDEL', KEYS[1], 'event:' .. old .. ':type', 'event:' .. old .. ':data')
             end
-            redis.call('PEXPIRE', KEYS[1], ARGV[1])
+            redis.call('PEXPIRE', KEYS[1], ARGV[5])
             return 1
-            """);
-    private static final DefaultRedisScript<Long> PROGRESS_SCRIPT = script("""
-            if redis.call('HGET', KEYS[1], 'status') ~= 'PROCESSING' then return 0 end
-            redis.call('HSET', KEYS[1], 'progressNode', ARGV[1],
-                'progressMessage', ARGV[2], 'progressAt', ARGV[3])
-            local id = redis.call('HINCRBY', KEYS[1], 'eventSeq', 1)
-            redis.call('HSET', KEYS[1], 'event:' .. id .. ':type', 'progress',
-                'event:' .. id .. ':data', cjson.encode({node=ARGV[1], message=ARGV[2],
-                    timestamp=tonumber(ARGV[3])}))
-            if id > tonumber(ARGV[4]) then
-                local old = id - tonumber(ARGV[4])
-                redis.call('HDEL', KEYS[1], 'event:' .. old .. ':type', 'event:' .. old .. ':data')
+            """;
+    private static final DefaultRedisScript<Long> FAIL_SCRIPT = script(OWNER + """
+            if field('status') ~= 'PENDING' and field('status') ~= 'PROCESSING' then return 0 end
+            if field('saving') then return 0 end
+            if ARGV[1] == 'cancel' then
+                if field('userId') ~= ARGV[2] then return 0 end
+            elseif not owns() then return 0 end
+            """ + FAILURE);
+
+    private static final String RUNNING = CURRENT + """
+            if field('saving') then return 0 end
+            local now = redis.call('TIME')
+            if now[1]*1000 + math.floor(now[2]/1000) >= tonumber(field('createdAt')) + 300000 then return 0 end
+            """;
+    private static final DefaultRedisScript<Long> CHECK = script(RUNNING + "return 1");
+    private static final DefaultRedisScript<Long> STAGE_SCRIPT = script(RUNNING + """
+            local prefix = 'stage:' .. ARGV[5] .. ':'
+            if ARGV[12] ~= '' then
+                redis.call('HSET', KEYS[1], 'checkpoint', ARGV[12], 'step', ARGV[13])
+                if ARGV[13] == 'Save' then redis.call('HSET', KEYS[1], 'saving', '1') end
             end
-            return 1
-            """);
-    private static final DefaultRedisScript<Long> STAGE_SCRIPT = script("""
-            if redis.call('HGET', KEYS[1], 'status') ~= 'PROCESSING' then return 0 end
-            if redis.call('HGET', KEYS[1], 'workerId') ~= ARGV[8] then return 0 end
-            local prefix = 'stage:' .. ARGV[1] .. ':'
-            if redis.call('HGET', KEYS[1], prefix .. 'state') == 'COMPLETED'
-                and ARGV[2] == 'RUNNING' then return 0 end
-            redis.call('HSET', KEYS[1], prefix .. 'state', ARGV[2],
-                prefix .. 'message', ARGV[3], prefix .. 'summary', ARGV[4],
-                prefix .. 'updatedAt', ARGV[5], 'currentStage', ARGV[1])
-            if ARGV[6] ~= '' then redis.call('HSET', KEYS[1], prefix .. 'weatherDays', ARGV[6]) end
+            redis.call('HSET', KEYS[1], prefix .. 'state', ARGV[6],
+                prefix .. 'message', ARGV[7], prefix .. 'summary', ARGV[8],
+                prefix .. 'updatedAt', ARGV[9], 'currentStage', ARGV[5])
+            if ARGV[10] ~= '' then redis.call('HSET', KEYS[1], prefix .. 'weatherDays', ARGV[10]) end
             local stageSeq = redis.call('HINCRBY', KEYS[1], 'progressSeq', 1)
             local stages = {}
             for _, stageId in ipairs({'candidates', 'routes', 'logistics', 'stays', 'budget'}) do
@@ -134,11 +141,13 @@ public class RedisPlanTaskStore {
                     weatherDays=cjson.decode(redis.call('HGET', KEYS[1], p .. 'weatherDays') or '[]')})
             end
             local id = redis.call('HINCRBY', KEYS[1], 'eventSeq', 1)
+            -- Redis cjson 把空数组编码为对象。对外保持 weatherDays 为数组。
+            local payload = cjson.encode({seq=stageSeq, currentStage=ARGV[5], stages=stages})
+            payload = string.gsub(payload, '"weatherDays":{}', '"weatherDays":[]')
             redis.call('HSET', KEYS[1], 'event:' .. id .. ':type', 'snapshot',
-                'event:' .. id .. ':data', cjson.encode({seq=stageSeq,
-                    currentStage=ARGV[1], stages=stages}))
-            if id > tonumber(ARGV[7]) then
-                local old = id - tonumber(ARGV[7])
+                'event:' .. id .. ':data', payload)
+            if id > tonumber(ARGV[11]) then
+                local old = id - tonumber(ARGV[11])
                 redis.call('HDEL', KEYS[1], 'event:' .. old .. ':type', 'event:' .. old .. ':data')
             end
             return stageSeq
@@ -148,17 +157,27 @@ public class RedisPlanTaskStore {
     private final ObjectMapper objectMapper;
     private final String workerId = UUID.randomUUID().toString();
 
+    @Value("${ai.planning.engine:java}")
+    private String engine = "java";
+    @Value("${ai.planning.selector:java}")
+    private String selector = "java";
+
     public RedisPlanTaskStore(StringRedisTemplate redisTemplate, ObjectMapper objectMapper) {
         this.redisTemplate = redisTemplate;
         this.objectMapper = objectMapper;
     }
 
     public String submitTask(Long userId, UserPlanDTO userPlan) {
+        String workflow = switch (engine) {
+            case "java" -> "python".equals(selector) ? "java-select-v1" : "java-v1";
+            case "python" -> "python-v1";
+            default -> throw new IllegalArgumentException("未知规划引擎");
+        };
         heartbeat();
         String taskId = UUID.randomUUID().toString();
         Long created = redisTemplate.execute(CREATE_SCRIPT, List.of(key(taskId)), taskId,
                 userId.toString(), toJson(userPlan), Long.toString(System.currentTimeMillis()),
-                workerId, Long.toString(ACTIVE_TTL.toMillis()));
+                workerId, Long.toString(ACTIVE_TTL.toMillis()), engine, workflow);
         if (Long.valueOf(0).equals(created)) throw new IllegalArgumentException("已有正在执行的行程，请等待完成或取消");
         if (!Long.valueOf(1).equals(created)) {
             throw new IllegalStateException("创建行程规划任务失败");
@@ -177,36 +196,53 @@ public class RedisPlanTaskStore {
         task.setUserId(Long.valueOf((String) fields.get("userId")));
         task.setUserPlan(fromJson((String) fields.get("userPlan"), UserPlanDTO.class));
         task.setStatus(TaskStatus.valueOf((String) fields.get("status")));
+        task.setCreatedAt(Long.parseLong((String) fields.getOrDefault("createdAt", "0")));
+        task.setAttempt(Integer.parseInt((String) fields.getOrDefault("attempt", "1")));
+        task.setSaving(fields.containsKey("saving"));
+        boolean legacy = !fields.containsKey("engine") && !fields.containsKey("workflowVersion")
+                && !fields.containsKey("schemaVersion");
+        if (legacy) {
+            task.setWorkflowVersion("java-legacy");
+            if (!fields.containsKey("step") && fields.containsKey("checkpoint")) {
+                var old = fromJson((String) fields.get("checkpoint"), LegacyCheckpoint.class);
+                task.setStep(PlanStep.legacy(old.next()).name());
+            }
+        } else {
+            task.setEngine((String) fields.getOrDefault("engine", ""));
+            task.setWorkflowVersion((String) fields.getOrDefault("workflowVersion", ""));
+            task.setSchemaVersion(Integer.parseInt((String) fields.getOrDefault("schemaVersion", "0")));
+        }
+        if (fields.containsKey("step")) task.setStep((String) fields.get("step"));
         if (fields.containsKey("result")) {
             task.setResult(fromJson((String) fields.get("result"), TravelItineraryVO.class));
         }
         return task;
     }
 
-    public boolean startTask(String taskId) {
-        return Long.valueOf(1).equals(redisTemplate.execute(START_SCRIPT, List.of(key(taskId)),
-                Long.toString(ACTIVE_TTL.toMillis()), workerId));
+    private static final String FINISHED = Long.toString(FINISHED_TTL.toMillis());
+    private static final String LIMIT = Integer.toString(EVENT_HISTORY_LIMIT);
+
+    private boolean execute(DefaultRedisScript<Long> script, PlanExecution run, String... data) {
+        var args = new ArrayList<>(List.of(workerId, run.userId().toString(), Integer.toString(run.attempt()), run.step()));
+        args.addAll(List.of(data));
+        Long value = redisTemplate.execute(script, List.of(key(run.id())), args.toArray());
+        return value != null && value > 0;
     }
 
-    public boolean completeTask(String taskId, TravelItineraryVO result) {
-        return Long.valueOf(1).equals(redisTemplate.execute(COMPLETE_SCRIPT, List.of(key(taskId)),
-                toJson(result), Long.toString(FINISHED_TTL.toMillis()),
-                Integer.toString(EVENT_HISTORY_LIMIT), workerId));
+    public boolean startTask(PlanExecution run) {
+        return execute(START_SCRIPT, run);
     }
 
-    public boolean failTask(String taskId) {
-        return failTask(taskId, "行程规划失败或任务已过期");
+    public boolean completeTask(PlanExecution run, TravelItineraryVO result) {
+        return execute(COMPLETE_SCRIPT, run, toJson(result), FINISHED, LIMIT);
     }
 
-    public boolean failTask(String taskId, String message) {
-        return Long.valueOf(1).equals(redisTemplate.execute(FAIL_SCRIPT, List.of(key(taskId)),
-                Long.toString(FINISHED_TTL.toMillis()), message,
-                Integer.toString(EVENT_HISTORY_LIMIT), workerId, ""));
+    public boolean failTask(PlanExecution run, String message) {
+        return execute(FAIL_SCRIPT, run, FINISHED, message, LIMIT);
     }
 
-    public boolean updateProgress(String taskId, String node, String message, long timestamp) {
-        return Long.valueOf(1).equals(redisTemplate.execute(PROGRESS_SCRIPT, List.of(key(taskId)),
-                node, message, Long.toString(timestamp), Integer.toString(EVENT_HISTORY_LIMIT)));
+    public void checkRunning(PlanExecution run) {
+        if (!execute(CHECK, run)) throw new CancellationException("任务已结束、超时或已被接管");
     }
 
     /** 供新建立的 SSE 连接补收最近一次节点进度。 */
@@ -223,22 +259,17 @@ public class RedisPlanTaskStore {
 
     public record TaskProgress(String node, String message, long timestamp) {}
 
-    public long updateStage(String taskId, String stageId, String state, String message, String summary) {
-        if (!STAGE_IDS.contains(stageId)) {
-            throw new IllegalArgumentException("未知规划阶段：" + stageId);
-        }
-        Long seq = redisTemplate.execute(STAGE_SCRIPT, List.of(key(taskId)), stageId, state,
-                message, summary, Long.toString(System.currentTimeMillis()), "",
-                Integer.toString(EVENT_HISTORY_LIMIT), workerId);
-        return seq == null ? 0 : seq;
+    public void begin(PlanExecution run) {
+        var step = PlanStep.valueOf(run.step());
+        stage(run, "RUNNING", step.message, "", "", "", "");
     }
 
-    /** 天气阶段同时持久化逐日预览；后续路程进度更新不会覆盖它。 */
-    public long updateWeatherStage(String taskId, String message, String summary, List<WeatherPreview> days) {
-        Long seq = redisTemplate.execute(STAGE_SCRIPT, List.of(key(taskId)), "logistics", "RUNNING",
-                message, summary, Long.toString(System.currentTimeMillis()), toJson(days),
-                Integer.toString(EVENT_HISTORY_LIMIT), workerId);
-        return seq == null ? 0 : seq;
+    private void stage(PlanExecution run, String status, String message, String summary, String weather,
+                       String checkpoint, String next) {
+        if (!execute(STAGE_SCRIPT, run, PlanStep.valueOf(run.step()).stage, status, message, summary,
+                Long.toString(System.currentTimeMillis()), weather, LIMIT, checkpoint, next)) {
+            throw new CancellationException("任务已结束、超时或已被接管");
+        }
     }
 
     /** 返回完整阶段快照，供刷新或断线重连时恢复页面。 */
@@ -320,56 +351,93 @@ public class RedisPlanTaskStore {
                              long updatedAt, List<WeatherPreview> weatherDays) {}
     public record StageSnapshot(long seq, String currentStage, List<StageState> stages) {}
 
-    /** 执行器拒绝任务后立即删除 PENDING 记录。 */
-    public void removeTask(String taskId) {
-        failTask(taskId, "排队失败");
-        redisTemplate.delete(key(taskId));
+    /** 仅撤销本进程尚未开始的首次提交，避免误删已接管任务。 */
+    public void removeTask(String id) {
+        redisTemplate.execute(script("""
+                if redis.call('HGET', KEYS[1], 'status') ~= 'PENDING'
+                    or redis.call('HGET', KEYS[1], 'attempt') ~= '1'
+                    or redis.call('HGET', KEYS[1], 'workerId') ~= ARGV[1] then return 0 end
+                """ + RELEASE + """
+                return redis.call('DEL', KEYS[1])
+                """), List.of(key(id)), workerId);
     }
 
-    public boolean cancel(String taskId, Long userId) {
-        return Long.valueOf(1).equals(redisTemplate.execute(FAIL_SCRIPT, List.of(key(taskId)),
-                Long.toString(FINISHED_TTL.toMillis()), "已取消规划", Integer.toString(EVENT_HISTORY_LIMIT),
-                "cancel", userId.toString()));
+    public boolean cancel(String id, Long userId) {
+        return Long.valueOf(1).equals(redisTemplate.execute(FAIL_SCRIPT, List.of(key(id)),
+                "cancel", userId.toString(), "", "", FINISHED, "已取消规划", LIMIT));
     }
 
-    public record Checkpoint(int next, String summary,
-                             List<AttractionInfoVO> attractions,
-                             List<HotelInfoVO> hotels, TravelItineraryVO itinerary) {}
+    private record LegacyCheckpoint(int next, String summary, List<AttractionInfoVO> attractions,
+                                    List<HotelInfoVO> hotels, TravelItineraryVO itinerary) {}
 
-    private static final DefaultRedisScript<Long> SAVE = script("""
-            if redis.call('HGET', KEYS[1], 'workerId') ~= ARGV[1]
-                or redis.call('HGET', KEYS[1], 'status') ~= 'PROCESSING' then return 0 end
-            redis.call('HSET', KEYS[1], 'checkpoint', ARGV[2])
-            if ARGV[3] == 'true' then redis.call('HSET', KEYS[1], 'saving', '1') end
-            return 1
-            """);
+    public record Checkpoint(String workflowVersion, int schemaVersion, String nextStep, String summary,
+                             List<AttractionInfoVO> attractions, List<HotelInfoVO> hotels, TravelItineraryVO itinerary) {}
 
-    public void checkpoint(String id, Checkpoint snapshot, boolean saving) {
-        if (!Long.valueOf(1).equals(redisTemplate.execute(SAVE, List.of(key(id)), workerId,
-                toJson(snapshot), Boolean.toString(saving)))) {
-            throw new CancellationException("任务已取消或已被接管");
+    public void checkpoint(PlanExecution run, AgentTask task, TravelPlanState state) {
+        var step = PlanStep.valueOf(run.step());
+        var next = step.next().name();
+        var progress = step.progress(state);
+        var snapshot = new Checkpoint(task.getWorkflowVersion(), task.getSchemaVersion(), next,
+                state.masterPlan(), state.candidateAttractions(), state.candidateHotels(), state.itinerarySkeleton());
+        stage(run, step == PlanStep.WeatherInquiry ? "RUNNING" : "COMPLETED",
+                progress.message(), progress.summary(), progress.weather() == null ? "" : toJson(progress.weather()),
+                toJson(snapshot), next);
+    }
+
+    /** 入库前重新核对执行权。读取封存快照不会重新生成或覆盖数据。 */
+    private static final DefaultRedisScript<String> FROZEN = new DefaultRedisScript<>(OWNER + """
+            if owns() and field('status') == 'PROCESSING' and field('saving') and field('step') == 'Save'
+                then return field('checkpoint') end
+            return nil
+            """, String.class);
+
+    public Checkpoint frozen(PlanExecution run, AgentTask task) {
+        String payload = redisTemplate.execute(FROZEN, List.of(key(run.id())), workerId,
+                run.userId().toString(), Integer.toString(run.attempt()), run.step());
+        if (payload == null) throw new CancellationException("保存快照不可用或已被接管");
+        return decode(task, payload);
+    }
+
+    public Checkpoint restore(AgentTask task) {
+        String payload = (String) redisTemplate.opsForHash().get(key(task.getTaskId()), "checkpoint");
+        if (payload == null) {
+            if (!"FetchCandidates".equals(task.getStep())) throw new IllegalStateException("检查点丢失");
+            return null;
         }
+        return decode(task, payload);
     }
 
-    public Checkpoint restore(String id) {
-        String payload = (String) redisTemplate.opsForHash().get(key(id), "checkpoint");
-        return payload == null ? null : fromJson(payload, Checkpoint.class);
+    private Checkpoint decode(AgentTask task, String payload) {
+        Checkpoint saved;
+        if ("java-legacy".equals(task.getWorkflowVersion()) && fromJson(payload, Map.class).containsKey("next")) {
+            var old = fromJson(payload, LegacyCheckpoint.class);
+            saved = new Checkpoint("java-legacy", 1, PlanStep.legacy(old.next()).name(),
+                    old.summary(), old.attractions(), old.hotels(), old.itinerary());
+        } else {
+            saved = fromJson(payload, Checkpoint.class);
+        }
+        if (!task.getWorkflowVersion().equals(saved.workflowVersion()) || task.getSchemaVersion() != saved.schemaVersion()
+                || !task.getStep().equals(saved.nextStep())) throw new IllegalStateException("检查点与任务版本不符");
+        return saved;
     }
 
-    // 只有旧进程心跳过期，或明确交还任务，才允许接管。领取和增加重试计数原子完成。
+    // 同一进程也可能重新接管，故 workerId 不足以隔离旧回调。
     private static final DefaultRedisScript<Long> RECLAIM = script("""
             local owner = redis.call('HGET', KEYS[1], 'workerId')
             if not owner then redis.call('ZREM', 'plan:active', ARGV[1]) return 0 end
             local status = redis.call('HGET', KEYS[1], 'status')
             if status ~= 'PENDING' and status ~= 'PROCESSING' then return 0 end
             redis.call('ZADD', 'plan:active', ARGV[3], ARGV[1])
-            local timedOut = tonumber(ARGV[3]) - tonumber(redis.call('HGET', KEYS[1], 'createdAt')) > 300000
-            if (not timedOut or redis.call('HEXISTS', KEYS[1], 'saving') == 1)
-                and redis.call('EXISTS', 'task:plan:worker:' .. owner) == 1 then return 0 end
-            redis.call('HSET', KEYS[1], 'workerId', ARGV[2], 'status', 'PENDING')
-            local attempts = redis.call('HINCRBY', KEYS[1], 'recoveries', 1)
-            if attempts > 2 or (timedOut and redis.call('HEXISTS', KEYS[1], 'saving') == 0) then return -1 end
-            return 1
+            local saving = redis.call('HEXISTS', KEYS[1], 'saving') == 1
+            local timedOut = not saving and tonumber(ARGV[3]) - tonumber(redis.call('HGET', KEYS[1], 'createdAt')) >= 300000
+            if not timedOut and redis.call('EXISTS', 'task:plan:worker:' .. owner) == 1 then return 0 end
+            local count = tonumber(redis.call('HGET', KEYS[1], 'recoveries') or '0')
+            if timedOut or count >= 2 then
+            """ + FAILURE + """
+            end
+            redis.call('HSET', KEYS[1], 'workerId', ARGV[2], 'status', 'PENDING',
+                'recoveries', count+1, 'attempt', count+2)
+            return count+2
             """);
 
     public Set<String> dueTasks() {
@@ -377,19 +445,18 @@ public class RedisPlanTaskStore {
     }
 
     public boolean reclaim(String id) {
+        heartbeat();
         Long result = redisTemplate.execute(RECLAIM, List.of(key(id)), id, workerId,
-                Long.toString(System.currentTimeMillis()));
-        if (Long.valueOf(-1).equals(result)) failTask(id, "规划超时或超过恢复次数，请重新提交");
-        return Long.valueOf(1).equals(result);
+                Long.toString(System.currentTimeMillis()), "", FINISHED, "规划超时或超过恢复次数，请重新提交", LIMIT);
+        return result != null && result >= 2;
     }
 
-    public void defer(String id) {
-        redisTemplate.execute(script("""
-                if redis.call('HGET', KEYS[1], 'workerId') ~= ARGV[1]
-                    or redis.call('HGET', KEYS[1], 'status') ~= 'PROCESSING' then return 0 end
+    public void defer(PlanExecution run) {
+        execute(script(OWNER + """
+                if not owns() or (field('status') ~= 'PROCESSING' and field('status') ~= 'PENDING') then return 0 end
                 redis.call('HSET', KEYS[1], 'workerId', 'retry')
                 return 1
-                """), List.of(key(id)), workerId);
+                """), run);
     }
 
     /** 运行中任务的执行进程心跳；进程退出后心跳自动过期。 */

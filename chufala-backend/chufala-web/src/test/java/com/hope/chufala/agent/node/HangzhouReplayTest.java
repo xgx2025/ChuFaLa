@@ -1,7 +1,6 @@
 package com.hope.chufala.agent.node;
 
 import com.hope.chufala.agent.TravelPlanState;
-import com.hope.chufala.infra.stream.PlanProgressStreamManager;
 import com.hope.chufala.model.dto.UserPlanDTO;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
@@ -24,7 +23,7 @@ class HangzhouReplayTest extends HangzhouFixture {
         var input = new HashMap<String, Object>();
         input.put(TravelPlanState.TASK_ID, "hangzhou");
         input.put(TravelPlanState.USER_PLAN, request);
-        for (NodeAction<TravelPlanState> step : nodes(new JavaAttractionSelector(model), mock(PlanProgressStreamManager.class))) {
+        for (NodeAction<TravelPlanState> step : nodes(new JavaAttractionSelector(model))) {
             input.putAll(step.apply(new TravelPlanState(input)));
         }
         var result = new TravelPlanState(input).itinerarySkeleton();

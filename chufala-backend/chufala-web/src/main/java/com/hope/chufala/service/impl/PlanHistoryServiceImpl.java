@@ -61,7 +61,9 @@ public class PlanHistoryServiceImpl implements IPlanHistoryService {
         if (userPlan.getCheckOut() != null) plan.setCheckOut(userPlan.getCheckOut().toString());
         try {
             planHistoryMapper.insert(history);
-            return resultOf(history);
+            var committed = findByTaskId(taskId, userId);
+            if (committed == null) throw new IllegalStateException("未能读回已提交的行程");
+            return committed;
         } catch (DuplicateKeyException duplicate) {
             var committed = findByTaskId(taskId, userId);
             if (committed == null) throw duplicate;

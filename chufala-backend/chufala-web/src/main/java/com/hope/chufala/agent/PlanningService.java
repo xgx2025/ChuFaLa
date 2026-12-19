@@ -24,7 +24,7 @@ public class PlanningService {
         request.validate();
         String id = tasks.submitTask(userId, request);
         try {
-            engine.planTravel(id, userId);
+            engine.planTravel(new PlanExecution(id, userId, 1, PlanStep.FetchCandidates.name()));
             return id;
         } catch (RejectedExecutionException ex) {
             tasks.removeTask(id);
@@ -33,9 +33,14 @@ public class PlanningService {
     }
 
     public String cancel(Long userId, String id) {
-        if (tasks.cancel(id, userId)) return null;
+        if (tasks.cancel(id, userId)) {
+            var cancelled = tasks.getTask(id);
+            if (cancelled != null) engine.stop(cancelled);
+            progress.advanced(id);
+            return null;
+        }
         var task = requireTask(userId, id);
-        return task.getStatus() == TaskStatus.PROCESSING ? "SAVING" : task.getStatus().name();
+        return (task.getStatus() == TaskStatus.PROCESSING || task.getStatus() == TaskStatus.PENDING) ? "SAVING" : task.getStatus().name();
     }
 
     public TravelItineraryVO find(Long userId, String id) {

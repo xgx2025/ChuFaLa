@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hope.chufala.agent.TravelPlanState;
 import com.hope.chufala.agent.tool.MapTools;
-import com.hope.chufala.infra.stream.PlanProgressStreamManager;
 import com.hope.chufala.mapper.PlanHistoryMapper;
 import com.hope.chufala.model.entity.PlanHistory;
 import com.hope.chufala.service.impl.PlanHistoryServiceImpl;
@@ -41,7 +40,7 @@ class HangzhouFixture {
     final PlanHistoryMapper mapper = mock(PlanHistoryMapper.class);
     final PlanHistoryServiceImpl history = new PlanHistoryServiceImpl();
 
-    List<NodeAction<TravelPlanState>> nodes(AttractionSelector selector, PlanProgressStreamManager progress)
+    List<NodeAction<TravelPlanState>> nodes(AttractionSelector selector)
             throws Exception {
         var candidates = read("candidates");
         var attractions = mock(IAttractionService.class);
@@ -60,16 +59,16 @@ class HangzhouFixture {
         var fetch = new FetchCandidatesNode();
         setField(fetch, "attractionService", attractions);
         setField(fetch, "hotelService", hotels);
-        var routes = new PlanItineraryNode(selector, progress);
-        var weather = new WeatherInquiryNode(maps, json, progress);
+        var routes = new PlanItineraryNode(selector);
+        var weather = new WeatherInquiryNode(maps, json);
         var distances = new DistanceCalculationNode();
         var stays = new RecommendHotelNode();
         var costs = new CalculateBudgetNode();
-        for (var node : List.of(fetch, distances, stays, costs)) {
-            setField(node, "planProgressStreamManager", progress);
-        }
         for (var node : List.of(stays, costs)) setField(node, "chatClient", model);
+        var stored = new java.util.concurrent.atomic.AtomicReference<PlanHistory>();
+        when(mapper.selectOne(any())).thenAnswer(call -> stored.get());
         when(mapper.insert(any(PlanHistory.class))).thenAnswer(call -> {
+            stored.set(call.getArgument(0));
             call.<PlanHistory>getArgument(0).setId(9007199254740993L);
             return 1;
         });

@@ -2,7 +2,6 @@ package com.hope.chufala.agent;
 
 import com.hope.chufala.model.dto.UserPlanDTO;
 import com.hope.chufala.model.vo.TravelItineraryVO;
-import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
@@ -15,8 +14,6 @@ import lombok.NoArgsConstructor;
  */
 @Data
 @NoArgsConstructor
-@AllArgsConstructor
-
 public class AgentTask {
     /**
      * 任务ID
@@ -36,6 +33,17 @@ public class AgentTask {
      * 行程规划结果
      */
     private TravelItineraryVO result;
+    private String engine = "java";
+    private String workflowVersion = "java-v1";
+    private int schemaVersion = 1;
+    private int attempt = 1;
+    private String step = "FetchCandidates";
+    private long createdAt = System.currentTimeMillis();
+    private boolean saving;
+
+    public PlanExecution execution() {
+        return new PlanExecution(taskId, userId, attempt, step);
+    }
 
     /**
      * 构造不含结果的初始任务（提交时使用）。

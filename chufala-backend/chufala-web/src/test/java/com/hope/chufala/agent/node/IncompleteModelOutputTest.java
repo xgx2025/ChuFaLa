@@ -3,7 +3,6 @@ package com.hope.chufala.agent.node;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hope.chufala.agent.tool.MapTools;
 import com.hope.chufala.agent.TravelPlanState;
-import com.hope.chufala.infra.stream.PlanProgressStreamManager;
 import com.hope.chufala.model.dto.UserPlanDTO;
 import com.hope.chufala.model.vo.AttractionInfoVO;
 import com.hope.chufala.model.vo.DailyScheduleVO;
@@ -29,8 +28,7 @@ class IncompleteModelOutputTest {
     @Test
     void fewerWeatherDaysLeaveMissingDaysUnspecified() throws Exception {
         var maps = mock(MapTools.class);
-        var progress = mock(PlanProgressStreamManager.class);
-        WeatherInquiryNode node = new WeatherInquiryNode(maps, new ObjectMapper(), progress);
+        WeatherInquiryNode node = new WeatherInquiryNode(maps, new ObjectMapper());
         when(maps.getWeather("杭州")).thenReturn(Mono.just("""
                 {"forecasts":[{"casts":[{"date":"2026-10-21","dayweather":"晴天","daytemp":"20","nighttemp":"10"}]}]}
                 """));
@@ -48,10 +46,8 @@ class IncompleteModelOutputTest {
     @Test
     void fewerHotelDaysDoNotInterruptBudgetStage() throws Exception {
         ChatClient client = mock(ChatClient.class, RETURNS_DEEP_STUBS);
-        PlanProgressStreamManager progress = mock(PlanProgressStreamManager.class);
         RecommendHotelNode node = new RecommendHotelNode();
         ReflectionTestUtils.setField(node, "chatClient", client);
-        ReflectionTestUtils.setField(node, "planProgressStreamManager", progress);
         when(client.prompt().system(anyString()).user(anyString()).call()
                 .responseEntity(RecommendHotelNode.HotelList.class))
                 .thenReturn(new ResponseEntity<>(null, new RecommendHotelNode.HotelList(List.of(
@@ -66,7 +62,6 @@ class IncompleteModelOutputTest {
 
         assertEquals(1, itinerary.getDailySchedules().get(0).getRecommendHotels().size());
         assertNull(itinerary.getDailySchedules().get(1).getRecommendHotels());
-        verify(progress).stageCompleted(eq("task-1"), eq("stays"), anyString(), eq("已为 1 天安排酒店候选"));
         candidate.setId(2L);
         assertThrows(PlanConstraintException.class, () -> node.apply(input));
     }
@@ -74,10 +69,8 @@ class IncompleteModelOutputTest {
     @Test
     void singleBudgetCategoryStillProducesFiniteTotal() throws Exception {
         ChatClient client = mock(ChatClient.class, RETURNS_DEEP_STUBS);
-        PlanProgressStreamManager progress = mock(PlanProgressStreamManager.class);
         CalculateBudgetNode node = new CalculateBudgetNode();
         ReflectionTestUtils.setField(node, "chatClient", client);
-        ReflectionTestUtils.setField(node, "planProgressStreamManager", progress);
         when(client.prompt().system(anyString()).user(anyString()).call()
                 .responseEntity(CalculateBudgetNode.TravelBudget.class))
                 .thenReturn(new ResponseEntity<>(null, new CalculateBudgetNode.TravelBudget(List.of(
@@ -93,7 +86,6 @@ class IncompleteModelOutputTest {
         assertTrue(itinerary.getBudgetSummary().getMissing().contains("第1晚房价"));
         assertEquals(2, itinerary.getBudgetSummary().getBreakdown().size());
         assertTrue(Double.isFinite(itinerary.getBudgetSummary().getTotal()));
-        verify(progress).stageCompleted(eq("task-1"), eq("budget"), anyString(), anyString());
     }
 
     @Test

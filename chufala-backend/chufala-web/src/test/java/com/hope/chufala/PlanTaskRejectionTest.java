@@ -71,11 +71,11 @@ class PlanTaskRejectionTest {
         when(redis.opsForHash()).thenReturn(hashes);
         when(hashes.entries(anyString())).thenReturn(Map.of());
         when(redis.execute(any(RedisScript.class), anyList(),
-                anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
+                any(Object[].class)))
                 .thenReturn(1L);
         RedisPlanTaskStore planTaskStore = new RedisPlanTaskStore(redis, new ObjectMapper().findAndRegisterModules());
         ReflectionTestUtils.setField(controller, "planning", new PlanningService(agentService, planTaskStore, null, null));
-        doThrow(new RejectedExecutionException("full")).when(agentService).planTravel(anyString(), eq(7L));
+        doThrow(new RejectedExecutionException("full")).when(agentService).planTravel(any());
         Claims claims = Jwts.claims();
         claims.put("userId", 7L);
         ThreadLocalUtils.set(claims);
@@ -83,8 +83,8 @@ class PlanTaskRejectionTest {
             Result result = controller.submitTask(new UserPlanDTO("杭州", 2, java.time.LocalDate.now(), 3, java.util.List.of(), 2000.0));
             assertEquals(ResultCode.SYSTEM_BUSY.getCode(), result.getCode());
             assertNull(result.getData());
-            verify(agentService).planTravel(argThat(taskId -> planTaskStore.getTask(taskId) == null), eq(7L));
-            verify(redis).delete(anyString());
+            verify(agentService).planTravel(argThat(run -> run.userId() == 7L && planTaskStore.getTask(run.id()) == null));
+            verify(redis, org.mockito.Mockito.times(2)).execute(any(RedisScript.class), anyList(), any(Object[].class));
         } finally {
             ThreadLocalUtils.remove();
         }

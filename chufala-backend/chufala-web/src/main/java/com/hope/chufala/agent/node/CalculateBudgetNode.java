@@ -2,7 +2,6 @@ package com.hope.chufala.agent.node;
 
 import com.hope.chufala.agent.ModelPolicy;
 import com.hope.chufala.agent.TravelPlanState;
-import com.hope.chufala.infra.stream.PlanProgressStreamManager;
 import com.hope.chufala.model.vo.*;
 import jakarta.annotation.Resource;
 import java.math.BigDecimal;
@@ -18,7 +17,6 @@ import lombok.extern.slf4j.Slf4j;
 import lombok.NoArgsConstructor;
 import org.bsc.langgraph4j.action.NodeAction;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /** 门票按人计费，住宿按首选酒店的间夜估价计费。 */
@@ -27,8 +25,6 @@ import org.springframework.stereotype.Component;
 public class CalculateBudgetNode implements NodeAction<TravelPlanState> {
     @Resource(name = ModelPolicy.STRUCTURED_PLANNING)
     private ChatClient chatClient;
-    @Autowired
-    private PlanProgressStreamManager planProgressStreamManager;
 
     /**
      * 计算行程预算并写回行程骨架。
@@ -43,7 +39,6 @@ public class CalculateBudgetNode implements NodeAction<TravelPlanState> {
     public Map<String, Object> apply(TravelPlanState state) throws Exception {
         log.info("===CalculateBudgetNode节点===");
         log.info("开始计算旅游预算");
-        planProgressStreamManager.stageStarted(state.taskId(), "budget", "正在核算门票、住宿、交通和餐饮费用");
         //大模型预算餐饮、交通费用
         String userPrompt =
             """
@@ -60,7 +55,6 @@ public class CalculateBudgetNode implements NodeAction<TravelPlanState> {
         var itinerary = state.itinerarySkeleton();
         var summary = calculate(state, response);
         itinerary.setBudgetSummary(summary);
-        planProgressStreamManager.stageCompleted(state.taskId(), "budget", "行程预算已汇总", summary.getEstimateNote());
         return Map.of(TravelPlanState.ITINERARY_SKELETON, itinerary);
     }
 

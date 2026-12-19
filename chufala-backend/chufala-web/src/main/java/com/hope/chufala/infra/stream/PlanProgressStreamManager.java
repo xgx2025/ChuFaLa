@@ -75,47 +75,8 @@ public class PlanProgressStreamManager {
         }
     }
 
-    public void sendProgress(String taskId, String node, String message) {
-        try {
-            if (planTaskStore.updateProgress(taskId, node, message, System.currentTimeMillis())) {
-                deliverAll(taskId);
-            }
-        } catch (RuntimeException e) {
-            log.warn("保存规划节点进度失败，taskId={}, reason={}", taskId, e.getClass().getSimpleName());
-        }
-    }
-
-    public void stageStarted(String taskId, String stageId, String message) {
-        publishStage(taskId, stageId, "RUNNING", message, "");
-    }
-
-    public void stageUpdated(String taskId, String stageId, String message, String summary) {
-        publishStage(taskId, stageId, "RUNNING", message, summary);
-    }
-
-    public void weatherUpdated(String taskId, String message, String summary,
-                               List<RedisPlanTaskStore.WeatherPreview> days) {
-        try {
-            if (planTaskStore.updateWeatherStage(taskId, message, summary, days) != 0) {
-                deliverAll(taskId);
-            }
-        } catch (RuntimeException e) {
-            log.warn("保存逐日天气预览失败，taskId={}, reason={}", taskId, e.getClass().getSimpleName());
-        }
-    }
-
-    public void stageCompleted(String taskId, String stageId, String message, String summary) {
-        publishStage(taskId, stageId, "COMPLETED", message, summary);
-    }
-
-    private void publishStage(String taskId, String stageId, String state, String message, String summary) {
-        try {
-            if (planTaskStore.updateStage(taskId, stageId, state, message, summary) != 0) {
-                deliverAll(taskId);
-            }
-        } catch (RuntimeException e) {
-            log.warn("保存规划阶段失败，taskId={}, stageId={}, reason={}", taskId, stageId, e.getClass().getSimpleName());
-        }
+    public void advanced(String taskId) {
+        deliverAll(taskId);
     }
 
     /** 任务终态由 RedisPlanTaskStore 先写入 Redis，这里只触发立即投递。 */

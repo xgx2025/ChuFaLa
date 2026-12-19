@@ -22,9 +22,10 @@ public class PlanRecoveryTask {
             var task = tasks.getTask(id);
             if (task == null) continue;
             try {
-                agent.planTravel(id, task.getUserId());
+                agent.planTravel(task.execution());
             } catch (RejectedExecutionException ex) {
-                tasks.failTask(id, "恢复队列已满，请重新提交");
+                if (task.isSaving()) tasks.defer(task.execution());
+                else tasks.failTask(task.execution(), "恢复队列已满，请重新提交");
             }
         }
     }

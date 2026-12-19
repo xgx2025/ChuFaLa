@@ -1,11 +1,12 @@
 package com.hope.chufala.agent.node;
 
+import com.hope.chufala.agent.ModelPolicy;
 import com.hope.chufala.agent.TravelPlanState;
-import com.hope.chufala.infra.stream.PlanProgressStreamManager;
 import com.hope.chufala.model.dto.UserPlanDTO;
 import com.hope.chufala.model.vo.AttractionInfoVO;
 import com.hope.chufala.model.vo.DailyScheduleVO;
 import com.hope.chufala.model.vo.TravelItineraryVO;
+import jakarta.annotation.Resource;
 import java.io.Serial;
 import java.io.Serializable;
 import java.util.ArrayList;
@@ -20,6 +21,8 @@ import lombok.extern.slf4j.Slf4j;
 import lombok.NoArgsConstructor;
 import lombok.RequiredArgsConstructor;
 import org.bsc.langgraph4j.action.NodeAction;
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
@@ -34,7 +37,18 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class PlanItineraryNode implements NodeAction<TravelPlanState> {
     private final AttractionSelector selector;
-    private final PlanProgressStreamManager planProgressStreamManager;
+    @Resource(name = ModelPolicy.STRUCTURED_PLANNING)
+    private ChatClient javaModel;
+    @Value("${ai.internal.url:http://127.0.0.1:8010}")
+    private String url;
+    @Value("${ai.internal.token:}")
+    private String token;
+
+    /** 恢复旧批次时不能用当前实例的选点开关覆盖原选择。 */
+    public Map<String, Object> apply(TravelPlanState state, boolean usePython) {
+        if (usePython == (selector instanceof PythonAttractionSelector)) return apply(state);
+        return assemble(state, usePython ? new PythonAttractionSelector(url, token) : new JavaAttractionSelector(javaModel));
+    }
 
     /**
      * 生成逐日行程骨架与总计划。
@@ -46,7 +60,10 @@ public class PlanItineraryNode implements NodeAction<TravelPlanState> {
     public Map<String, Object> apply(TravelPlanState state) {
         log.info("===PlanItineraryNode节点===");
         log.info("开始规划行程");
-        planProgressStreamManager.stageStarted(state.taskId(), "routes", "正在编排每日路线和景点");
+        return assemble(state, selector);
+    }
+
+    static Map<String, Object> assemble(TravelPlanState state, AttractionSelector selector) {
         UserPlanDTO userPlan = state.userPlan();
         var candidates = new LinkedHashMap<String, AttractionInfoVO>();
         for (var a : state.candidateAttractions()) candidates.put(a.getId(), a);
@@ -91,8 +108,6 @@ public class PlanItineraryNode implements NodeAction<TravelPlanState> {
         }
         var itinerary = new TravelItineraryVO();
         itinerary.setDailySchedules(days);
-        planProgressStreamManager.stageCompleted(state.taskId(), "routes", "每日路线已编排",
-                "已安排 " + days.size() + " 天的游览路线");
         return Map.of(TravelPlanState.MASTER_PLAN, summary.toString(), TravelPlanState.ITINERARY_SKELETON, itinerary);
     }
 

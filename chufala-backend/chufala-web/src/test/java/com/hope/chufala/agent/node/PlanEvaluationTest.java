@@ -3,7 +3,6 @@ package com.hope.chufala.agent.node;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hope.chufala.agent.TravelPlanState;
 import com.hope.chufala.agent.tool.MapTools;
-import com.hope.chufala.infra.stream.PlanProgressStreamManager;
 import com.hope.chufala.model.dto.UserPlanDTO;
 import com.hope.chufala.model.vo.*;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -96,7 +95,7 @@ class PlanEvaluationTest {
         };
         when(maps.getWeather("杭州")).thenReturn(response);
         var state = fixture(0.0, 300.0);
-        new WeatherInquiryNode(maps, new ObjectMapper(), mock(PlanProgressStreamManager.class)).apply(state);
+        new WeatherInquiryNode(maps, new ObjectMapper()).apply(state);
         assertTrue(state.itinerarySkeleton().getDailySchedules().stream()
                 .allMatch(day -> "暂无预报".equals(day.getWeather()) && day.getTemperature() == null));
         assertEquals(600.0, CalculateBudgetNode.calculate(state, null).getTotal());

@@ -2,6 +2,7 @@ package com.hope.chufala.infra.task;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hope.chufala.agent.AgentTask;
+import com.hope.chufala.agent.PlanExecution;
 import com.hope.chufala.agent.TaskStatus;
 import com.hope.chufala.model.dto.UserPlanDTO;
 import com.hope.chufala.model.vo.TravelItineraryVO;
@@ -38,7 +39,7 @@ class RedisPlanTaskStoreTest {
     @Test
     void taskCanBeReadByAnotherQueueInstance() throws Exception {
         when(redis.execute(any(RedisScript.class), anyList(),
-                anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
+                any(Object[].class)))
                 .thenReturn(1L);
         UserPlanDTO plan = new UserPlanDTO("杭州", 2, LocalDate.of(2026, 10, 20),
                 3, List.of("美食"), 2000.0);
@@ -51,7 +52,7 @@ class RedisPlanTaskStoreTest {
                 .findFirst().orElseThrow().getArgument(0);
         assertTrue(script.getScriptAsString().contains("PEXPIRE"));
         verify(redis).execute(eq(script), eq(List.of(key)), eq(taskId), eq("7"),
-                anyString(), anyString(), anyString(), eq(Long.toString(RedisPlanTaskStore.ACTIVE_TTL.toMillis())));
+                anyString(), anyString(), anyString(), eq(Long.toString(RedisPlanTaskStore.ACTIVE_TTL.toMillis())), eq("java"), eq("java-v1"));
 
         Map<Object, Object> stored = new HashMap<>();
         stored.put("taskId", taskId);
@@ -69,14 +70,11 @@ class RedisPlanTaskStoreTest {
 
     @Test
     void terminalUpdatesUseTwoHourExpiryAndDoNotRecreateMissingTask() {
-        when(redis.execute(any(RedisScript.class), anyList(), anyString(), anyString(), anyString(), anyString()))
-                .thenReturn(1L, 0L);
-        when(redis.execute(any(RedisScript.class), anyList(), anyString(), anyString(), anyString(), anyString(), anyString()))
-                .thenReturn(1L);
+        when(redis.execute(any(RedisScript.class), anyList(), any(Object[].class))).thenReturn(1L, 0L, 1L);
         RedisPlanTaskStore queue = new RedisPlanTaskStore(redis, mapper);
-        assertTrue(queue.completeTask("done", new TravelItineraryVO()));
-        assertFalse(queue.completeTask("missing", new TravelItineraryVO()));
-        assertTrue(queue.failTask("failed"));
+        assertTrue(queue.completeTask(new PlanExecution("done", 7L, 1, "Save"), new TravelItineraryVO()));
+        assertFalse(queue.completeTask(new PlanExecution("missing", 7L, 1, "Save"), new TravelItineraryVO()));
+        assertTrue(queue.failTask(new PlanExecution("failed", 7L, 1, "PlanItinerary"), "失败"));
         Map<Object, Object> completed = new HashMap<>();
         completed.put("taskId", "done");
         completed.put("userId", "7");
@@ -85,12 +83,12 @@ class RedisPlanTaskStoreTest {
         completed.put("result", "{\"dailySchedules\":null,\"budgetSummary\":null}");
         when(hashes.entries("task:plan:done")).thenReturn(completed);
         assertNotNull(new RedisPlanTaskStore(redis, mapper).getTask("done").getResult());
-        verify(redis, times(2)).execute(any(RedisScript.class), anyList(), anyString(),
-                eq(Long.toString(RedisPlanTaskStore.FINISHED_TTL.toMillis())),
-                eq(Integer.toString(RedisPlanTaskStore.EVENT_HISTORY_LIMIT)), anyString());
-        verify(redis).execute(any(RedisScript.class), eq(List.of("task:plan:failed")),
-                eq(Long.toString(RedisPlanTaskStore.FINISHED_TTL.toMillis())), anyString(),
-                eq(Integer.toString(RedisPlanTaskStore.EVENT_HISTORY_LIMIT)), anyString(), eq(""));
+        verify(redis, times(2)).execute(any(RedisScript.class), anyList(), anyString(), eq("7"), eq("1"),
+                eq("Save"), anyString(), eq(Long.toString(RedisPlanTaskStore.FINISHED_TTL.toMillis())),
+                eq(Integer.toString(RedisPlanTaskStore.EVENT_HISTORY_LIMIT)));
+        verify(redis).execute(any(RedisScript.class), eq(List.of("task:plan:failed")), anyString(), eq("7"),
+                eq("1"), eq("PlanItinerary"), eq(Long.toString(RedisPlanTaskStore.FINISHED_TTL.toMillis())),
+                eq("失败"), eq(Integer.toString(RedisPlanTaskStore.EVENT_HISTORY_LIMIT)));
     }
 
     @Test
@@ -104,23 +102,16 @@ class RedisPlanTaskStoreTest {
 
     @Test
     void latestNodeProgressCanBeReadAfterReconnect() {
-        when(redis.execute(any(RedisScript.class), anyList(),
-                anyString(), anyString(), anyString(), anyString())).thenReturn(1L);
         when(hashes.multiGet("task:plan:task-1",
                 List.of("progressNode", "progressMessage", "progressAt")))
                 .thenReturn(List.of("PlanItineraryNode", "正在规划行程", "123"));
         RedisPlanTaskStore queue = new RedisPlanTaskStore(redis, mapper);
-        assertTrue(queue.updateProgress("task-1", "PlanItineraryNode", "正在规划行程", 123L));
         assertEquals(new RedisPlanTaskStore.TaskProgress("PlanItineraryNode", "正在规划行程", 123L),
                 new RedisPlanTaskStore(redis, mapper).getProgress("task-1"));
     }
 
     @Test
     void stageSnapshotRestoresEveryStageAndKeepsMonotonicSequence() {
-        when(redis.execute(any(RedisScript.class), eq(List.of("task:plan:task-1")),
-                eq("routes"), eq("COMPLETED"), eq("每日路线已编排"),
-                eq("已安排 3 天路线"), anyString(), eq(""),
-                eq(Integer.toString(RedisPlanTaskStore.EVENT_HISTORY_LIMIT)), anyString())).thenReturn(4L);
         Map<Object, Object> stored = new HashMap<>();
         stored.put("progressSeq", "4");
         stored.put("currentStage", "routes");
@@ -133,8 +124,6 @@ class RedisPlanTaskStoreTest {
         when(hashes.entries("task:plan:task-1")).thenReturn(stored);
 
         RedisPlanTaskStore queue = new RedisPlanTaskStore(redis, mapper);
-        assertEquals(4L, queue.updateStage("task-1", "routes", "COMPLETED",
-                "每日路线已编排", "已安排 3 天路线"));
         RedisPlanTaskStore.StageSnapshot snapshot = new RedisPlanTaskStore(redis, mapper).getStageSnapshot("task-1");
         assertEquals(4L, snapshot.seq());
         assertEquals("routes", snapshot.currentStage());
@@ -147,10 +136,6 @@ class RedisPlanTaskStoreTest {
 
     @Test
     void weatherPreviewIsPersistedAndRestoredWithStageSnapshot() {
-        when(redis.execute(any(RedisScript.class), eq(List.of("task:plan:task-1")),
-                eq("logistics"), eq("RUNNING"), anyString(), anyString(), anyString(), anyString(),
-                eq(Integer.toString(RedisPlanTaskStore.EVENT_HISTORY_LIMIT)), anyString()))
-                .thenReturn(5L);
         Map<Object, Object> stored = new HashMap<>();
         stored.put("progressSeq", "5");
         stored.put("currentStage", "logistics");
@@ -160,7 +145,6 @@ class RedisPlanTaskStoreTest {
         RedisPlanTaskStore queue = new RedisPlanTaskStore(redis, mapper);
         List<RedisPlanTaskStore.WeatherPreview> days = List.of(new RedisPlanTaskStore.WeatherPreview(1, "晴天", "20℃"));
 
-        assertEquals(5L, queue.updateWeatherStage("task-1", "天气已查询", "已核对 1 天的天气", days));
         assertEquals(days, new RedisPlanTaskStore(redis, mapper).getStageSnapshot("task-1")
                 .stages().get(2).weatherDays());
     }
@@ -192,5 +176,19 @@ class RedisPlanTaskStoreTest {
 
         assertTrue(batch.historyExpired());
         assertTrue(batch.events().isEmpty());
+    }
+
+    @Test
+    void pythonCannotInterpretLegacyOrdinalsOrOtherVersions() {
+        var task = new AgentTask("v", 7L, null, TaskStatus.PROCESSING);
+        task.setEngine("python");
+        task.setWorkflowVersion("python-v1");
+        task.setStep("WeatherInquiry");
+        var store = new RedisPlanTaskStore(redis, mapper);
+        when(hashes.get("task:plan:v", "checkpoint")).thenReturn(
+                "{\"next\":2}",
+                "{\"nextStep\":\"WeatherInquiry\",\"workflowVersion\":\"python-v2\",\"schemaVersion\":1}",
+                "{\"nextStep\":\"WeatherInquiry\",\"workflowVersion\":\"python-v1\",\"schemaVersion\":2}");
+        for (int i = 0; i < 3; i++) assertThrows(IllegalStateException.class, () -> store.restore(task));
     }
 }

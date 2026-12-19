@@ -1,7 +1,6 @@
 package com.hope.chufala.agent.node;
 
 import com.hope.chufala.agent.TravelPlanState;
-import com.hope.chufala.infra.stream.PlanProgressStreamManager;
 import com.hope.chufala.model.dto.UserPlanDTO;
 import com.hope.chufala.model.vo.AttractionInfoVO;
 import com.hope.chufala.model.vo.TravelItineraryVO;
@@ -20,8 +19,7 @@ class PlanItineraryNodeTest {
     @Test
     void missingModelTipsDoNotAbortRoutePlanning() {
         ChatClient chatClient = mock(ChatClient.class, RETURNS_DEEP_STUBS);
-        PlanProgressStreamManager progress = mock(PlanProgressStreamManager.class);
-        var node = new PlanItineraryNode(new JavaAttractionSelector(chatClient), progress);
+        var node = new PlanItineraryNode(new JavaAttractionSelector(chatClient));
 
         var modelResult = new PlanItineraryNode.PlanVo(List.of(
                 new PlanItineraryNode.PlanVo.Schedule(List.of("1", "2", "3", "4"),
@@ -48,7 +46,6 @@ class PlanItineraryNodeTest {
         assertEquals(4, itinerary.getDailySchedules().get(0).getActivities().size());
         assertEquals("傍晚游览", itinerary.getDailySchedules().get(0).getActivities().get(2).getTip());
         assertEquals("", itinerary.getDailySchedules().get(0).getActivities().get(3).getTip());
-        verify(progress).stageCompleted(eq("task-1"), eq("routes"), anyString(), anyString());
         plan.setDayNum(3);
         assertThrows(PlanConstraintException.class, () -> node.apply(state));
         plan.setDayNum(1);

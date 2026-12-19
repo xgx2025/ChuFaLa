@@ -2,6 +2,8 @@ package com.hope.chufala.agent.node;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hope.chufala.agent.AgentService;
+import com.hope.chufala.agent.PlanExecution;
+import com.hope.chufala.agent.TravelPlanState;
 import com.hope.chufala.agent.AgentTask;
 import com.hope.chufala.agent.PlanningService;
 import com.hope.chufala.agent.TaskStatus;
@@ -54,10 +56,11 @@ abstract class PlanningEntryFixture extends HangzhouFixture {
             var selector = context.getBean(AttractionSelector.class);
             if (pythonPort == null) assertInstanceOf(JavaAttractionSelector.class, selector);
             else assertInstanceOf(PythonAttractionSelector.class, selector);
-            for (var node : nodes(selector, progress)) {
+            for (var node : nodes(selector)) {
                 beans.registerSingleton(Introspector.decapitalize(node.getClass().getSimpleName()), node);
             }
             beans.registerSingleton("planNodeExecutor", pool);
+            beans.registerSingleton("python", mock(PythonPlanClient.class));
             beans.registerSingleton("planTaskStore", tasks);
             beans.registerSingleton("planProgressStreamManager", progress);
             beans.registerSingleton("planHistoryService", history);
@@ -69,7 +72,7 @@ abstract class PlanningEntryFixture extends HangzhouFixture {
                     .setMessageConverters(new StringHttpMessageConverter(StandardCharsets.UTF_8),
                             new MappingJackson2HttpMessageConverter()).build();
 
-            stubTask(id);
+            stubTask(id, pythonPort != null);
             mvc.perform(post("/agent/plan").contentType(MediaType.APPLICATION_JSON)
                             .content(read("request").toString()))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.data").value(id));
@@ -78,14 +81,14 @@ abstract class PlanningEntryFixture extends HangzhouFixture {
             String sse = stream.getResponse().getContentAsString(StandardCharsets.UTF_8);
             if (id.equals("hangzhou") || id.equals("no-tips")) {
                 verify(mapper).insert(any(PlanHistory.class));
-                verify(tasks).completeTask(eq(id), any());
+                verify(tasks).completeTask(eq(new PlanExecution(id, 17L, 1, "Save")), any());
                 assertTrue(sse.contains("event:complete"), sse);
                 compareResult(sse, id.equals("no-tips"));
             } else {
                 verifyNoInteractions(mapper);
-                verify(tasks).failTask(eq(id), anyString());
-                verify(tasks, never()).checkpoint(anyString(), any(), eq(true));
-                verify(tasks, never()).completeTask(anyString(), any());
+                verify(tasks).failTask(argThat(run -> run.id().equals(id)), anyString());
+                verify(tasks, never()).checkpoint(argThat(run -> run.step().equals("CalculateBudget")), any(), any());
+                verify(tasks, never()).completeTask(any(), any());
                 assertTrue(sse.contains("event:failed"), sse);
                 assertTrue(sse.contains("规划失败或依赖超时，请稍后重试"), sse);
                 assertFalse(sse.contains("event:complete"));
@@ -97,20 +100,31 @@ abstract class PlanningEntryFixture extends HangzhouFixture {
         }
     }
 
-    private void stubTask(String id) {
+    private void stubTask(String id, boolean python) {
         var task = new AtomicReference<AgentTask>();
         var terminal = new AtomicReference<ReplayState>();
         when(tasks.submitTask(eq(17L), any())).thenAnswer(call -> {
             task.set(new AgentTask(id, 17L, call.getArgument(1), TaskStatus.PENDING));
+            if (python) task.get().setWorkflowVersion("java-select-v1");
             return id;
         });
         when(tasks.getTask(id)).thenAnswer(call -> task.get());
-        when(tasks.startTask(id)).thenReturn(true);
-        when(tasks.completeTask(eq(id), any())).thenAnswer(call -> {
+        when(tasks.startTask(any())).thenReturn(true);
+        var saved = new AtomicReference<RedisPlanTaskStore.Checkpoint>();
+        doAnswer(call -> {
+            PlanExecution run = call.getArgument(0);
+            TravelPlanState state = call.getArgument(2);
+            saved.set(new RedisPlanTaskStore.Checkpoint(task.get().getWorkflowVersion(), 1, run.next().step(),
+                    state.masterPlan(), state.candidateAttractions(), state.candidateHotels(), state.itinerarySkeleton()));
+            return null;
+        }).when(tasks).checkpoint(any(), any(), any());
+        when(tasks.restore(any())).thenAnswer(call -> saved.get());
+        when(tasks.frozen(any(), any())).thenAnswer(call -> saved.get());
+        when(tasks.completeTask(eq(new PlanExecution(id, 17L, 1, "Save")), any())).thenAnswer(call -> {
             terminal.set(new ReplayState(11, 1, TaskStatus.COMPLETED, null, call.getArgument(1)));
             return true;
         });
-        when(tasks.failTask(eq(id), anyString())).thenAnswer(call -> {
+        when(tasks.failTask(argThat(run -> run.id().equals(id)), anyString())).thenAnswer(call -> {
             terminal.set(new ReplayState(11, 1, TaskStatus.FAILED, null, null, call.getArgument(1)));
             return true;
         });

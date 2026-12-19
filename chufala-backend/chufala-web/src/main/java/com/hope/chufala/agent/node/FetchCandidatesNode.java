@@ -1,7 +1,6 @@
 package com.hope.chufala.agent.node;
 
 import com.hope.chufala.agent.TravelPlanState;
-import com.hope.chufala.infra.stream.PlanProgressStreamManager;
 import com.hope.chufala.model.vo.AttractionInfoVO;
 import com.hope.chufala.model.vo.HotelInfoVO;
 import com.hope.chufala.service.IAttractionService;
@@ -28,8 +27,6 @@ public class FetchCandidatesNode implements NodeAction<TravelPlanState> {
     private IAttractionService attractionService;
     @Autowired
     private IHotelService hotelService;
-    @Autowired
-    private PlanProgressStreamManager planProgressStreamManager;
 
     /**
      * 查询目的地的候选景点与酒店。
@@ -42,12 +39,15 @@ public class FetchCandidatesNode implements NodeAction<TravelPlanState> {
     public Map<String, Object> apply(TravelPlanState state) throws Exception {
         log.info("===FetchCandidatesNode节点===");
         log.info("获取候选景点和酒店");
-        planProgressStreamManager.stageStarted(state.taskId(), "candidates", "正在搜集目的地的景点和酒店");
         state.userPlan().validate();
         String destination = state.userPlan().getDestination();
         List<AttractionInfoVO> attractions = attractionService.queryAttractionByCity(destination);
         List<HotelInfoVO> hotels = hotelService.findHotelSimpleByCity(destination);
-        var preferences = state.userPlan().getPreferences();
+        return filter(attractions, hotels, state.userPlan().getPreferences());
+    }
+
+    static Map<String, Object> filter(List<AttractionInfoVO> attractions, List<HotelInfoVO> hotels,
+                                      List<String> preferences) {
         attractions = attractions.stream()
                 .filter(a -> a.getId() != null && a.getName() != null && !a.getName().isBlank())
                 .filter(a -> {
@@ -70,12 +70,10 @@ public class FetchCandidatesNode implements NodeAction<TravelPlanState> {
                 .sorted(Comparator.comparing((HotelInfoVO h) ->
                         preferences.stream().noneMatch(p -> matches(p, h.getName()))))
                 .limit(20).toList();
-        planProgressStreamManager.stageCompleted(state.taskId(), "candidates", "目的地线索已备齐",
-                "找到 " + attractions.size() + " 个景点、" + hotels.size() + " 家酒店候选");
         return Map.of(TravelPlanState.CANDIDATE_ATTRACTIONS, attractions, TravelPlanState.CANDIDATE_HOTELS, hotels);
     }
 
-    private boolean matches(String preference, String text) {
+    private static boolean matches(String preference, String text) {
         return text.contains(preference.substring(0, Math.min(2, preference.length())));
     }
 }

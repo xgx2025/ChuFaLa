@@ -213,7 +213,7 @@ def budget(req: Advance, estimates: Estimates) -> Budget:
             item
             and item.category in ("交通费用", "餐饮费用")
             and item.amountCents is not None
-            and 0 <= item.amountCents <= 10**12
+            and item.amountCents >= 0
         ):
             costs.setdefault(item.category, item.amountCents)
     missing.extend(c for c in ("交通费用", "餐饮费用") if c not in costs)

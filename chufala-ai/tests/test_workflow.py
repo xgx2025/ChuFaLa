@@ -1,4 +1,5 @@
 import asyncio
+import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -148,3 +149,81 @@ def test_room_nights_and_known_subtotal(people, price, limit):
     assert result.roomNights == people
     assert result.missing == (["第2晚房价", "餐饮费用"] if price is None else ["餐饮费用"])
     assert req.state.routes == state["routes"]
+
+
+@pytest.mark.parametrize(
+    "options", [[], [[]], [["1", "1"]], [["unknown"]], [["2"]], [["1"]] * 2, [["1"] * 6]]
+)
+def test_invalid_recommendations(options):
+    async def respond(_: httpx.Request) -> httpx.Response:
+        content = json.dumps({"dailyHotels": [{"ids": ids} for ids in options]})
+        return httpx.Response(
+            200,
+            json={
+                "id": "fake",
+                "created": 1,
+                "object": "chat.completion",
+                "model": SETTINGS.model,
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": content},
+                    }
+                ],
+            },
+        )
+
+    data = payload("RecommendHotel")
+    data["state"]["hotels"] = [{"id": "1", "name": "旅店", "rating": None, "priceCents": 100}]
+    with TestClient(create_app(SETTINGS, httpx.MockTransport(respond))) as client:
+        reply = client.post(PATH, json=data, headers=AUTH)
+        assert reply.status_code == 502
+        assert reply.json()["error"] in ("invalid_hotels", "invalid_format")
+
+
+def test_calendar_closed_conflict_after_model_selection():
+    async def respond(_: httpx.Request) -> httpx.Response:
+        content = json.dumps(
+            {"schedules": [{"attractionIds": ids} for ids in [["11", "12"], ["13"], ["14"]]]}
+        )
+        return httpx.Response(
+            200,
+            json={
+                "id": "fake",
+                "created": 1,
+                "object": "chat.completion",
+                "model": SETTINGS.model,
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": content},
+                    }
+                ],
+            },
+        )
+
+    data = payload()
+    data["state"]["attractions"][0]["openTime"] = "18:00-22:00"
+    with TestClient(create_app(SETTINGS, httpx.MockTransport(respond))) as client:
+        reply = client.post(PATH, json=data, headers=AUTH)
+        assert reply.status_code == 502
+        assert reply.json()["error"] == "opening_hours"
+
+
+def test_adjust_only_until_limit_and_keep_all_activities():
+    data = payload("CalculateBudget")
+    data["plan"].update(checkIn="2030-04-01", roomCount=1, budgetCents=42000)
+    data["state"].update(
+        hotels=[
+            {"id": str(i), "name": "旅店", "rating": None, "priceCents": p}
+            for i, p in enumerate([30000, 0])
+        ],
+        stays=[["0"], ["0"]],
+    )
+    result = budget(Advance.model_validate(data), Estimates())
+    assert result.hotelAdjusted and result.stays == [["1"], ["0"]]
+    assert result.totalCents == 42000
+    assert result.overBudgetCents == 0 and result.suggestion == ""
+    assert result.missing == ["交通费用", "餐饮费用"]
