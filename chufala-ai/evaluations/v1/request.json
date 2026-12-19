@@ -1,0 +1,46 @@
+{
+  "taskId": "hangzhou",
+  "destination": "杭州",
+  "startDate": "2030-04-01",
+  "dayNum": 3,
+  "people": 2,
+  "budgetCents": 200000,
+  "preferences": [
+    "历史文化",
+    "自然风光"
+  ],
+  "candidates": [
+    {
+      "id": "11",
+      "name": "湖畔步道",
+      "address": null,
+      "openTime": "08:00-17:00",
+      "tags": "自然风光",
+      "priceCents": 0
+    },
+    {
+      "id": "12",
+      "name": "南岸展馆",
+      "address": null,
+      "openTime": "09:00-17:00",
+      "tags": "历史文化",
+      "priceCents": 2000
+    },
+    {
+      "id": "13",
+      "name": "茶园",
+      "address": null,
+      "openTime": "08:30-16:00",
+      "tags": null,
+      "priceCents": 3000
+    },
+    {
+      "id": "14",
+      "name": "运河古街",
+      "address": null,
+      "openTime": "09:00-19:00",
+      "tags": null,
+      "priceCents": 1000
+    }
+  ]
+}

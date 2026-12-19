@@ -1,0 +1,72 @@
+import json
+from pathlib import Path
+
+import httpx
+
+from chufala_ai.core.settings import Settings
+
+ROOT = Path(__file__).resolve().parents[1]
+M0 = ROOT.parent / "chufala-backend/chufala-web/src/test/resources/m0"
+SETTINGS = Settings("test-only", "fake-model-key", "deepseek-flash", 15.0)
+PATH = "/internal/v1/plans/select-attractions"
+
+
+def sample(name: str):
+    return json.loads((ROOT / "evaluations/v1" / f"{name}.json").read_text(encoding="utf-8"))
+
+
+async def completion(request: httpx.Request, case: str) -> httpx.Response:
+    body = json.loads(request.content)
+    assert request.url == "https://api.deepseek.com/chat/completions"
+    assert body["model"] == SETTINGS.model
+    expected = sample("request")
+    del expected["taskId"]
+    assert json.loads(body["messages"][1]["content"]) == expected
+
+    itinerary = json.loads((M0 / "model.json").read_text(encoding="utf-8"))["itinerary"]
+    days = itinerary["schedules"]
+    match case:
+        case "hangzhou":
+            pass
+        case "short":
+            days.pop()
+        case "duplicate":
+            days[2]["attractionIds"] = ["11"]
+        case "unknown":
+            days[1]["attractionIds"] = ["999"]
+        case "no-tips":
+            del days[0]["tips"]
+        case "format":
+            days[0]["attractionIds"] = [11, 12]
+        case "timeout":
+            raise httpx.ReadTimeout("simulated", request=request)
+        case "denied":
+            return httpx.Response(403, json={"error": "sensitive provider message"})
+        case "malformed" | "missing-usage":
+            pass
+        case _:
+            raise AssertionError(case)
+    content = "not json" if case == "malformed" else json.dumps(itinerary)
+    return httpx.Response(
+        200,
+        json={
+            "id": "test",
+            "created": 1,
+            "object": "chat.completion",
+            "model": SETTINGS.model,
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": content},
+                    "finish_reason": "stop",
+                }
+            ],
+            "usage": None
+            if case == "missing-usage"
+            else {
+                "prompt_tokens": 123,
+                "completion_tokens": 45,
+                "total_tokens": 168,
+            },
+        },
+    )

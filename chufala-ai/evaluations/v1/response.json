@@ -1,0 +1,37 @@
+{
+  "schedules": [
+    {
+      "attractionIds": [
+        "11",
+        "12"
+      ],
+      "tips": [
+        "沿湖散步",
+        "上午看展"
+      ]
+    },
+    {
+      "attractionIds": [
+        "13"
+      ],
+      "tips": [
+        "了解制茶工艺"
+      ]
+    },
+    {
+      "attractionIds": [
+        "14"
+      ],
+      "tips": [
+        "漫步古街"
+      ]
+    }
+  ],
+  "taskId": "hangzhou",
+  "model": "deepseek-flash",
+  "promptVersion": "attractions-v1",
+  "usage": {
+    "inputTokens": 123,
+    "outputTokens": 45
+  }
+}
