@@ -48,6 +48,7 @@ flowchart LR
 
 ```text
 .
+├── chufala-ai/                   可选的内部景点选择服务与 v1 契约
 ├── chufala-frontend/             Vue 前端与可选的分享截图服务
 ├── chufala-backend/
 │   ├── chufala-common/           通用模型、工具与异常处理
@@ -108,6 +109,12 @@ npm run dev
 ```
 
 默认前端地址为 `http://localhost:8881`，`/api` 代理到后端 `http://localhost:9010`。本地 HTTPS 需要另行配置，参见[证书说明](chufala-frontend/HTTPS_CERT_GUIDE.md)。前端的分享截图服务位于 [`chufala-frontend/server`](chufala-frontend/server)，需要时单独安装依赖并运行 `node index.js`（默认端口 `3000`）。
+
+### 可选的 Python 景点选择
+
+默认使用 Java 做规划和聊天，无需启动 Python。要单独验证跨语言选点，先按 [内部服务说明](chufala-ai/README.md) 启动 FastAPI，检查 `GET /ready`。Java 进程设置 `AI_PLANNING_SELECTOR=python`、`AI_INTERNAL_URL`（默认 `http://127.0.0.1:8010`），并使用与 Python 相同的 `AI_INTERNAL_TOKEN`。模板见 [application.yml.example](chufala-backend/chufala-web/src/main/resources/application.yml.example)。已有配置请同步模板中的日志级别，避免 SDK 输出原文。
+
+切换前先等当前规划结束，重启 Java 使配置生效。Python 只返回候选编号和提示，后续校验、保存和进度仍由 Java 完成。上游出错时本次任务失败，不会切换到其他模型。恢复 `AI_PLANNING_SELECTOR=java` 并重启 Java 后即可独立运行。离线测试见 [跨语言回放](chufala-backend/M1.md)。
 
 ### 验证与测试
 
