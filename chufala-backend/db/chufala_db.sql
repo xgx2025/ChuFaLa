@@ -35,6 +35,7 @@ CREATE TABLE `ai_conversation`  (
 -- ----------------------------
 DROP TABLE IF EXISTS `ai_message`;
 CREATE TABLE `ai_message`  (
+  `generation_status` varchar(16) NOT NULL DEFAULT 'COMPLETED',
   `id` bigint NOT NULL COMMENT '主键，消息ID',
   `conversation_id` bigint NOT NULL COMMENT '主键，会话ID',
   `role` enum('user','assistant') CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL COMMENT '角色',
@@ -195,6 +196,19 @@ CREATE TABLE `hotel_image`  (
 -- ----------------------------
 -- Table structure for hotel_order
 -- ----------------------------
+DROP TABLE IF EXISTS hotel_booking_request;
+CREATE TABLE hotel_booking_request (
+    user_id BIGINT NOT NULL,
+    request_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    request_hash CHAR(64) NOT NULL,
+    draft_json TEXT NULL,
+    expires_at BIGINT NOT NULL,
+    order_id VARCHAR(32) NULL,
+    create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, request_id),
+    INDEX idx_booking_expiry (expires_at, order_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 DROP TABLE IF EXISTS `hotel_order`;
 CREATE TABLE `hotel_order`  (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键ID',
@@ -251,8 +265,21 @@ CREATE TABLE `hotel_review`  (
 -- ----------------------------
 -- Table structure for pay_record
 -- ----------------------------
+DROP TABLE IF EXISTS hotel_refund_log;
+CREATE TABLE hotel_refund_log (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    order_id BIGINT NOT NULL,
+    request_id VARCHAR(48) NOT NULL,
+    outcome VARCHAR(32) NOT NULL,
+    create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_refund_order (order_id, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 DROP TABLE IF EXISTS `pay_record`;
 CREATE TABLE `pay_record`  (
+  refund_attempts INT NOT NULL DEFAULT 0,
+  refund_next_at DATETIME NULL,
+  INDEX idx_refund_due(status, refund_next_at, id),
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键ID',
   `user_id` bigint NOT NULL COMMENT '用户ID',
   `biz_type` enum('hotel','ticket','vip') CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL COMMENT '业务类型(1-酒店)',
@@ -272,6 +299,7 @@ CREATE TABLE `pay_record`  (
 -- ----------------------------
 DROP TABLE IF EXISTS `plan_history`;
 CREATE TABLE `plan_history`  (
+  `task_id` char(36) NULL UNIQUE,
   `id` bigint NOT NULL COMMENT '主键',
   `user_id` bigint NOT NULL COMMENT '用户ID',
   `start_date` date NOT NULL COMMENT '旅游开始日期',

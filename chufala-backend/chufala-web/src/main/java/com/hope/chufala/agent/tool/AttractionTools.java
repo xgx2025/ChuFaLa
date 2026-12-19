@@ -37,9 +37,8 @@ public class AttractionTools {
         List<AttractionInfoVO> attractions = attractionService.queryAttractionByCity(city);
         StringBuilder sb = new StringBuilder();
         for (AttractionInfoVO attraction : attractions) {
-            sb.append(attraction.toString()).append("\n");
+            sb.append(attraction.getName()).append(" ").append(attraction.getAddress()).append("\n");
         }
-        System.out.println(sb);
         return sb.toString();
     }
 
@@ -56,7 +55,6 @@ public class AttractionTools {
         for (HotelInfoVO hotel : hotels) {
             sb.append(hotel.toString()).append("\n");
         }
-        System.out.println(sb);
         return sb.toString();
     }
 
@@ -71,9 +69,8 @@ public class AttractionTools {
         List<Attraction> attractions = attractionService.searchAttractionsByKeyword(keyword);
         StringBuilder sb = new StringBuilder();
         for (Attraction attraction : attractions) {
-            sb.append(attraction.toString()).append("\n");
+            sb.append(attraction.getName()).append(" ").append(attraction.getAddress()).append("\n");
         }
-        System.out.println(sb);
         return sb.toString();
     }
 

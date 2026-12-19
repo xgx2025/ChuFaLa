@@ -50,8 +50,18 @@ public class MapTools {
     /** 查询指定城市天气预报 */
     @Tool(description = "根据城市名称查询指定城市的天气预报")
     public Mono<String> getWeather(@ToolParam(description = "城市名称，例如：北京") String city) {
-        return callMcpTool("mapsweather", Map.of("city", city))
-                .map(result -> result.toString());
+        return Mono.defer(() -> mcpAsyncClients.get(0).listTools())
+                .flatMapIterable(McpSchema.ListToolsResult::tools)
+                .map(McpSchema.Tool::name)
+                .filter(name -> name.equals("maps_weather") || name.equals("mapsweather"))
+                .next()
+                .flatMap(name -> callMcpTool(name, Map.of("city", city)))
+                .filter(result -> !Boolean.TRUE.equals(result.isError()))
+                .flatMapIterable(McpSchema.CallToolResult::content)
+                .ofType(McpSchema.TextContent.class)
+                .map(McpSchema.TextContent::text)
+                .next()
+                .timeout(java.time.Duration.ofSeconds(5));
     }
 
     /** 按 IP 定位所在位置 */
@@ -199,4 +209,3 @@ public class MapTools {
                 .map(result -> result.toString());
     }
 }
-

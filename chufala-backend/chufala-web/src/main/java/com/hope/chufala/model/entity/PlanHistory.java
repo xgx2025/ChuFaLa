@@ -32,6 +32,7 @@ public class PlanHistory {
     private Long id;
     /** 归属用户 ID */
     private Long userId;
+    private String taskId;
     /** 目的地 */
     private String destination;
     /** 出行人数 */

@@ -60,4 +60,15 @@ public class ThreadPoolConfig {
         executor.initialize();
         return executor;
     }
+
+    /** 阻塞的模型与地图调用单独限流，超时任务不会占住编排线程。 */
+    @Bean("planNodeExecutor")
+    public ThreadPoolTaskExecutor planNodeExecutor() {
+        var executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(8);
+        executor.setMaxPoolSize(16);
+        executor.setQueueCapacity(16);
+        executor.setThreadNamePrefix("plan-node-");
+        return executor;
+    }
 }

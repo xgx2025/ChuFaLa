@@ -21,6 +21,9 @@ public class DailyScheduleVO implements Serializable {
     private int day;
     /** 天气描述 */
     private String weather;
+    private String weatherSource;
+    private String weatherQueriedAt;
+    private String weatherDate;
     /** 温度描述 */
     private String temperature;
     /** 当日活动（景点）列表 */

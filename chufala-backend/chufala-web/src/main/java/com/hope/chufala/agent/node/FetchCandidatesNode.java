@@ -1,19 +1,18 @@
 package com.hope.chufala.agent.node;
-//获取候选景点和酒店
 
+import com.hope.chufala.agent.TravelPlanState;
 import com.hope.chufala.infra.stream.PlanProgressStreamManager;
 import com.hope.chufala.model.vo.AttractionInfoVO;
 import com.hope.chufala.model.vo.HotelInfoVO;
 import com.hope.chufala.service.IAttractionService;
 import com.hope.chufala.service.IHotelService;
-import com.hope.chufala.agent.TravelPlanState;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.bsc.langgraph4j.action.NodeAction;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-
-import java.util.List;
-import java.util.Map;
 
 /**
  * 候选数据获取节点（流水线首节点）。
@@ -44,11 +43,39 @@ public class FetchCandidatesNode implements NodeAction<TravelPlanState> {
         log.info("===FetchCandidatesNode节点===");
         log.info("获取候选景点和酒店");
         planProgressStreamManager.stageStarted(state.taskId(), "candidates", "正在搜集目的地的景点和酒店");
+        state.userPlan().validate();
         String destination = state.userPlan().getDestination();
         List<AttractionInfoVO> attractions = attractionService.queryAttractionByCity(destination);
         List<HotelInfoVO> hotels = hotelService.findHotelSimpleByCity(destination);
+        var preferences = state.userPlan().getPreferences();
+        attractions = attractions.stream()
+                .filter(a -> a.getId() != null && a.getName() != null && !a.getName().isBlank())
+                .filter(a -> {
+                    try {
+                        PlanItineraryNode.nextSlot(a.getOpenTime(), 0);
+                        return true;
+                    } catch (PlanConstraintException unavailable) {
+                        return false;
+                    }
+                })
+                .sorted(Comparator.comparingLong((AttractionInfoVO a) ->
+                        preferences.stream().filter(p -> matches(p, a.getName() + a.getTags())).count()).reversed())
+                .limit(50).toList();
+        for (var attraction : attractions) {
+            if (attraction.getLongitude() != null && attraction.getLatitude() != null) {
+                attraction.setPosition(new Double[]{attraction.getLongitude(), attraction.getLatitude()});
+            }
+        }
+        hotels = hotels.stream().filter(h -> h.getId() != null && h.getName() != null && !h.getName().isBlank())
+                .sorted(Comparator.comparing((HotelInfoVO h) ->
+                        preferences.stream().noneMatch(p -> matches(p, h.getName()))))
+                .limit(20).toList();
         planProgressStreamManager.stageCompleted(state.taskId(), "candidates", "目的地线索已备齐",
                 "找到 " + attractions.size() + " 个景点、" + hotels.size() + " 家酒店候选");
         return Map.of(TravelPlanState.CANDIDATE_ATTRACTIONS, attractions, TravelPlanState.CANDIDATE_HOTELS, hotels);
+    }
+
+    private boolean matches(String preference, String text) {
+        return text.contains(preference.substring(0, Math.min(2, preference.length())));
     }
 }

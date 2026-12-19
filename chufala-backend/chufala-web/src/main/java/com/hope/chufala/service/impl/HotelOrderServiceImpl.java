@@ -1,45 +1,52 @@
 package com.hope.chufala.service.impl;
 
+import cn.hutool.crypto.digest.DigestUtil;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
-import com.hope.chufala.util.CursorPaginationUtils;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hope.chufala.common.exception.InvalidSignatureException;
 import com.hope.chufala.common.exception.ResourceNotFoundException;
-import com.hope.chufala.infra.messaging.DelayMessageProcessor;
-import com.hope.chufala.infra.id.RedisIdGenerator;
-import com.hope.chufala.hotel.pricing.PriceSignatureService;
-import com.hope.chufala.mq.MultiDelayMessage;
+import com.hope.chufala.common.model.vo.PageResult;
 import com.hope.chufala.constant.HotelOrderStatus;
 import com.hope.chufala.exception.OrderAlreadyCancelledException;
-import com.hope.chufala.model.dto.CreateHotelOrderRequest;
-import com.hope.chufala.model.entity.HotelOrder;
-import com.hope.chufala.model.entity.Hotel;
-import com.hope.chufala.common.model.vo.PageResult;
+import com.hope.chufala.hotel.pricing.PriceSignatureService;
+import com.hope.chufala.infra.id.RedisIdGenerator;
+import com.hope.chufala.infra.messaging.DelayMessageProcessor;
+import com.hope.chufala.mapper.HotelBookingRequestMapper;
 import com.hope.chufala.mapper.HotelMapper;
 import com.hope.chufala.mapper.HotelOrderMapper;
+import com.hope.chufala.mapper.HotelRefundMapper;
 import com.hope.chufala.mapper.PayRecordMapper;
-import com.hope.chufala.mapper.RoomMapper;
 import com.hope.chufala.mapper.RoomDailyStockMapper;
+import com.hope.chufala.mapper.RoomMapper;
+import com.hope.chufala.model.dto.CreateHotelOrderRequest;
+import com.hope.chufala.model.entity.Hotel;
+import com.hope.chufala.model.entity.HotelOrder;
+import com.hope.chufala.model.vo.HotelBookingDraftVO;
+import com.hope.chufala.mq.MultiDelayMessage;
 import com.hope.chufala.service.IHotelOrderService;
+import com.hope.chufala.util.CursorPaginationUtils;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.AmqpException;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.ZoneId;
-import java.time.temporal.ChronoUnit;
-import java.util.List;
-import java.util.Map;
-import java.util.ArrayList;
-import java.util.stream.Collectors;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 酒店订单服务实现。
@@ -75,6 +82,80 @@ public class HotelOrderServiceImpl implements IHotelOrderService {
     private PriceSignatureService priceSignatureService;
     @Autowired
     private RabbitTemplate rabbitTemplate;
+    @Autowired
+    private HotelBookingRequestMapper requests;
+    @Autowired
+    private ObjectMapper json;
+    @Autowired
+    private HotelRefundMapper refunds;
+
+    @Override
+    public List<HotelRefundMapper.Item> listRefunds(Long userId, long before) {
+        return refunds.listForUser(userId, before);
+    }
+
+    @Scheduled(fixedDelay = 60000)
+    public void purgeExpiredDrafts() {
+        requests.deleteExpired(System.currentTimeMillis());
+    }
+
+    private String encode(CreateHotelOrderRequest request) {
+        if (request.getGuestName() == null || request.getGuestName().isBlank()
+                || request.getGuestName().length() > 100
+                || request.getRawData() == null || request.getRawData().length() > 1024
+                || request.getSignature() == null || request.getSignature().length() > 128
+                || tooLong(request.getGuestPhone(), 20) || tooLong(request.getGuestEmail(), 100)
+                || tooLong(request.getArrivalTime(), 25) || tooLong(request.getSpecialRequest(), 255)) {
+            throw new IllegalArgumentException("请检查预订人及报价信息");
+        }
+        try {
+            return json.writeValueAsString(request);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalArgumentException("预订信息无效", ex);
+        }
+    }
+
+    private boolean tooLong(String value, int max) {
+        return value != null && value.length() > max;
+    }
+
+    @Override
+    @Transactional
+    public HotelBookingDraftVO createDraft(CreateHotelOrderRequest request, Long userId) {
+        String payload = encode(request);
+        verifyQuote(request);
+        var params = priceSignatureService.parseParams(request.getRawData());
+        String id = params.get("requestId");
+        long expires = Long.parseLong(params.get("timestamp")) + 300_000;
+        requests.claim(userId, id, DigestUtil.sha256Hex("draft:" + payload), payload, expires);
+        Long roomId = Long.valueOf(params.get("roomId"));
+        return new HotelBookingDraftVO(id, roomMapper.selectHotelIdByRoomTypeId(roomId).toString(),
+                roomId.toString(), roomMapper.selectNameById(roomId),
+                LocalDate.parse(params.get("checkIn")), LocalDate.parse(params.get("checkOut")),
+                Integer.parseInt(params.get("roomCount")), new BigDecimal(params.get("totalPrice")), expires);
+    }
+
+    @Override
+    @Transactional
+    public String confirmDraft(String draftId, Long userId) {
+        var row = requests.lock(userId, draftId);
+        if (row == null) throw new ResourceNotFoundException("草稿不存在或已过期");
+        if (row.orderId() != null) return row.orderId();
+        if (row.expiresAt() <= System.currentTimeMillis() || row.draftJson() == null) {
+            throw new IllegalArgumentException("报价已过期，请重新确认");
+        }
+        try {
+            return placeOrder(json.readValue(row.draftJson(), CreateHotelOrderRequest.class), userId, draftId);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("草稿读取失败", ex);
+        }
+    }
+
+    private void verifyQuote(CreateHotelOrderRequest request) {
+        if (!priceSignatureService.verifyPriceSignature(request.getRawData(), request.getSignature())) {
+            throw new InvalidSignatureException("报价无效或已过期，请重新确认");
+        }
+    }
 
     /**
      * 按业务订单号查询订单。
@@ -117,26 +198,38 @@ public class HotelOrderServiceImpl implements IHotelOrderService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public String createHotelOrder(CreateHotelOrderRequest hotelOrderDTO,Long userId) {
-        //验证签名
-        boolean flag = priceSignatureService.verifyPriceSignature(hotelOrderDTO.getRawData(),hotelOrderDTO.getSignature());
-        //解析参数
-        if (!flag){
-           throw new InvalidSignatureException("签名验证失败---"+"用户ID:"+userId);
-        }
-        Map<String,String> params = priceSignatureService.parseParams(hotelOrderDTO.getRawData());
+        String hash = DigestUtil.sha256Hex("web:" + encode(hotelOrderDTO));
+        var params = priceSignatureService.parseParams(hotelOrderDTO.getRawData());
+        String id = params.get("requestId");
+        if (id == null || !id.matches("[a-f0-9-]{36}")) throw new InvalidSignatureException("请刷新报价");
+        requests.claim(userId, id, hash, null, System.currentTimeMillis() + 300_000);
+        var row = requests.lock(userId, id);
+        if (!hash.equals(row.requestHash())) throw new IllegalArgumentException("同一报价不能更改预订信息");
+        // 已提交的请求即使报价过期，也能找回原订单号。
+        if (row.orderId() != null) return row.orderId();
+        return placeOrder(hotelOrderDTO, userId, id);
+    }
+
+    private String placeOrder(CreateHotelOrderRequest hotelOrderDTO, Long userId, String requestId) {
+        verifyQuote(hotelOrderDTO);
+        var params = priceSignatureService.parseParams(hotelOrderDTO.getRawData());
         Long roomTypeId = Long.valueOf(params.get("roomId"));
+        BigDecimal price = roomMapper.lockBookablePrice(roomTypeId);
         Long hotelId = roomMapper.selectHotelIdByRoomTypeId(roomTypeId);
         int roomCount = Integer.parseInt(params.get("roomCount"));
         int nightNum = Integer.parseInt(params.get("nightNum"));
-        Double totalPrice = Double.valueOf(params.get("totalPrice"));
+        BigDecimal totalPrice = new BigDecimal(params.get("totalPrice"));
         LocalDate checkIn = LocalDate.parse(params.get("checkIn"));
         LocalDate checkOut = LocalDate.parse(params.get("checkOut"));
         long stayNights = ChronoUnit.DAYS.between(checkIn, checkOut);
         if (roomCount <= 0 || stayNights <= 0 || stayNights > 365
-                || stayNights != nightNum || totalPrice <= 0) {
+                || stayNights != nightNum || totalPrice.signum() <= 0 || checkIn.isBefore(LocalDate.now(HOTEL_ZONE))) {
             throw new IllegalArgumentException("订单数量、日期或金额无效");
         }
 
+        if (price == null || price.multiply(BigDecimal.valueOf(stayNights * roomCount)).compareTo(totalPrice) != 0) {
+            throw new IllegalArgumentException("房型或价格已变动，请重新确认");
+        }
         // 对 [入住日, 退房日) 每晚分别扣减；事务回滚会恢复已扣减的日期。
         for (LocalDate stayDate = checkIn; stayDate.isBefore(checkOut); stayDate = stayDate.plusDays(1)) {
             roomDailyStockMapper.initializeStock(roomTypeId, stayDate);
@@ -144,9 +237,9 @@ public class HotelOrderServiceImpl implements IHotelOrderService {
                 throw new IllegalArgumentException("库存不足，日期：" + stayDate);
             }
         }
-        //创建订单
-        //在此处计算优惠金额或这在签名中计算
-        Double discountPrice = 0.0;
+        // 库存锁等待可能跨越报价截止时间，过期时回滚所有间夜。
+        verifyQuote(hotelOrderDTO);
+        BigDecimal discountPrice = BigDecimal.ZERO;
         Long orderId = redisIdGenerator.nextId("HotelOrder");
         HotelOrder hotelOrder = new HotelOrder();
         hotelOrder.setOrderId(orderId);
@@ -158,7 +251,8 @@ public class HotelOrderServiceImpl implements IHotelOrderService {
         hotelOrder.setRoomCount(roomCount);
         hotelOrder.setNightNum(nightNum);
         hotelOrder.setTotalPrice(totalPrice);
-        hotelOrder.setActualPrice(totalPrice-discountPrice);
+        hotelOrder.setActualPrice(totalPrice.subtract(discountPrice));
+        hotelOrder.setPaymentMethod("支付宝");
         hotelOrder.setDiscount_amount(discountPrice);
         hotelOrder.setCheckIn(checkIn);
         hotelOrder.setCheckOut(checkOut);
@@ -173,6 +267,9 @@ public class HotelOrderServiceImpl implements IHotelOrderService {
         int row = hotelOrderMapper.insert(hotelOrder);
         if (row != 1){
             throw new RuntimeException("创建订单失败");
+        }
+        if (requests.complete(userId, requestId, orderId.toString()) != 1) {
+            throw new IllegalStateException("保存订单结果失败");
         }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
@@ -231,14 +328,24 @@ public class HotelOrderServiceImpl implements IHotelOrderService {
     @Override
     public PageResult<HotelOrder> getHotelOrderByUserIdPage(Long userId, String orderStatus,
                                                               Integer size, String cursorToken) {
+        return getHotelOrderByUserIdPage(userId, orderStatus, size, cursorToken, null);
+    }
+
+    @Override
+    public PageResult<HotelOrder> getHotelOrderByUserIdPage(Long userId, String orderStatus,
+                                                            Integer size, String cursorToken, LocalDate bookDate) {
         int safeSize = CursorPaginationUtils.size(size, 10);
         String status = orderStatus == null || "all".equals(orderStatus)
                 ? "all" : HotelOrderStatus.normalizeFilter(orderStatus);
-        String scope = CursorPaginationUtils.scope(userId, status);
+        String scope = bookDate == null ? CursorPaginationUtils.scope(userId, status)
+                : CursorPaginationUtils.scope(userId, status, bookDate);
         CursorPaginationUtils.OrderCursor cursor = cursorToken == null || cursorToken.isBlank()
                 ? null : CursorPaginationUtils.decodeOrder(cursorToken, scope);
         QueryWrapper<HotelOrder> queryWrapper = new QueryWrapper<>();
         queryWrapper.eq("user_id", userId).eq("is_deleted",0);
+        if (bookDate != null) {
+            queryWrapper.ge("book_time", bookDate.atStartOfDay()).lt("book_time", bookDate.plusDays(1).atStartOfDay());
+        }
         if (!"all".equals(status)) {
             queryWrapper.eq("order_status", status);
         }
@@ -293,7 +400,7 @@ public class HotelOrderServiceImpl implements IHotelOrderService {
     }
 
     /**
-     * 按条件查询用户的全部订单（供智能助手工具调用）。
+     * 按条件查询用户订单。
      *
      * @param userId      用户 ID
      * @param orderStatus 订单状态筛选，"all" 或 null 表示不过滤
@@ -310,7 +417,7 @@ public class HotelOrderServiceImpl implements IHotelOrderService {
         if (bookTime != null){
             LocalDateTime start = bookTime.atStartOfDay(); // 00:00:00
             LocalDateTime end = bookTime.plusDays(1).atStartOfDay(); // 次日 00:00:00
-            queryWrapper.between("book_time", start, end);
+            queryWrapper.ge("book_time", start).lt("book_time", end);
         }
         return hotelOrderMapper.selectList(queryWrapper);
     }
@@ -419,7 +526,10 @@ public class HotelOrderServiceImpl implements IHotelOrderService {
                 return;
             }
             requireSafeCancellation(orderId, proof);
-            cancelPendingOrder(current, null, LocalDateTime.now(HOTEL_ZONE).minusMinutes(30));
+            var now = LocalDateTime.now(HOTEL_ZONE);
+            if (cancelPendingOrder(current, null, now.minusMinutes(30))) {
+                log.info("超时关单 orderId={}, overdueSeconds={}", orderId, ChronoUnit.SECONDS.between(paymentDeadline(current), now));
+            }
         });
     }
 

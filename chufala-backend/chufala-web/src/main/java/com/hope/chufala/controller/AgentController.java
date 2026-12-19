@@ -1,29 +1,39 @@
 package com.hope.chufala.controller;
 
-
-import com.hope.chufala.common.util.ThreadLocalUtils;
+import com.hope.chufala.agent.AgentService;
+import com.hope.chufala.agent.AgentTask;
+import com.hope.chufala.agent.tool.*;
 import com.hope.chufala.common.constant.ResultCode;
-import com.hope.chufala.infra.stream.PlanProgressStreamManager;
+import com.hope.chufala.common.exception.ResourceNotFoundException;
+import com.hope.chufala.common.model.vo.Result;
+import com.hope.chufala.common.util.ThreadLocalUtils;
 import com.hope.chufala.infra.stream.ChatStreamManager;
+import com.hope.chufala.infra.stream.PlanProgressStreamManager;
 import com.hope.chufala.infra.task.RedisPlanTaskStore;
 import com.hope.chufala.model.dto.ChatRequest;
 import com.hope.chufala.model.dto.UserPlanDTO;
 import com.hope.chufala.model.entity.AiConversation;
 import com.hope.chufala.model.entity.AiMessage;
 import com.hope.chufala.model.entity.PlanHistory;
-import com.hope.chufala.common.model.vo.Result;
 import com.hope.chufala.model.entity.UploadedFile;
 import com.hope.chufala.model.vo.TravelItineraryVO;
 import com.hope.chufala.service.*;
-import com.hope.chufala.agent.AgentService;
-import com.hope.chufala.agent.AgentTask;
-import com.hope.chufala.common.exception.ResourceNotFoundException;
-import com.hope.chufala.agent.tool.*;
 import io.jsonwebtoken.Claims;
 import jakarta.annotation.Resource;
+import java.io.IOException;
+import java.time.Duration;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeoutException;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
+import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
@@ -34,15 +44,8 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
-
-import java.net.MalformedURLException;
-import java.time.Duration;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * AI 智能体接口。
@@ -105,7 +108,7 @@ public class AgentController {
             """
                     # 角色：\s
                     - **身份**：旅游网站“出发啦”的AI旅行顾问。
-                    - **主要工作内容**：提供旅游相关信息，制定行程规划，可帮助订购酒店（订单信息一定要用户先确认后再创建），可以查询当前时间，同时传递友好和温馨的服务态度。
+                    - **主要工作内容**：提供旅游相关信息，制定行程规划，仅可生成酒店报价草稿，展示草稿编号和报价，提醒用户登录确认，禁止声称已下单或已付款，可以查询当前时间，同时传递友好和温馨的服务态度。
           
                     # 工作流程/工作任务：\s
                     1. 分析用户问题，确定其是否与旅游相关。
@@ -136,7 +139,7 @@ public class AgentController {
     private static final Set<String> ALLOWED_MODELS = Set.of("deepseek", "qwen");
 
     private boolean isValidModel(String model) {
-        return ALLOWED_MODELS.contains(model);
+        return model != null && ALLOWED_MODELS.contains(model);
     }
 
     /**
@@ -147,7 +150,7 @@ public class AgentController {
      */
     @PostMapping("/plan")
     public Result submitTask(@RequestBody UserPlanDTO userPlanDTO) {
-        System.out.println(userPlanDTO);
+        userPlanDTO.validate();
         Claims claims = ThreadLocalUtils.get();
         Long userId = claims.get("userId", Long.class);
         String taskId = planTaskStore.submitTask(userId, userPlanDTO);
@@ -159,6 +162,15 @@ public class AgentController {
             return Result.fail(ResultCode.SYSTEM_BUSY);
         }
         return Result.ok(taskId);
+    }
+
+    @DeleteMapping("/plan/{taskId}")
+    public Result cancelPlan(@PathVariable String taskId) {
+        Claims claims = ThreadLocalUtils.get();
+        if (!planTaskStore.cancel(taskId, claims.get("userId", Long.class))) {
+            throw new ResourceNotFoundException("任务不存在或已进入保存阶段");
+        }
+        return Result.ok(null);
     }
 
     /**
@@ -207,7 +219,6 @@ public class AgentController {
         Claims claims = ThreadLocalUtils.get();
         Long userId = claims.get("userId", Long.class);
         TravelItineraryVO planResult = planHistoryService.queryPlanResult(id, userId);
-        log.info("规划结果：{}", planResult);
         return Result.ok(planResult);
     }
 
@@ -225,8 +236,15 @@ public class AgentController {
         String message = chatRequest.getMessage();
         String planId = chatRequest.getPlanId();
         List<String> fileIds = chatRequest.getFileIds();
-        log.info("ChatRequest: userId={}, conversationId={}, planId={}, message={}, fileIds={}",
-                userId, conversationId, planId, message, fileIds);
+        if (message == null || message.isBlank() || message.length() > 4000
+                || fileIds != null && (fileIds.size() > 3 || fileIds.stream().distinct().count() != fileIds.size()
+                || fileIds.stream().anyMatch(id -> id == null || !id.matches("[0-9]{1,19}")))) {
+            throw new IllegalArgumentException("提问限1至4000字，最多附3张不同图片");
+        }
+        if (conversationId != null && !conversationId.isEmpty() && !conversationId.matches("[0-9]{1,19}")
+                || planId != null && !planId.isEmpty() && !planId.matches("[0-9]{1,19}")) {
+            throw new IllegalArgumentException("会话或行程编号无效");
+        }
         String finalMessage = message;
         if (planId != null && !planId.isEmpty()) {
             // 如果有 planId，说明是和行程规划相关的聊天
@@ -243,7 +261,21 @@ public class AgentController {
             }
             chatClient = applicationContext.getBean(modelName, ChatClient.class);
         }
-        Long messageId = null;
+        String token = UUID.randomUUID().toString();
+        if (!chatStreamManager.acquire(userId, token)) return ResponseEntity.status(429).build();
+        try {
+            return startChat(userId, token, chatClient, conversationId, fileIds, message, finalMessage);
+        } catch (RuntimeException ex) {
+            chatStreamManager.release(userId, token);
+            throw ex;
+        }
+    }
+
+    private ResponseEntity<SseEmitter> startChat(Long userId, String token, ChatClient chatClient,
+                                                String conversationId, List<String> fileIds, String message,
+                                                String finalMessage) {
+        List<UploadedFile> files = fileIds == null || fileIds.isEmpty() ? List.of() : aiService.getFilesByIds(fileIds, userId);
+        Long messageId;
         if (conversationId == null || conversationId.isEmpty()) {
             //创建会话，并保存第一条用户消息
             Map<String, Long> result = aiConversationService.createConversationAndSaveFirstMessage(userId, message);
@@ -257,102 +289,66 @@ public class AgentController {
 
         // 格式化系统提示，插入当前会话ID
         String finalConversationId = conversationId;
-        String systemPrompt = SYSTEM_PROMPT;
-        System.out.println(SYSTEM_PROMPT);
-
-        // 创建助手消息草稿
+        for (var file : files) attachmentService.saveAttachmentInfo(messageId, file);
+        var prompt = (files.isEmpty() ? chatClient : doubaoChatClient).prompt().system(SYSTEM_PROMPT)
+                .user(u -> {
+                    u.text(finalMessage);
+                    attachImages(u, files);
+                })
+                .advisors(chatMemoryAdvisor)
+                .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, finalConversationId))
+                .toolContext(Map.of("userId", userId));
         String assistantMessageId = aiConversationService.createAssistantMessageDraft(finalConversationId);
         StringBuilder contentBuilder = new StringBuilder();
-        Flux<String> flux = null;
-
-        if (fileIds != null && !fileIds.isEmpty()) {
-            log.info("用户上传了图片，文件ID：{}", fileIds);
-            // 如果有文件ID，说明用户上传了图片，获取图片URL并附加到消息中
-            List<UploadedFile> files = aiService.getFilesByIds(fileIds, userId);
-            for (UploadedFile file : files) {
-                String fileUrl = file.getFileUrl();
-                UrlResource resource = null;
-                try {
-                    resource = new UrlResource(fileUrl);
-                } catch (MalformedURLException e) {
-                    log.error("图片URL格式错误", e);
-                    throw new RuntimeException("图片URL格式错误" + e);
-                }
-                String extension = fileUrl.substring(fileUrl.lastIndexOf(".") + 1).toLowerCase();
-                MediaType mediaType = null;
-                if (extension.equals("jpg") || extension.equals("jpeg")) {
-                    mediaType = MediaType.IMAGE_JPEG;
-                } else if (extension.equals("png")) {
-                    mediaType = MediaType.IMAGE_PNG;
-                } else if (extension.equals("gif")) {
-                    mediaType = MediaType.IMAGE_GIF;
-                } else {
-                    mediaType = MediaType.APPLICATION_OCTET_STREAM;
-                }
-                //将文件保存到文件附加表中
-                attachmentService.saveAttachmentInfo(messageId, file);
-
-                MediaType finalMediaType = mediaType;
-                UrlResource finalResource = resource;
-                log.error("豆包图片分析调用开始，图片URL：{}", fileUrl);
-                String finalMessage1 = finalMessage;
-                flux = doubaoChatClient.prompt()
-                        .system(systemPrompt)
-                        .user(u -> u.text(finalMessage1).media(finalMediaType, finalResource))
-                        .advisors(chatMemoryAdvisor)
-                        .advisors(chatMemoryAdvisor -> chatMemoryAdvisor.param(ChatMemory.CONVERSATION_ID, finalConversationId))
-                        .tools(orderTools, attractionTools, userInfoTools, hotelInfoTools, otherTools)
-                        .toolContext(Map.of("userId", userId))
-                        .stream()
-                        .content();
-
-                //  log.info("图片分析结果：{}", analysisResult);
-                //将 图片分析结果 到 会话消息中
-                //  aiConversationService.saveMessage(conversationId, "assistant", "图片内容分析结果："+analysisResult);
-            }
-        } else {
-
-            flux = chatClient.prompt()
-                    .system(systemPrompt)
-                    .user(finalMessage)
-                    .advisors(chatMemoryAdvisor)
-                    .advisors(chatMemoryAdvisor -> chatMemoryAdvisor.param(ChatMemory.CONVERSATION_ID, finalConversationId))
-                    .tools(orderTools, attractionTools, userInfoTools, hotelInfoTools, otherTools)
-                    .toolContext(Map.of("userId", userId))
-                    .stream()
-                    .content();
-
+        SseEmitter emitter;
+        try {
+            prompt.toolCallbacks(BoundedToolCallback.wrap(chatStreamManager, assistantMessageId,
+                    orderTools, attractionTools, userInfoTools, hotelInfoTools, otherTools));
+            chatStreamManager.create(assistantMessageId, userId, finalConversationId);
+            emitter = chatStreamManager.subscribe(assistantMessageId, null);
+        } catch (RuntimeException ex) {
+            aiConversationService.updateAssistantMessageContent(assistantMessageId, "", false);
+            throw ex;
         }
-        chatStreamManager.create(assistantMessageId, userId, finalConversationId);
-        SseEmitter emitter = chatStreamManager.subscribe(assistantMessageId, null);
-        // The ready event was persisted by create() and flushes headers immediately.
         long startedAt = System.currentTimeMillis();
         AtomicBoolean firstOutput = new AtomicBoolean(true);
-        flux.timeout(Duration.ofMinutes(15))
+        var stop = Flux.interval(Duration.ofSeconds(1)).publishOn(Schedulers.boundedElastic())
+                .filter(tick -> chatStreamManager.isCancelled(assistantMessageId))
+                .next().flatMap(tick -> Mono.error(new CancellationException()));
+        Flux.defer(() -> prompt.stream().content())
+                .timeout(Duration.ofSeconds(60))
+                .takeUntilOther(stop)
+                .takeUntilOther(Mono.delay(Duration.ofMinutes(5))
+                        .flatMap(tick -> Mono.error(new TimeoutException())))
                 .bufferTimeout(32, Duration.ofMillis(80))
                 .map(chunks -> String.join("", chunks))
                 .filter(content -> !content.isEmpty())
                 .subscribeOn(Schedulers.boundedElastic())
                 // bufferTimeout emits on a timer worker. Redis and MySQL are blocking I/O.
                 .publishOn(Schedulers.boundedElastic())
-                .subscribe(content -> {
+                .doOnNext(content -> {
+                    if (contentBuilder.length() + content.length() > 32000) throw new IllegalStateException("回复超长");
                     if (firstOutput.compareAndSet(true, false)) {
                         log.info("聊天首段输出 messageId={}, elapsedMs={}",
                                 assistantMessageId, System.currentTimeMillis() - startedAt);
                     }
                     contentBuilder.append(content);
                     chatStreamManager.publish(assistantMessageId, "delta", content);
-                }, error -> {
-                    log.error("智能助手流式响应错误 messageId={}, elapsedMs={}",
-                            assistantMessageId, System.currentTimeMillis() - startedAt, error);
+                })
+                .doFinally(signal -> chatStreamManager.release(userId, token))
+                .subscribe(ignored -> {}, error -> {
+                    boolean cancelled = error instanceof CancellationException;
+                    log.warn("聊天结束 messageId={}, elapsedMs={}, reason={}",
+                            assistantMessageId, System.currentTimeMillis() - startedAt, error.getClass().getSimpleName());
                     try {
-                        aiConversationService.updateAssistantMessageContent(assistantMessageId,
-                                contentBuilder.toString(), false);
+                        if (cancelled) aiConversationService.cancelAssistantMessage(assistantMessageId, contentBuilder.toString());
+                        else aiConversationService.updateAssistantMessageContent(assistantMessageId, contentBuilder.toString(), false);
                     } catch (RuntimeException saveError) {
                         log.error("保存聊天部分回复失败，messageId={}", assistantMessageId, saveError);
                     }
                     try {
-                        chatStreamManager.publish(assistantMessageId, "failed", "回复中断，请稍后重试");
+                        chatStreamManager.publish(assistantMessageId, cancelled ? "cancelled" : "failed",
+                                cancelled ? "已取消回复" : "回复中断，请稍后重试");
                     } catch (RuntimeException publishError) {
                         log.error("发布聊天失败事件失败，messageId={}", assistantMessageId, publishError);
                     }
@@ -383,7 +379,31 @@ public class AgentController {
                 .body(emitter);
     }
 
-    /** Reattaches to an existing generation without sending the user's question again. */
+    /** 把当前用户的全部附件加入同一条提示。 */
+    static void attachImages(ChatClient.PromptUserSpec user, List<UploadedFile> files) {
+        for (var file : files) {
+            try {
+                var resource = new UrlResource(file.getFileUrl());
+                String path = resource.getURL().getPath().toLowerCase(Locale.ROOT);
+                var type = path.endsWith(".png") ? MediaType.IMAGE_PNG
+                        : path.endsWith(".gif") ? MediaType.IMAGE_GIF : MediaType.IMAGE_JPEG;
+                user.media(type, resource);
+            } catch (IOException ex) {
+                throw new IllegalArgumentException("图片地址无效");
+            }
+        }
+    }
+
+    @DeleteMapping("/chat/stream/{messageId}")
+    public Result cancelChat(@PathVariable String messageId) {
+        Claims claims = ThreadLocalUtils.get();
+        if (!messageId.matches("[0-9]{1,19}") || !chatStreamManager.belongsTo(messageId, claims.get("userId", Long.class))) {
+            throw new ResourceNotFoundException("聊天流不存在");
+        }
+        chatStreamManager.requestCancellation(messageId);
+        return Result.ok(null);
+    }
+
     @GetMapping(value = "/chat/stream/{messageId}", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter subscribeChat(@PathVariable String messageId,
                                     @RequestHeader(value = "Last-Event-ID", required = false) String lastEventId) {
@@ -448,14 +468,6 @@ public class AgentController {
         Claims claims = ThreadLocalUtils.get();
         Long userId = claims.get("userId", Long.class);
         List<String> fileIds = aiService.uploadChatFile(files, userId);
-        log.info("上传图片成功，文件ID：{}", fileIds);
         return Result.ok(fileIds);
     }
 }
-//        UrlResource resource = null;
-//        try {
-//            resource = new UrlResource("https://chufala.oss-cn-shenzhen.aliyuncs.com/ec165819-b89a-4f8c-8c28-c6b42a400c8a.jpg");
-//        } catch (MalformedURLException e) {
-//            log.error("图片URL格式错误", e);
-//            throw new RuntimeException("无效的图片URL", e);
-//        }

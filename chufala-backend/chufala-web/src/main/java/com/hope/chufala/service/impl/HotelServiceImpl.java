@@ -231,7 +231,8 @@ public class HotelServiceImpl implements IHotelService {
      */
     @Override
     public List<HotelInfoVO> findHotelByCity(String city) {
-        return hotelMapper.findHotelByCity(city);
+        if (city == null || city.isBlank()) throw new IllegalArgumentException("目的地不能为空");
+        return hotelMapper.findHotelByCity(city.strip());
     }
 
     /**
@@ -242,7 +243,8 @@ public class HotelServiceImpl implements IHotelService {
      */
     @Override
     public List<HotelInfoVO> findHotelSimpleByCity(String city){
-        return hotelMapper.findHotelSimpleByCity(city);
+        if (city == null || city.isBlank()) throw new IllegalArgumentException("目的地不能为空");
+        return hotelMapper.findHotelSimpleByCity(city.strip());
     }
 
     /**

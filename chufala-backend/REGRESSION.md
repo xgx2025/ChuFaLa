@@ -1,0 +1,71 @@
+# Java 后端接口与回归测试
+
+## 数据库升级
+
+新建空库使用 [完整结构](db/chufala_db.sql)。已有库请先备份，确认已具备逐日库存和 [支付状态枚举](db/migration/20261022_pay_record_status_enum.sql)，然后在启动新版本前依次执行以下增量脚本，每份只执行一次。
+
+1. [行程与聊天](db/migration/20261219_agent.sql) 增加任务唯一键和消息生成状态。旧历史允许空任务编号，旧消息按已完成处理，无法追溯旧的中断状态。
+2. [预订请求](db/migration/20261219_booking.sql) 增加按用户、请求编号唯一的预订记录。升级前的旧签名报价需重新获取。
+3. [退款记录](db/migration/20261219_refund.sql) 增加认领次数、下次核对时间和处理日志。
+
+升级时先等旧版规划任务结束。新版使用单实例 Redis 的 Lua 脚本和活动任务索引，检查点依赖 Redis 数据保留。启动所需基础设施和配置模板见 [项目说明](../README.md)。
+
+## 行程与聊天
+
+登录后向 `POST /agent/plan` 发送以下 JSON。请求路径相对于后端 API 根路径。
+
+```json
+{
+  "destination": "杭州",
+  "people": 2,
+  "startDate": "2030-04-01",
+  "dayNum": 3,
+  "preferences": ["历史文化", "自然风光"],
+  "budget": 2000,
+  "roomCount": 1,
+  "checkIn": "2030-04-01",
+  "checkOut": "2030-04-03"
+}
+```
+
+- 支持 1 至 14 天、1 至 30 人。房间数默认 1，日期默认首日入住、末日退房，同日入住退房按零晚计。住宿取每晚首选酒店的估价。超预算时最多进行一轮低价住宿替换，保留景点。结果中的 `budgetSummary.total` 是已知费用小计，缺价项目在 `missing`，超额在 `overBudget`。开放时间只检查可解析时段和先后顺序，不推断节假日与逗留时间。
+- `GET /agent/progress/{taskId}` 支持续传。每个用户同时可运行一个规划和一个聊天。规划按节点保存检查点，进程失联后最多接管两次，单节点等待 75 秒，任务超时由定时扫描处理。已写入历史时按任务编号取回结果。中断节点尚未保存时，恢复可能再次调用模型。
+- `DELETE /agent/plan/{taskId}` 在保存前取消规划，SSE 沿用 `failed` 事件并标明已取消。`DELETE /agent/chat/stream/{messageId}` 取消聊天。断开连接本身不取消任务。历史消息的 `generationStatus` 为 `GENERATING`、`COMPLETED`、`FAILED` 或 `CANCELLED`。
+- 聊天限制 4000 字、3 张不同图片，每张不超过 5 MiB。每条回复最多调用工具 8 次，最多输出 32000 个字符。规划记录节点耗时、排队数量及模型返回的 Token 用量，按 taskId 检索。聊天按 messageId 检索首段耗时和工具调用。
+
+## 预订与退款
+
+网页沿用 `POST /hotelOrders`。签名报价自带 requestId，有效期五分钟。提交失败不确定时，保留同一原文、签名和入住资料重试。重新报价会产生新的预订意图。金额使用十进制，按分四舍五入。
+
+助手工具 `prepareHotelBooking` 使用当前账号资料，只生成草稿。SSE 的 `bookingDraft` 事件包含序列化的摘要，客户端解析事件数据后可读取 draftId、hotelId、roomTypeId、roomType、checkIn、checkOut、roomCount、totalPrice 和 expiresAt（毫秒时间戳）。接入确认卡片时使用服务端事件中的数据，用户明确确认后调用以下接口。
+
+```http
+POST /hotelOrders/drafts/{draftId}/confirm
+Content-Type: application/json
+
+{"confirmed":true}
+```
+
+成功返回待支付订单号。重复确认返回原订单号。草稿过期、房型不可订、价格变化或库存不足时需重新报价。未完成的过期草稿定期清理，提交成功的请求保留结果并移除草稿正文。
+
+`GET /hotelOrders/refunds` 查询本人待退款和已退款记录。每页最多 20 条，下一页传 `before` 为上一页末条订单号。仅在隔离沙箱中按需设置 `alipay.sandbox-refunds=true`。定时任务会处理库中所有符合条件的酒店待退款记录，间隔至少十分钟重试，最多五轮。结果不明或不匹配时保留待退款状态，超过次数需人工核查。
+
+## 复现
+
+在本目录使用 JDK 21 和 Maven 运行 `mvn test`。默认排除标为 `external` 的真实依赖冒烟测试。30 条参数化用例涵盖常规间夜、约束冲突、缺价、天气不可用、草稿确认和 SSE 重放，分别在 PlanEvaluationTest、ChatSafetyTest 和 ChatStreamManagerTest。模型与渠道使用模拟结果，测试通过不能说明真实模型的路线质量。
+
+[后端 CI](../.github/workflows/backend.yml) 使用独立 MySQL 和 Redis。也可在本机指定以下环境变量后执行相同命令。请只使用专门的测试实例。
+
+| 变量 | 用途 |
+| --- | --- |
+| CHUFALA_TEST_MYSQL_PORT | 本机 MySQL 8 端口，使用 root 创建并移除随机测试库。分别对网页与草稿发起 20 次并发确认，验证库存、回滚、响应丢失和投递失败 |
+| CHUFALA_TEST_MYSQL_PASSWORD | 测试实例密码 |
+| CHUFALA_TEST_REDIS_PORT | 本机独立 Redis 端口，使用两个执行器身份模拟心跳消失，核对检查点续跑、历史提交后恢复、取消与重复认领 |
+
+未设置对应端口时跳过相应集成测试。测试不读取业务数据源配置。
+
+## 统计日志样本
+
+使用 JDK 21 执行 `java tools/PlanReport.java mock sample.log`。真实模型日志使用 `live`，两个环境分开输入。可在路径后追加每百万输入、输出 Token 的单价，计价币种由输入决定。
+
+工具读取同一时间窗口的 UTF-8 日志，按任务编号合并中断后成功的记录。P95 统计成功执行耗时、聊天首段和聊天完成耗时，规划执行耗时不含排队。样本成功率只覆盖出现规划完成或中断日志的任务。单次成功成本按记录到的规划调用费用合计除以成功数，缺失用量可能导致低估，多模型、无用量或未提供单价时不计算。该估算不含聊天费用。

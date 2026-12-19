@@ -1,15 +1,17 @@
 package com.hope.chufala.service.impl;
 
 import com.hope.chufala.hotel.pricing.PriceSignatureService;
-import com.hope.chufala.mapper.RoomMapper;
 import com.hope.chufala.mapper.RoomDailyStockMapper;
+import com.hope.chufala.mapper.RoomMapper;
 import com.hope.chufala.service.IRoomService;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Service;
-
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.time.ZoneId;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
 
 /**
  * 房型服务实现。
@@ -32,14 +34,15 @@ public class RoomServiceImpl implements IRoomService {
     /**
      * 查询房型价格。
      *
-     * <p>占位实现：恒返回 0.0，真实价格取自 RoomMapper.selectRoomPrice。
+     * <p>仅返回可预订房型的价格。
      *
      * @param roomTypeId 房型 ID
-     * @return 固定 0.0
+     * @return 价格（元/晚），不可订时为 null
      */
     @Override
     public Double selectRoomPrice(Long roomTypeId) {
-        return 0.0;
+        var price = roomMapper.selectRoomPrice(roomTypeId);
+        return price == null ? null : price.doubleValue();
     }
 
     /**
@@ -55,18 +58,22 @@ public class RoomServiceImpl implements IRoomService {
      */
     @Override
     public Map<String, String> calculateRoomTotalPrice(Long roomTypeId, LocalDate checkIn, LocalDate checkOut,int roomCount) {
-        if (roomCount <= 0) {
+        if (checkIn == null || checkIn.isBefore(LocalDate.now(ZoneId.of("Asia/Shanghai")))) {
+            throw new IllegalArgumentException("入住日期不能早于今天");
+        }
+        if (roomCount <= 0 || roomCount > 100) {
             throw new IllegalArgumentException("房间数量无效");
         }
         if (getAvailableStock(roomTypeId, checkIn, checkOut) < roomCount) {
             throw new IllegalArgumentException("所选日期的房间库存不足");
         }
-        Double price = roomMapper.selectRoomPrice(roomTypeId);
-        if (price == null) {
+        var price = roomMapper.selectRoomPrice(roomTypeId);
+        if (price == null || price.signum() <= 0) {
             throw new IllegalArgumentException("房型不存在");
         }
         long nightNum = ChronoUnit.DAYS.between(checkIn, checkOut);
-        double totalPrice = price * nightNum * roomCount;
+        var totalPrice = price.multiply(BigDecimal.valueOf(nightNum * roomCount))
+                .setScale(2, RoundingMode.HALF_UP);
         return priceSignatureService.generatePriceWithSignature(roomTypeId.toString(), checkIn.toString(), checkOut.toString(),nightNum,roomCount, totalPrice);
     }
 

@@ -2,18 +2,18 @@ package com.hope.chufala.infra.stream;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.time.Duration;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
-
-import java.io.IOException;
-import java.time.Duration;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 /** Keeps chat output independently of the HTTP connection and replays it by SSE event ID. */
 @Slf4j
@@ -28,6 +28,25 @@ public class ChatStreamManager {
     public ChatStreamManager(StringRedisTemplate redis, ObjectMapper objectMapper) {
         this.redis = redis;
         this.objectMapper = objectMapper;
+    }
+
+    public boolean acquire(Long userId, String token) {
+        return Boolean.TRUE.equals(redis.opsForValue().setIfAbsent("chat:active:" + userId, token, Duration.ofMinutes(6)));
+    }
+
+    public void release(Long userId, String token) {
+        redis.execute(new DefaultRedisScript<>("""
+                if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end
+                return 0
+                """, Long.class), List.of("chat:active:" + userId), token);
+    }
+
+    public void requestCancellation(String messageId) {
+        redis.opsForValue().set("chat:cancel:" + messageId, "1", Duration.ofMinutes(6));
+    }
+
+    public boolean isCancelled(String messageId) {
+        return Boolean.TRUE.equals(redis.hasKey("chat:cancel:" + messageId));
     }
 
     public void create(String messageId, Long userId, String conversationId) {
@@ -63,6 +82,20 @@ public class ChatStreamManager {
         long cursor = parseEventId(lastEventId);
         Long size = redis.opsForList().size(eventsKey(messageId));
         if (size != null && cursor > size) cursor = 0;
+        if (size != null && cursor > 0 && cursor == size) {
+            String last = redis.opsForList().index(eventsKey(messageId), cursor - 1);
+            if (last != null) {
+                try {
+                    if (terminal(objectMapper.readTree(last).path("type").asText())) {
+                        emitter.complete();
+                        return;
+                    }
+                } catch (JsonProcessingException ex) {
+                    emitter.completeWithError(ex);
+                    return;
+                }
+            }
+        }
         Connection connection = new Connection(messageId, emitter, cursor);
         emitter.onCompletion(() -> remove(connection));
         emitter.onTimeout(() -> remove(connection));
@@ -100,7 +133,7 @@ public class ChatStreamManager {
                         String data = event.path("data").asText();
                         long id = ++connection.cursor;
                         if (!send(connection, type, objectMapper.writeValueAsString(data), id)) return;
-                        if ("complete".equals(type) || "failed".equals(type)) {
+                        if (terminal(type)) {
                             close(connection);
                             return;
                         }
@@ -111,6 +144,10 @@ public class ChatStreamManager {
                 log.warn("投递聊天事件失败，messageId={}", connection.messageId, e);
             }
         }
+    }
+
+    private static boolean terminal(String type) {
+        return "complete".equals(type) || "failed".equals(type) || "cancelled".equals(type);
     }
 
     private boolean send(Connection connection, String type, String data, long id) {

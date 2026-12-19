@@ -5,7 +5,6 @@ import com.hope.chufala.agent.tool.MapTools;
 import jakarta.annotation.Resource;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
-import org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.memory.MessageWindowChatMemory;
 import org.springframework.ai.chat.memory.repository.jdbc.JdbcChatMemoryRepository;
@@ -55,7 +54,6 @@ public class AiConfig {
     @Bean(name = "zhipu")
     public ChatClient zhipuAiClient(ZhiPuAiChatModel chatModel){
         return ChatClient.builder(chatModel)
-                .defaultAdvisors(SimpleLoggerAdvisor.builder().build())
                 .build();
     }
 
@@ -69,7 +67,6 @@ public class AiConfig {
     @Bean(name = "deepseek")
     public ChatClient deepSeekClient(@Qualifier("deepseekChatModel") OpenAiChatModel chatModel){
         return ChatClient.builder(chatModel)
-                .defaultAdvisors(SimpleLoggerAdvisor.builder().build())
                 .build();
     }
 
@@ -82,7 +79,6 @@ public class AiConfig {
     @Bean(name="qwen")
     public ChatClient qwenClient(OllamaChatModel chatModel){
         return ChatClient.builder(chatModel)
-                .defaultAdvisors(SimpleLoggerAdvisor.builder().build())
                 .build();
     }
 
@@ -95,7 +91,6 @@ public class AiConfig {
     @Bean(name="doubao")
     public ChatClient doubaoClient(@Qualifier("doubaoChatModel")OpenAiChatModel chatModel){
         return ChatClient.builder(chatModel)
-                .defaultAdvisors(SimpleLoggerAdvisor.builder().build())
                 .build();
     }
 

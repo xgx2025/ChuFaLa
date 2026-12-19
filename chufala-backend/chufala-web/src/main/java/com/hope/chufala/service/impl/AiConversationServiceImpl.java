@@ -1,21 +1,22 @@
 package com.hope.chufala.service.impl;
 
 import cn.hutool.core.lang.Snowflake;
+import cn.hutool.core.util.IdUtil;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.hope.chufala.common.exception.ResourceNotFoundException;
-import com.hope.chufala.model.entity.AiConversation;
-import com.hope.chufala.model.entity.AiMessage;
 import com.hope.chufala.mapper.AiConversationMapper;
 import com.hope.chufala.mapper.AiMessageMapper;
+import com.hope.chufala.model.entity.AiConversation;
+import com.hope.chufala.model.entity.AiMessage;
 import com.hope.chufala.service.IAiConversationService;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * AI 会话与消息服务实现。
@@ -47,7 +48,7 @@ public class AiConversationServiceImpl implements IAiConversationService {
     @Transactional
     public Map<String, Long> createConversationAndSaveFirstMessage(Long userId, String message) {
         //生成会话ID
-        Snowflake snowflake = new Snowflake();
+        Snowflake snowflake = IdUtil.getSnowflake();
         Long conversationId = snowflake.nextId();
         String title = null;
         if (message.length()<=13){
@@ -88,7 +89,7 @@ public class AiConversationServiceImpl implements IAiConversationService {
     @Override
     public Long saveMessage(String conversationId, String role, String content) {
         AiMessage aiMessage = new AiMessage();
-        Snowflake snowflake = new Snowflake();
+        Snowflake snowflake = IdUtil.getSnowflake();
         Long messageId = snowflake.nextId();
         aiMessage.setId(messageId);
         aiMessage.setConversationId(Long.valueOf(conversationId));
@@ -108,13 +109,14 @@ public class AiConversationServiceImpl implements IAiConversationService {
      */
     @Override
     public String createAssistantMessageDraft(String conversationId) {
-        Snowflake snowflake = new Snowflake();
+        Snowflake snowflake = IdUtil.getSnowflake();
         String messageId = String.valueOf(snowflake.nextId());
         AiMessage draft = new AiMessage();
         draft.setId(Long.valueOf(messageId));
         draft.setConversationId(Long.valueOf(conversationId));
         draft.setRole("assistant");
         draft.setContent("");
+        draft.setGenerationStatus("GENERATING");
         draft.setCreateTime(LocalDateTime.now());
         aiMessageMapper.insert(draft);
 
@@ -126,15 +128,29 @@ public class AiConversationServiceImpl implements IAiConversationService {
      *
      * @param messageId  消息 ID
      * @param content    最新内容
-     * @param isComplete 是否已生成完毕（当前未落库，预留字段）
+     * @param isComplete 是否已生成完毕
      */
     @Override
     public void updateAssistantMessageContent(String messageId, String content, boolean isComplete) {
-        AiMessage message = new AiMessage();
-        message.setId(Long.valueOf(messageId));
-        message.setContent(content);
-//        message.setStatus(isComplete ? MessageStatus.COMPLETED.name() : MessageStatus.DRAFT.name());
-        aiMessageMapper.updateById(message);
+        finish(messageId, content, isComplete ? "COMPLETED" : "FAILED");
+    }
+
+    @Override
+    public void cancelAssistantMessage(String messageId, String content) {
+        finish(messageId, content, "CANCELLED");
+    }
+
+    private void finish(String messageId, String content, String status) {
+        var change = new UpdateWrapper<AiMessage>().eq("id", Long.valueOf(messageId))
+                .eq("role", "assistant").eq("generation_status", "GENERATING")
+                .set("content", content).set("generation_status", status);
+        if (aiMessageMapper.update(null, change) != 1) throw new IllegalStateException("消息已结束");
+    }
+
+    @Scheduled(fixedDelay = 60000)
+    public void expireInterruptedMessages() {
+        aiMessageMapper.update(null, new UpdateWrapper<AiMessage>().eq("generation_status", "GENERATING")
+                .lt("create_time", LocalDateTime.now().minusMinutes(6)).set("generation_status", "FAILED"));
     }
 
 

@@ -69,8 +69,10 @@ class RedisPlanTaskStoreTest {
 
     @Test
     void terminalUpdatesUseTwoHourExpiryAndDoNotRecreateMissingTask() {
-        when(redis.execute(any(RedisScript.class), anyList(), anyString(), anyString(), anyString()))
-                .thenReturn(1L, 0L, 1L);
+        when(redis.execute(any(RedisScript.class), anyList(), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(1L, 0L);
+        when(redis.execute(any(RedisScript.class), anyList(), anyString(), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(1L);
         RedisPlanTaskStore queue = new RedisPlanTaskStore(redis, mapper);
         assertTrue(queue.completeTask("done", new TravelItineraryVO()));
         assertFalse(queue.completeTask("missing", new TravelItineraryVO()));
@@ -85,32 +87,19 @@ class RedisPlanTaskStoreTest {
         assertNotNull(new RedisPlanTaskStore(redis, mapper).getTask("done").getResult());
         verify(redis, times(2)).execute(any(RedisScript.class), anyList(), anyString(),
                 eq(Long.toString(RedisPlanTaskStore.FINISHED_TTL.toMillis())),
-                eq(Integer.toString(RedisPlanTaskStore.EVENT_HISTORY_LIMIT)));
+                eq(Integer.toString(RedisPlanTaskStore.EVENT_HISTORY_LIMIT)), anyString());
         verify(redis).execute(any(RedisScript.class), eq(List.of("task:plan:failed")),
                 eq(Long.toString(RedisPlanTaskStore.FINISHED_TTL.toMillis())), anyString(),
-                eq(Integer.toString(RedisPlanTaskStore.EVENT_HISTORY_LIMIT)));
+                eq(Integer.toString(RedisPlanTaskStore.EVENT_HISTORY_LIMIT)), anyString(), eq(""));
     }
 
     @Test
-    void abandonedRunningTaskBecomesFailedWhenItsWorkerHeartbeatExpires() throws Exception {
-        RedisPlanTaskStore queue = new RedisPlanTaskStore(redis, mapper);
-        Map<Object, Object> active = new HashMap<>();
-        active.put("taskId", "old");
-        active.put("userId", "7");
-        active.put("userPlan", mapper.writeValueAsString(new UserPlanDTO()));
-        active.put("status", "PROCESSING");
-        active.put("workerId", "dead-worker");
-        Map<Object, Object> failed = new HashMap<>(active);
-        failed.put("status", "FAILED");
-        when(hashes.entries("task:plan:old")).thenReturn(active, failed);
-        when(redis.hasKey("task:plan:worker:dead-worker")).thenReturn(false);
-        when(redis.execute(any(RedisScript.class), anyList(), anyString(), anyString(), anyString()))
-                .thenReturn(1L);
-
-        assertEquals(TaskStatus.FAILED, queue.getTask("old").getStatus());
-        verify(redis).execute(any(RedisScript.class), eq(List.of("task:plan:old")),
-                eq(Long.toString(RedisPlanTaskStore.FINISHED_TTL.toMillis())), anyString(),
-                eq(Integer.toString(RedisPlanTaskStore.EVENT_HISTORY_LIMIT)));
+    void readingAbandonedTaskDoesNotMarkItFailed() {
+        var queue = new RedisPlanTaskStore(redis, mapper);
+        when(hashes.entries("task:plan:old")).thenReturn(Map.of("taskId", "old", "userId", "7",
+                "userPlan", "{}", "status", "PROCESSING", "workerId", "dead-worker"));
+        assertEquals(TaskStatus.PROCESSING, queue.getTask("old").getStatus());
+        verify(redis, never()).hasKey(anyString());
     }
 
     @Test
@@ -131,7 +120,7 @@ class RedisPlanTaskStoreTest {
         when(redis.execute(any(RedisScript.class), eq(List.of("task:plan:task-1")),
                 eq("routes"), eq("COMPLETED"), eq("每日路线已编排"),
                 eq("已安排 3 天路线"), anyString(), eq(""),
-                eq(Integer.toString(RedisPlanTaskStore.EVENT_HISTORY_LIMIT)))).thenReturn(4L);
+                eq(Integer.toString(RedisPlanTaskStore.EVENT_HISTORY_LIMIT)), anyString())).thenReturn(4L);
         Map<Object, Object> stored = new HashMap<>();
         stored.put("progressSeq", "4");
         stored.put("currentStage", "routes");
@@ -160,7 +149,7 @@ class RedisPlanTaskStoreTest {
     void weatherPreviewIsPersistedAndRestoredWithStageSnapshot() {
         when(redis.execute(any(RedisScript.class), eq(List.of("task:plan:task-1")),
                 eq("logistics"), eq("RUNNING"), anyString(), anyString(), anyString(), anyString(),
-                eq(Integer.toString(RedisPlanTaskStore.EVENT_HISTORY_LIMIT))))
+                eq(Integer.toString(RedisPlanTaskStore.EVENT_HISTORY_LIMIT)), anyString()))
                 .thenReturn(5L);
         Map<Object, Object> stored = new HashMap<>();
         stored.put("progressSeq", "5");

@@ -2,6 +2,7 @@ package com.hope.chufala.agent;
 
 import com.hope.chufala.model.dto.UserPlanDTO;
 import com.hope.chufala.model.vo.AttractionInfoVO;
+import com.hope.chufala.model.vo.HotelInfoVO;
 import com.hope.chufala.model.vo.TravelItineraryVO;
 import org.bsc.langgraph4j.state.AgentState;
 import org.bsc.langgraph4j.state.Channel;
@@ -125,8 +126,8 @@ public class TravelPlanState extends AgentState {
      *
      * @return 候选酒店列表，缺失时返回空列表
      */
-    public List<AttractionInfoVO> candidateHotels(){
-        return this.<List<AttractionInfoVO>>value(CANDIDATE_HOTELS).orElse(List.of());
+    public List<HotelInfoVO> candidateHotels(){
+        return this.<List<HotelInfoVO>>value(CANDIDATE_HOTELS).orElse(List.of());
     }
 
     /**

@@ -1,12 +1,12 @@
 package com.hope.chufala.model.vo;
 
 import com.baomidou.mybatisplus.annotation.TableField;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import java.io.Serial;
+import java.io.Serializable;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-
-import java.io.Serial;
-import java.io.Serializable;
 
 /**
  * 景点信息 VO。
@@ -46,6 +46,10 @@ public class AttractionInfoVO implements Serializable{
     private String tip;
     /** 坐标数组，格式为 [经度, 纬度] */
     private Double[] position;
+    @JsonIgnore
+    private Double longitude;
+    @JsonIgnore
+    private Double latitude;
     /** 与用户的距离描述 */
     private String distance;
     /** 驾车耗时描述 */

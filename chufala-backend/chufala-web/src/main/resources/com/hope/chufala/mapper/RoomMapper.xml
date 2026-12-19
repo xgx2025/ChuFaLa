@@ -11,8 +11,8 @@
         SELECT image FROM room_image WHERE room_type_id = #{roomTypeId} ORDER BY sort ASC
     </select>
 
-    <select id="selectRoomPrice" resultType="java.lang.Double">
-        SELECT price FROM room WHERE id = #{roomTypeId}
+    <select id="selectRoomPrice" resultType="java.math.BigDecimal">
+        SELECT price FROM room WHERE id = #{roomTypeId} AND status = 1
     </select>
     <select id="selectHotelIdByRoomTypeId" resultType="java.lang.Long">
         SELECT hotel_id FROM room WHERE id = #{roomTypeId}

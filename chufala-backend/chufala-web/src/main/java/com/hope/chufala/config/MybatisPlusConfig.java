@@ -1,7 +1,10 @@
 package com.hope.chufala.config;
 
-import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
+import com.baomidou.mybatisplus.autoconfigure.ConfigurationCustomizer;
 import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerInterceptor;
+import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
+import org.apache.ibatis.logging.nologging.NoLoggingImpl;
+import org.apache.ibatis.logging.stdout.StdOutImpl;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -14,6 +17,16 @@ import org.springframework.context.annotation.Configuration;
  */
 @Configuration
 public class MybatisPlusConfig {
+
+    /** 避免旧配置中的 StdOutImpl 将聊天正文、草稿与附件地址直接打印到控制台。 */
+    @Bean
+    public ConfigurationCustomizer privateSqlParameters() {
+        return configuration -> {
+            if (StdOutImpl.class.equals(configuration.getLogImpl())) {
+                configuration.setLogImpl(NoLoggingImpl.class);
+            }
+        };
+    }
 
     /**
      * 注册 MyBatis-Plus 分页拦截器。

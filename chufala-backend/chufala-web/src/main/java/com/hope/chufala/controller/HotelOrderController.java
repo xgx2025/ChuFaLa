@@ -30,6 +30,12 @@ public class HotelOrderController {
     @Autowired
     private IHotelOrderService hotelOrderService;
 
+    @GetMapping("/refunds")
+    public Result refunds(@RequestParam(required = false) Long before) {
+        Claims claims = ThreadLocalUtils.get();
+        return Result.ok(hotelOrderService.listRefunds(claims.get("userId", Long.class), before == null ? Long.MAX_VALUE : before));
+    }
+
     /**
      * 创建酒店订单。
      *
@@ -42,6 +48,15 @@ public class HotelOrderController {
         Long userId = claims.get("userId", Long.class);
         String orderId = hotelOrderService.createHotelOrder(hotelOrderDTO,userId);
         return Result.ok(orderId);
+    }
+
+    public record Confirmation(boolean confirmed) {}
+
+    @PostMapping("/drafts/{draftId}/confirm")
+    public Result confirmDraft(@PathVariable String draftId, @RequestBody Confirmation confirmation) {
+        if (!confirmation.confirmed()) throw new IllegalArgumentException("请先确认预订信息");
+        Claims claims = ThreadLocalUtils.get();
+        return Result.ok(hotelOrderService.confirmDraft(draftId, claims.get("userId", Long.class)));
     }
 
     /**

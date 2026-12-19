@@ -1,23 +1,23 @@
 package com.hope.chufala.service.impl;
 
 import cn.hutool.core.lang.Snowflake;
+import cn.hutool.core.util.IdUtil;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.hope.chufala.infra.storage.AliOssClient;
-import com.hope.chufala.model.entity.UploadedFile;
 import com.hope.chufala.common.exception.ResourceNotFoundException;
+import com.hope.chufala.infra.storage.AliOssClient;
 import com.hope.chufala.mapper.UploadedFileMapper;
+import com.hope.chufala.model.entity.UploadedFile;
 import com.hope.chufala.service.IAiService;
 import com.hope.chufala.service.IUploadedFileService;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Service;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.web.multipart.MultipartFile;
-
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.List;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
  * AI 对话附件服务实现。
@@ -59,8 +59,16 @@ public class AiServiceImpl implements IAiService {
         if (files.length > 3) {
             throw new IllegalArgumentException("一次最多上传3个文件");
         }
+        for (var file : files) {
+            String name = file.getOriginalFilename();
+            if (file.isEmpty() || file.getSize() > 5 * 1024 * 1024 || name == null
+                    || !name.matches("(?i).+[.](jpe?g|png|gif)")
+                    || !List.of("image/jpeg", "image/png", "image/gif").contains(String.valueOf(file.getContentType()))) {
+                throw new IllegalArgumentException("仅支持5MB以内的JPEG、PNG或GIF图片");
+            }
+        }
         List<UploadedFile> uploadedFiles = new ArrayList<>();
-        Snowflake snowflake = new Snowflake(1, 1);
+        Snowflake snowflake = IdUtil.getSnowflake(1, 1);
         try {
             for (MultipartFile file : files) {
                 if (file.isEmpty()) continue;
@@ -83,7 +91,6 @@ public class AiServiceImpl implements IAiService {
             stringRedisTemplate.opsForValue().set(UPLOAD_OWNER_KEY_PREFIX + uploadedFile.getId(),
                     userId.toString(), 1, TimeUnit.HOURS);
         }
-        log.info("结果{}",uploadedFiles);
         //取出文件列表中的文件ID并返回
         List<Long> fileIds = uploadedFiles.stream().map(UploadedFile::getId).toList();
         return fileIds.stream().map(String::valueOf).toList();

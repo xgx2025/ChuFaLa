@@ -60,7 +60,7 @@ public class HotelPaymentAdapter implements PaymentBusinessAdapter {
         // 2. 转换为统一支付参数（与业务无关）
         PaymentInstruction param = new PaymentInstruction();
         param.setOrderId(order.getOrderId()); // 商户订单号（带业务前缀）
-        param.setMoney(BigDecimal.valueOf(order.getTotalPrice())); // 支付金额
+        param.setMoney(order.getActualPrice()); // 支付金额
         param.setSubject("酒店预订：" + order.getTitle()); // 订单标题
         param.setBody("房间：" + order.getRoomType() + "，入住时间：" + order.getCheckIn());
         if (order.getBookTime() == null) {

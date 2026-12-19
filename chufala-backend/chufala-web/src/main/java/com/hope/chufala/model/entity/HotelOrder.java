@@ -3,11 +3,11 @@ package com.hope.chufala.model.entity;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import lombok.Data;
+import lombok.NoArgsConstructor;
 
 /**
  * 酒店订单实体，对应 hotel_order 表。
@@ -41,9 +41,9 @@ public class HotelOrder {
     /** 入住晚数 */
     private Integer nightNum;
     /** 订单总额（元） */
-    private Double totalPrice;
+    private BigDecimal totalPrice;
     /** 实付金额（元），为扣除优惠后的金额 */
-    private Double actualPrice;
+    private BigDecimal actualPrice;
     /** 订单状态，取值 "待支付" / "已支付" / "已取消" */
     private String orderStatus;
     /** 入住状态；命名沿用了数据库下划线风格，当前代码中未见其他引用 */
@@ -51,7 +51,7 @@ public class HotelOrder {
     /** 支付方式 */
     private String paymentMethod;
     /** 优惠金额（元） */
-    private Double discount_amount;
+    private BigDecimal discount_amount;
     /** 入住人姓名 */
     private String guestName;
     /** 入住人手机号 */

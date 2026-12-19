@@ -29,6 +29,7 @@ public class AiMessage {
     private String role;
     /** 消息内容 */
     private String content;
+    private String generationStatus;
     /** 创建时间 */
     private LocalDateTime createTime;
 }

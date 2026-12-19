@@ -1,12 +1,12 @@
 package com.hope.chufala.model.vo;
 
+import java.io.Serial;
+import java.io.Serializable;
+import java.math.BigDecimal;
+import java.util.List;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-
-import java.io.Serial;
-import java.io.Serializable;
-import java.util.List;
 
 /**
  * 行程预算汇总。
@@ -23,4 +23,9 @@ public class BudgetSummaryVO implements Serializable {
     private Double total;
     /** 分项明细 */
     private List<BudgetItemVO> breakdown;
+    private List<String> missing;
+    private String estimateNote;
+    private int roomNights;
+    private BigDecimal overBudget;
+    private boolean hotelAdjusted;
 }

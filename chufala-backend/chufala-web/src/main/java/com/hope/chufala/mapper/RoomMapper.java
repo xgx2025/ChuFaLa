@@ -2,15 +2,15 @@ package com.hope.chufala.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.hope.chufala.model.entity.Room;
-import org.apache.ibatis.annotations.Mapper;
-
+import java.math.BigDecimal;
 import java.util.List;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Select;
 
 /**
  * 房型 Mapper。
  *
- * <p>自定义 SQL 由 RoomMapper.xml 提供；selectRoomPrice 是获取真实房价的入口
- * （IRoomService.selectRoomPrice 只是占位桩）。
+ * <p>自定义 SQL 由 RoomMapper.xml 提供；selectRoomPrice 是获取真实房价的入口。
  *
  * @author 谢光湘
  */
@@ -38,7 +38,10 @@ public interface RoomMapper extends BaseMapper<Room> {
      * @param roomTypeId 房型 ID
      * @return 价格（元/晚）
      */
-    Double selectRoomPrice(Long roomTypeId);
+    BigDecimal selectRoomPrice(Long roomTypeId);
+
+    @Select("SELECT price FROM room WHERE id = #{roomTypeId} AND status = 1 FOR SHARE")
+    BigDecimal lockBookablePrice(Long roomTypeId);
 
     /**
      * 按房型 ID 反查所属酒店 ID。

@@ -1,12 +1,13 @@
 package com.hope.chufala.service;
 
+import com.hope.chufala.common.model.vo.PageResult;
+import com.hope.chufala.mapper.HotelRefundMapper;
 import com.hope.chufala.model.dto.CreateHotelOrderRequest;
 import com.hope.chufala.model.entity.HotelOrder;
-import com.hope.chufala.common.model.vo.PageResult;
-
-import javax.annotation.Nullable;
+import com.hope.chufala.model.vo.HotelBookingDraftVO;
 import java.time.LocalDate;
 import java.util.List;
+import javax.annotation.Nullable;
 
 /**
  * 酒店订单服务。
@@ -17,6 +18,12 @@ import java.util.List;
  * @author 谢光湘
  */
 public interface IHotelOrderService {
+    HotelBookingDraftVO createDraft(CreateHotelOrderRequest request, Long userId);
+
+    String confirmDraft(String draftId, Long userId);
+
+    List<HotelRefundMapper.Item> listRefunds(Long userId, long before);
+
     /**
      * 按业务订单号查询订单。
      *
@@ -60,6 +67,9 @@ public interface IHotelOrderService {
      * @return 分页结果；nextCursor 仅有下一页时返回
      */
     PageResult<HotelOrder> getHotelOrderByUserIdPage(Long userId, String orderStatus, Integer size, String cursor);
+
+    PageResult<HotelOrder> getHotelOrderByUserIdPage(Long userId, String orderStatus, Integer size,
+                                                    String cursor, LocalDate bookDate);
 
     /**
      * 按业务订单号查询用户未删除的订单，并补全酒店名称与地址。

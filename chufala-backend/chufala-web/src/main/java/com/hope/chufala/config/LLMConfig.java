@@ -42,7 +42,7 @@ public class LLMConfig {
          OpenAiApi openAiApi = OpenAiApi.builder().apiKey(deepSeekApiKey).baseUrl(deepSeekUrl).build();
          return OpenAiChatModel.builder()
                      .openAiApi(openAiApi)
-                     .defaultOptions(OpenAiChatOptions.builder().model(deepSeekModel).build())
+                     .defaultOptions(OpenAiChatOptions.builder().model(deepSeekModel).maxTokens(4096).build())
                      .build();
    }
 
@@ -56,7 +56,7 @@ public class LLMConfig {
          OpenAiApi openAiApi = OpenAiApi.builder().apiKey(apiKey).baseUrl(url).build();
          return OpenAiChatModel.builder()
                      .openAiApi(openAiApi)
-                     .defaultOptions(OpenAiChatOptions.builder().model(model).build())
+                     .defaultOptions(OpenAiChatOptions.builder().model(model).maxTokens(4096).build())
                      .build();
    }
 

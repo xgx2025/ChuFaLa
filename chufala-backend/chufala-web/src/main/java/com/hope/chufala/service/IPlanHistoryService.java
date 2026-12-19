@@ -13,6 +13,8 @@ import java.util.List;
  * @author 谢光湘
  */
 public interface IPlanHistoryService {
+    TravelItineraryVO findByTaskId(String taskId, Long userId);
+
     /**
      * 保存一条行程规划历史。
      *
@@ -22,7 +24,7 @@ public interface IPlanHistoryService {
      * @param planContent 规划内容摘要
      * @param planHistory 完整行程结果
      */
-    void addHistory(Long userId, LocalDateTime createTime, UserPlanDTO userPlan,String planContent, TravelItineraryVO planHistory);
+    void addHistory(String taskId, Long userId, LocalDateTime createTime, UserPlanDTO userPlan,String planContent, TravelItineraryVO planHistory);
     /**
      * 查询用户的规划历史列表。
      *

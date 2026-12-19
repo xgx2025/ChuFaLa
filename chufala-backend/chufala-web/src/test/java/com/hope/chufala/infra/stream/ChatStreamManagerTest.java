@@ -1,15 +1,16 @@
 package com.hope.chufala.infra.stream;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.junit.jupiter.api.Test;
-import org.springframework.data.redis.core.ListOperations;
-import org.springframework.data.redis.core.HashOperations;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
-
 import java.time.Duration;
 import java.util.List;
-
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentCaptor;
+import org.springframework.data.redis.core.HashOperations;
+import org.springframework.data.redis.core.ListOperations;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
 
@@ -24,7 +25,7 @@ class ChatStreamManagerTest {
 
         manager.publish("42", "delta", "hello");
 
-        var event = org.mockito.ArgumentCaptor.forClass(String.class);
+        var event = ArgumentCaptor.forClass(String.class);
         verify(events).rightPush(eq("chat:events:42"), event.capture());
         var json = new ObjectMapper().readTree(event.getValue());
         assertTrue("delta".equals(json.path("type").asText()));
@@ -47,9 +48,31 @@ class ChatStreamManagerTest {
 
         verify(redis).expire("chat:stream:42", Duration.ofHours(2));
         verify(redis).expire("chat:events:42", Duration.ofHours(2));
-        var event = org.mockito.ArgumentCaptor.forClass(String.class);
+        var event = ArgumentCaptor.forClass(String.class);
         verify(events).rightPush(eq("chat:events:42"), event.capture());
         assertTrue("ready".equals(new ObjectMapper().readTree(event.getValue()).path("type").asText()));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0,complete,3", "1,failed,2", "2,cancelled,1", "3,complete,0", "99,failed,3"})
+    void replayAfterDisconnect(String cursor, String terminal, int expected) throws Exception {
+        var redis = mock(StringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ListOperations<String, String> events = mock(ListOperations.class);
+        when(redis.opsForList()).thenReturn(events);
+        when(redis.hasKey("chat:stream:42")).thenReturn(true);
+        var log = List.of("{\"type\":\"ready\"}", "{\"type\":\"delta\",\"data\":\"内容\"}",
+                "{\"type\":\"" + terminal + "\"}");
+        when(events.size("chat:events:42")).thenReturn(3L);
+        when(events.index("chat:events:42", 2)).thenReturn(log.get(2));
+        when(events.range(eq("chat:events:42"), anyLong(), anyLong())).thenAnswer(call ->
+                log.subList(Math.toIntExact(call.<Long>getArgument(1)), log.size()));
+        var emitter = mock(SseEmitter.class);
+        var manager = new ChatStreamManager(redis, new ObjectMapper());
+        manager.subscribe("42", cursor, emitter);
+        manager.deliverPendingEvents();
+        verify(emitter, times(expected)).send(any(SseEmitter.SseEventBuilder.class));
+        verify(emitter).complete();
     }
 
     @Test
@@ -69,7 +92,7 @@ class ChatStreamManagerTest {
         manager.subscribe("42", "1", emitter);
         manager.deliverPendingEvents();
 
-        var sent = org.mockito.ArgumentCaptor.forClass(SseEmitter.SseEventBuilder.class);
+        var sent = ArgumentCaptor.forClass(SseEmitter.SseEventBuilder.class);
         verify(emitter, times(2)).send(sent.capture());
         assertTrue(sent.getAllValues().get(0).build().stream()
                 .anyMatch(part -> part.getData().toString().contains("id:2")));

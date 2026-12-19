@@ -4,16 +4,17 @@ import cn.hutool.core.lang.Snowflake;
 import cn.hutool.core.util.IdUtil;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.hope.chufala.common.exception.ResourceNotFoundException;
+import com.hope.chufala.mapper.PlanHistoryMapper;
 import com.hope.chufala.model.dto.UserPlanDTO;
 import com.hope.chufala.model.entity.PlanHistory;
 import com.hope.chufala.model.vo.TravelItineraryVO;
-import com.hope.chufala.mapper.PlanHistoryMapper;
 import com.hope.chufala.service.IPlanHistoryService;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 import java.util.List;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
 
 /**
  * 行程规划历史服务实现。
@@ -39,10 +40,11 @@ public class PlanHistoryServiceImpl implements IPlanHistoryService {
      * @param plan        完整行程结果
      */
     @Override
-    public void addHistory(Long userId, LocalDateTime createTime, UserPlanDTO userPlan,String planContent, TravelItineraryVO plan) {
+    public void addHistory(String taskId, Long userId, LocalDateTime createTime, UserPlanDTO userPlan,String planContent, TravelItineraryVO plan) {
         //1. 获取雪花算法实例（<默认>机房ID=0，机器ID=0）
         Snowflake snowFlake = IdUtil.getSnowflake(1,1);
         PlanHistory history = new PlanHistory();
+        history.setTaskId(taskId);
         history.setId(snowFlake.nextId());
         history.setUserId(userId);
         history.setDestination(userPlan.getDestination());
@@ -53,7 +55,17 @@ public class PlanHistoryServiceImpl implements IPlanHistoryService {
         history.setPlanContent(planContent);
         history.setPlanResult(plan);
         history.setCreateTime(createTime);
-        planHistoryMapper.insert(history);
+        try {
+            planHistoryMapper.insert(history);
+        } catch (DuplicateKeyException duplicate) {
+            if (findByTaskId(taskId, userId) == null) throw duplicate;
+        }
+    }
+
+    @Override
+    public TravelItineraryVO findByTaskId(String taskId, Long userId) {
+        var history = planHistoryMapper.selectOne(new QueryWrapper<PlanHistory>().eq("task_id", taskId).eq("user_id", userId));
+        return history == null ? null : history.getPlanResult();
     }
 
     /**

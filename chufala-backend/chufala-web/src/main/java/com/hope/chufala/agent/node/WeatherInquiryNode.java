@@ -1,117 +1,69 @@
 package com.hope.chufala.agent.node;
 
-import com.hope.chufala.infra.stream.PlanProgressStreamManager;
-import com.hope.chufala.infra.task.RedisPlanTaskStore;
-import com.hope.chufala.model.dto.UserPlanDTO;
-import com.hope.chufala.model.vo.DailyScheduleVO;
-import com.hope.chufala.model.vo.TravelItineraryVO;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hope.chufala.agent.TravelPlanState;
-import jakarta.annotation.Resource;
-import lombok.AllArgsConstructor;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import com.hope.chufala.agent.tool.MapTools;
+import com.hope.chufala.infra.stream.PlanProgressStreamManager;
+import com.hope.chufala.infra.task.RedisPlanTaskStore.WeatherPreview;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.bsc.langgraph4j.action.NodeAction;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import java.io.Serial;
-import java.io.Serializable;
-import java.util.List;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Map;
 
-/**
- * 天气查询节点。
- *
- * <p>由 deepseek 按目的地与出发日期推断逐日天气，天气词限定为
- * 【晴天、多云、阴天、小雨、中雨、大雨】，写入对应日程的 weather 与 temperature。
- *
- * @author 谢光湘
- */
+/** 只消费地图服务返回的有日期的预报，缺失日期不插值。 */
 @Slf4j
 @Component
+@RequiredArgsConstructor
 public class WeatherInquiryNode implements NodeAction<TravelPlanState> {
-    @Resource(name="deepseek")
-    private ChatClient chatClient;
-    @Autowired
-    private PlanProgressStreamManager planProgressStreamManager;
+    private final MapTools maps;
+    private final ObjectMapper json;
+    private final PlanProgressStreamManager progress;
 
-    /**
-     * 查询并填充逐日天气。
-     *
-     * @param state 规划状态（需含 itinerarySkeleton）
-     * @return 含更新后 itinerarySkeleton 的状态增量；模型无返回时为空 Map
-     * @throws Exception 节点执行异常
-     */
     @Override
-    public Map<String, Object> apply(TravelPlanState state) throws Exception {
-        log.info("===WeatherInquiryNode节点===");
-        log.info("===开始查询天气===");
-        planProgressStreamManager.stageStarted(state.taskId(), "logistics", "正在核对出行天气");
-        UserPlanDTO userPlan = state.userPlan();
-        String prompt = """
-        请查询%s地区从%s开始以来连续%d天的天气（天气情况和最低温与最高温）。天气词请使用【晴天、多云、阴天、小雨、中雨、大雨】
-        """.formatted(userPlan.getDestination(), userPlan.getStartDate(),userPlan.getDayNum());
-        DailyWeather response =  chatClient.prompt()
-                .user(prompt)
-                .call()
-                .entity(DailyWeather.class);
-        log.info("天气查询结果：{}",response);
-        if (response != null) {
-            TravelItineraryVO itinerary = state.itinerarySkeleton();
-            //获取未来的天气
-            List<DailyWeather.WeatherInfo> weatherInfos = response.getWeatherInfos();
-            List<DailyScheduleVO> dailyScheduleList = itinerary.getDailySchedules();
-
-            int availableDays = weatherInfos == null ? 0 : weatherInfos.size();
-            if (availableDays < dailyScheduleList.size()) {
-                log.warn("天气结果不足：行程 {} 天，返回 {} 天；缺失日期保留空白",
-                        dailyScheduleList.size(), availableDays);
+    public Map<String, Object> apply(TravelPlanState state) {
+        progress.stageStarted(state.taskId(), "logistics", "正在查询高德天气");
+        var plan = state.userPlan();
+        var itinerary = state.itinerarySkeleton();
+        var forecasts = new HashMap<String, JsonNode>();
+        String queriedAt = Instant.now().toString();
+        try {
+            String response = maps.getWeather(plan.getDestination()).block(Duration.ofSeconds(6));
+            if (response != null) {
+                JsonNode root = json.readTree(response);
+                for (var cast : root.findParents("date")) {
+                    if (present(cast, "dayweather") && present(cast, "daytemp") && present(cast, "nighttemp")) {
+                        forecasts.putIfAbsent(cast.path("date").asText(), cast);
+                    }
+                }
             }
-            for (int i = 0; i < Math.min(dailyScheduleList.size(), availableDays); i++) {
-                DailyScheduleVO schedule = dailyScheduleList.get(i);
-                DailyWeather.WeatherInfo weather = weatherInfos.get(i);
-                if (weather == null) continue;
-                schedule.setWeather(weather.getWeather());
-                schedule.setTemperature(weather.getTemperature());
-            }
-            itinerary.setDailySchedules(dailyScheduleList);
-
-            List<RedisPlanTaskStore.WeatherPreview> preview = dailyScheduleList.stream()
-                    .filter(day -> day.getWeather() != null && !day.getWeather().isBlank())
-                    .map(day -> new RedisPlanTaskStore.WeatherPreview(day.getDay(), day.getWeather(), day.getTemperature()))
-                    .toList();
-            planProgressStreamManager.weatherUpdated(state.taskId(), "天气查询结束，正在计算景点间路程",
-                    preview.isEmpty() ? "天气信息暂未取得" : "已核对 " + preview.size() + " 天的天气",
-                    preview);
-            return Map.of(TravelPlanState.ITINERARY_SKELETON, itinerary);
+        } catch (Exception ex) {
+            log.warn("天气查询不可用 taskId={}, reason={}", state.taskId(), ex.getClass().getSimpleName());
         }
-        return Map.of();
+        var preview = new ArrayList<WeatherPreview>();
+        for (var day : itinerary.getDailySchedules()) {
+            String date = plan.getStartDate().plusDays(day.getDay() - 1).toString();
+            day.setWeatherDate(date);
+            day.setWeatherQueriedAt(queriedAt);
+            day.setWeatherSource("高德地图 MCP");
+            JsonNode forecast = forecasts.get(date);
+            day.setWeather(forecast == null ? "暂无预报" : forecast.get("dayweather").asText());
+            day.setTemperature(forecast == null ? null : forecast.get("nighttemp").asText()
+                    + "～" + forecast.get("daytemp").asText() + "℃");
+            if (forecast != null) preview.add(new WeatherPreview(day.getDay(), day.getWeather(), day.getTemperature()));
+        }
+        progress.weatherUpdated(state.taskId(), "天气查询结束，正在计算景点间路程",
+                "高德地图 " + queriedAt + "，查到 " + preview.size() + " 天预报", preview);
+        return Map.of(TravelPlanState.ITINERARY_SKELETON, itinerary);
     }
 
-
-    /** 大模型返回的天气结果 */
-    @Data
-    @NoArgsConstructor
-    @AllArgsConstructor
-    public static class DailyWeather implements Serializable {
-        /** 逐日天气 */
-        private List<DailyWeather.WeatherInfo> weatherInfos;
-
-        /** 单日天气 */
-        @Data
-        @NoArgsConstructor
-        @AllArgsConstructor
-        public static class WeatherInfo implements Serializable {
-            @Serial
-            private static final long serialVersionUID = 1L;
-            /** 日期 */
-            private String date;
-            /** 天气描述 */
-            private String weather;
-            /** 温度描述 */
-            private String temperature;
-        }
+    private boolean present(JsonNode forecast, String field) {
+        return !forecast.path(field).asText("").isBlank();
     }
 }

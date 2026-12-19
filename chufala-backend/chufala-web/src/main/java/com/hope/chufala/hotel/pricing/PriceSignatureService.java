@@ -1,16 +1,18 @@
 package com.hope.chufala.hotel.pricing;
 
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Component;
-
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
 
 /**
  * 酒店价格签名与校验组件。
@@ -42,10 +44,10 @@ public class PriceSignatureService {
      * @param totalPrice 总价
      * @return 含 data（原始串）与 signature（签名）的键值对
      */
-    public Map<String, String> generatePriceWithSignature(String roomId, String checkIn, String checkOut, long nightNum, int roomCount, double totalPrice) {
+    public Map<String, String> generatePriceWithSignature(String roomId, String checkIn, String checkOut, long nightNum, int roomCount, BigDecimal totalPrice) {
         // 1. 构建包含业务上下文的数据
         long timestamp = System.currentTimeMillis();
-        String data = String.format("roomId=%s&checkIn=%s&checkOut=%s&nightNum=%d&roomCount=%d&totalPrice=%.2f&timestamp=%d", roomId, checkIn, checkOut, nightNum, roomCount, totalPrice, timestamp);
+        String data = String.format(Locale.ROOT, "roomId=%s&checkIn=%s&checkOut=%s&nightNum=%d&roomCount=%d&totalPrice=%.2f&timestamp=%d&requestId=%s", roomId, checkIn, checkOut, nightNum, roomCount, totalPrice, timestamp, UUID.randomUUID());
 
         // 2. 生成HMAC-SHA256签名
         String signature = generateHmacSHA256(data);
@@ -89,7 +91,8 @@ public class PriceSignatureService {
                 }
             }
             // 检查是否在有效期内
-            return System.currentTimeMillis() - timestamp <= SIGN_EXPIRE_MS;
+            long age = System.currentTimeMillis() - timestamp;
+            return age >= 0 && age <= SIGN_EXPIRE_MS;
         } catch (Exception e) {
             return false;
         }

@@ -123,7 +123,8 @@ public class AttractionServiceImpl implements IAttractionService {
      */
     @Override
     public List<AttractionInfoVO> queryAttractionByCity(String city) {
-        return attractionMapper.selectAttractionByCity(city);
+        if (city == null || city.isBlank()) throw new IllegalArgumentException("目的地不能为空");
+        return attractionMapper.selectAttractionByCity(city.strip());
 
     }
 
@@ -135,7 +136,8 @@ public class AttractionServiceImpl implements IAttractionService {
      */
     @Override
     public List<AttractionInfoVO> queryAttractionSimpleByCity(String name) {
-        return attractionMapper.selectAttractionSimpleByCity(name);
+        if (name == null || name.isBlank()) throw new IllegalArgumentException("目的地不能为空");
+        return attractionMapper.selectAttractionSimpleByCity(name.strip());
     }
 
     /**

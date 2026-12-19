@@ -1,26 +1,24 @@
 package com.hope.chufala.agent.node;
 
+import com.hope.chufala.agent.TravelPlanState;
 import com.hope.chufala.infra.stream.PlanProgressStreamManager;
 import com.hope.chufala.model.dto.UserPlanDTO;
 import com.hope.chufala.model.vo.DailyScheduleVO;
 import com.hope.chufala.model.vo.HotelInfoVO;
 import com.hope.chufala.model.vo.TravelItineraryVO;
-import com.hope.chufala.service.IHotelService;
-import com.hope.chufala.agent.TravelPlanState;
 import jakarta.annotation.Resource;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import lombok.AllArgsConstructor;
 import lombok.Data;
-import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import lombok.NoArgsConstructor;
 import org.bsc.langgraph4j.action.NodeAction;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-
 
 /**
  * 酒店推荐节点。
@@ -35,8 +33,6 @@ import java.util.Map;
 public class RecommendHotelNode implements NodeAction<TravelPlanState>{
     @Resource(name = "deepseek")
     private ChatClient chatClient;
-    @Autowired
-    private IHotelService hotelService;
     @Autowired
     private PlanProgressStreamManager planProgressStreamManager;
 
@@ -55,45 +51,43 @@ public class RecommendHotelNode implements NodeAction<TravelPlanState>{
         planProgressStreamManager.stageStarted(state.taskId(), "stays", "正在匹配每日住宿");
         UserPlanDTO userPlan = state.userPlan();
         //查询酒店列表
-        String userPrompt = """
-        请为%s地区从%s开始，持续%d天的行程推荐酒店(每天的酒店推荐建议3个左右，最多不要超过5个)。请快速推荐！
-        这是我的行程安排%s。
-        可供选择的酒店列表%s（包含酒店id和name）。
-        按照日期进行选择，每日可以推荐多个酒店，填充data、id和name字段(这些信息必须来自用户提供的信息)，最后严格按照格式返回纯json格式。
-        """.formatted(userPlan.getDestination(),userPlan.getStartDate(),userPlan.getDayNum(),state.masterPlan(),state.candidateHotels());
-        HotelList response =chatClient.prompt()
-                .system("根据用户行程和要求推荐酒店")
-                .user(userPrompt)
-                .call()
-                .entity(HotelList.class);
-        log.info("大模型推荐结果: {}", response);
-
         TravelItineraryVO itinerary = state.itinerarySkeleton();
         List<DailyScheduleVO> dailyScheduleList = itinerary.getDailySchedules();
-        if (response != null && response.getDailyHotels() != null) {
-            List<DailyHotel> dailyHotels = response.getDailyHotels();
-            if (dailyHotels.size() < dailyScheduleList.size()) {
-                log.warn("酒店推荐结果不足：行程 {} 天，返回 {} 天；缺失日期不展示酒店候选",
-                        dailyScheduleList.size(), dailyHotels.size());
+        var nights = dailyScheduleList.stream().filter(d -> userPlan.needsRoom(d.getDay())).toList();
+        var candidates = new LinkedHashMap<String, HotelInfoVO>();
+        for (var h : state.candidateHotels()) candidates.put(h.getId().toString(), h);
+        if (!nights.isEmpty() && !candidates.isEmpty()) {
+            var options = candidates.values().stream().map(h -> "%s|%s|%s|%s".formatted(
+                    h.getId(), h.getName(), h.getPrice(), h.getRating())).toList();
+            String prompt = """
+                    按行程%s，为第%s天的每一晚选择1至5家酒店，首选排第一。
+                    每晚只返回候选ids和选择理由reasons。候选（ID|名称|每间估价|评分）%s。
+                    需要%d间，总旅行预算%s元，偏好%s。
+                    """.formatted(state.masterPlan(), nights.stream().map(DailyScheduleVO::getDay).toList(),
+                    options, userPlan.getRoomCount(), userPlan.getBudget(), userPlan.getPreferences());
+            var call = chatClient.prompt().system("根据用户行程和要求推荐酒店").user(prompt).call();
+            var response = PlanModelUsage.read(call, HotelList.class, state.taskId());
+            if (response == null || response.getDailyHotels() == null || response.getDailyHotels().size() != nights.size()) {
+                throw new PlanConstraintException("酒店推荐与入住晚数不符");
             }
-            for (int i = 0; i < Math.min(dailyScheduleList.size(), dailyHotels.size()); i++) {
-                DailyScheduleVO dailySchedule = dailyScheduleList.get(i);
-                DailyHotel dailyHotel = dailyHotels.get(i);
-                List<HotelInfoVO> recommendHotels = new ArrayList<>();
-                if (dailyHotel != null && dailyHotel.getIds() != null) {
-                    for (String id : dailyHotel.getIds()) {
-                        try {
-                            HotelInfoVO hotelInfo = hotelService.findHotelSimpleById(Long.parseLong(id));
-                            if (hotelInfo != null) recommendHotels.add(hotelInfo);
-                        } catch (NumberFormatException e) {
-                            log.warn("忽略模型返回的无效酒店 ID：{}", id);
-                        }
+            for (int i = 0; i < nights.size(); i++) {
+                var selection = response.getDailyHotels().get(i);
+                if (selection == null || selection.getIds() == null || selection.getIds().isEmpty()
+                        || selection.getIds().size() > 5) throw new PlanConstraintException("酒店推荐数量无效");
+                var hotels = new ArrayList<HotelInfoVO>();
+                for (String id : selection.getIds()) {
+                    var hotel = candidates.get(id);
+                    if (hotel == null || hotels.contains(hotel)) {
+                        throw new PlanConstraintException("酒店重复或不在本次候选内");
                     }
+                    hotels.add(hotel);
                 }
-                dailySchedule.setRecommendHotels(recommendHotels);
-                dailyScheduleList.set(i, dailySchedule);
+                nights.get(i).setRecommendHotels(hotels);
             }
-            itinerary.setDailySchedules(dailyScheduleList);
+        }
+        if (nights.isEmpty()) {
+            planProgressStreamManager.stageCompleted(state.taskId(), "stays", "无需住宿", "入住区间为零晚");
+            return Map.of(TravelPlanState.ITINERARY_SKELETON, itinerary);
         }
         long daysWithHotels = dailyScheduleList.stream()
                 .filter(day -> day.getRecommendHotels() != null && !day.getRecommendHotels().isEmpty())
@@ -101,7 +95,6 @@ public class RecommendHotelNode implements NodeAction<TravelPlanState>{
         planProgressStreamManager.stageCompleted(state.taskId(), "stays",
                 daysWithHotels > 0 ? "每日住宿已安排" : "酒店候选暂未匹配到",
                 daysWithHotels > 0 ? "已为 " + daysWithHotels + " 天安排酒店候选" : "暂无可用的酒店候选");
-        log.info("酒店推荐结果: {}", itinerary);
         return Map.of(TravelPlanState.ITINERARY_SKELETON,itinerary);
     }
 
@@ -111,20 +104,18 @@ public class RecommendHotelNode implements NodeAction<TravelPlanState>{
     @NoArgsConstructor
     @AllArgsConstructor
     public static class HotelList {
-        /** 模型补充的说明文本 */
-        private List<String> data;
         /** 逐日推荐酒店 */
         private List<DailyHotel> dailyHotels;
     }
 
-    /** 单日推荐酒店（ID 与名称成对） */
-        @Data
-        @NoArgsConstructor
-        @AllArgsConstructor
-        static class DailyHotel{
+    /** 单日推荐酒店（候选 ID 和选择理由） */
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    static class DailyHotel {
         /** 酒店 ID 列表 */
         private List<String> ids;
-        /** 酒店名称列表 */
-        private List<String> names;
+        /** 选择理由 */
+        private List<String> reasons;
     }
 }

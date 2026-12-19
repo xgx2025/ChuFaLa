@@ -148,19 +148,6 @@ public class PlanProgressStreamManager {
         }
     }
 
-    /** 保留原有的执行进程失联检测，使已连接的页面也能收到失败终态。 */
-    @Scheduled(fixedDelay = 5_000)
-    public void detectAbandonedTasks() {
-        for (String taskId : connections.keySet()) {
-            try {
-                planTaskStore.getTask(taskId);
-                deliverAll(taskId);
-            } catch (RuntimeException e) {
-                log.warn("检查规划任务执行状态失败，taskId={}", taskId, e);
-            }
-        }
-    }
-
     private void deliverAll(String taskId) {
         for (Connection connection : List.copyOf(connections.getOrDefault(taskId, Set.of()))) {
             deliver(connection);

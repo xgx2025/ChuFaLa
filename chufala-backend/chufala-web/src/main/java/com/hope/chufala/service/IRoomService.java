@@ -13,9 +13,6 @@ public interface IRoomService {
     /**
      * 查询房型价格。
      *
-     * <p>注意：当前实现为占位桩，恒返回 0.0；真实价格请使用
-     * {@code RoomMapper.selectRoomPrice}。
-     *
      * @param roomTypeId 房型 ID
      * @return 价格（元/晚）
      */

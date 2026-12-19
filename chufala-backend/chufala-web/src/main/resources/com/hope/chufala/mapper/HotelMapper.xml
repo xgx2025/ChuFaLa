@@ -89,12 +89,17 @@
     <select id="findHotelImage" resultType="java.lang.String">
         SELECT image FROM hotel_image WHERE hotel_id = #{hotelId} ORDER BY sort_order ASC
     </select>
+    <sql id="cityCandidates">
+        SELECT h.id, h.name, h.price, h.overall_rating AS rating,
+               (SELECT MIN(i.image) FROM hotel_image i WHERE i.hotel_id = h.id AND i.sort_order = 1) AS image
+        FROM hotel h WHERE h.city = #{city}
+        ORDER BY h.overall_rating DESC, h.price, h.id LIMIT 40
+    </sql>
     <select id="findHotelByCity" resultType="com.hope.chufala.model.vo.HotelInfoVO">
-        SELECT id,name,price,image,overall_rating AS rating FROM hotel LEFT JOIN hotel_image AS hi ON hotel.id = hi.hotel_id AND hi.sort_order = 1
+        <include refid="cityCandidates"/>
     </select>
-
     <select id="findHotelSimpleByCity" resultType="com.hope.chufala.model.vo.HotelInfoVO">
-        SELECT id,name,price,overall_rating AS rating FROM hotel
+        <include refid="cityCandidates"/>
     </select>
     <select id="findHotelSimpleById" resultType="com.hope.chufala.model.vo.HotelInfoVO">
         SELECT id,name,price,image,overall_rating AS rating

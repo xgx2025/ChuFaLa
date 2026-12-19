@@ -51,6 +51,8 @@ public interface IAiConversationService {
      */
     void updateAssistantMessageContent(String messageId, String content, boolean isComplete);
 
+    void cancelAssistantMessage(String messageId, String content);
+
     /**
      * 查询用户的全部历史会话。
      *

@@ -40,6 +40,7 @@ import java.util.concurrent.TimeUnit;
  * @author 谢光湘
  */
 @Slf4j
+@org.junit.jupiter.api.Tag("external")
 @SpringBootTest
 public class ChufalaApplicationTest {
     @Autowired
