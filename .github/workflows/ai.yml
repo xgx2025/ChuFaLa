@@ -1,4 +1,4 @@
-name: AI selection
+name: AI planning
 on:
   pull_request:
     paths: ['chufala-ai/**', 'chufala-backend/**', '.github/workflows/ai.yml']
@@ -10,6 +10,22 @@ jobs:
   replay:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: isolated-ci
+          MYSQL_ROOT_HOST: '%'
+        ports: ['3306/tcp']
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost -pisolated-ci"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+      redis:
+        image: redis:7-alpine
+        ports: ['6379/tcp']
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s --health-timeout=5s --health-retries=10
     defaults:
       run:
         working-directory: chufala-ai
@@ -28,3 +44,9 @@ jobs:
           java-version: '21'
           cache: maven
       - run: uv run python tests/replay.py
+      - name: Replay six steps and recovery
+        env:
+          CHUFALA_TEST_MYSQL_PORT: ${{ job.services.mysql.ports['3306'] }}
+          CHUFALA_TEST_MYSQL_PASSWORD: isolated-ci
+          CHUFALA_TEST_REDIS_PORT: ${{ job.services.redis.ports['6379'] }}
+        run: uv run python tests/replay.py --workflow

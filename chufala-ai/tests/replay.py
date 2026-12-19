@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import json
 import os
 import shutil
 import socket
@@ -11,18 +12,57 @@ from contextvars import ContextVar
 import httpx
 import uvicorn
 from fastapi import Request
-from fixtures import ROOT, SETTINGS, completion
+from fixtures import M0, ROOT, SETTINGS, completion
 
 from chufala_ai.main import create_app
 
 case = ContextVar[str]("case")
 calls: Counter[str] = Counter()
+steps: dict[str, list[str]] = {}
+cancelled = asyncio.Event()
+stopped = asyncio.Event()
+started = asyncio.Event()
 
 
 async def provider(request: httpx.Request):
     scenario = case.get()
     calls[scenario] += 1
-    return await completion(request, scenario)
+    if scenario == "cancel":
+        started.set()
+        try:
+            await asyncio.sleep(20)
+        finally:
+            cancelled.set()
+        raise AssertionError("model did not stop")
+    if scenario in ("RecommendHotel", "CalculateBudget"):
+        raw = json.loads((M0 / "model.json").read_text(encoding="utf-8"))
+        data = json.loads(json.loads(request.content)["messages"][1]["content"])
+        assert data["routes"] == [["湖畔步道", "南岸展馆"], ["茶园"], ["运河古街"]]
+        if scenario == "RecommendHotel":
+            assert data["nights"] == [1, 2]
+            output = raw["hotels"]
+        else:
+            output = raw["budget"]
+            for item in output["budgetList"]:
+                item["amountCents"] = item.pop("amount") * 100
+        return httpx.Response(
+            200,
+            json={
+                "id": "mock",
+                "created": 1,
+                "object": "chat.completion",
+                "model": SETTINGS.model,
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": json.dumps(output)},
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": {"prompt_tokens": 123, "completion_tokens": 45, "total_tokens": 168},
+            },
+        )
+    return await completion(request, "hangzhou" if scenario == "PlanItinerary" else scenario)
 
 
 app = create_app(SETTINGS, httpx.MockTransport(provider))
@@ -30,13 +70,57 @@ app = create_app(SETTINGS, httpx.MockTransport(provider))
 
 @app.middleware("http")
 async def scenario_from_fixture(request: Request, call_next):
-    # Only this test app uses the synthetic task ID to choose the simulated response.
+    # Only this isolated app uses synthetic IDs and budget markers to inject faults.
     if request.method == "POST":
-        case.set((await request.json())["taskId"])
+        body = await request.json()
+        task = body["taskId"]
+        if request.url.path.endswith("/stop"):
+            stopped.set()
+        elif "stepId" in body:
+            step = body["stepId"]
+            steps.setdefault(task, []).append(step)
+            marker = body["plan"]["budgetCents"]
+            case.set("cancel" if marker == 200100 else step)
+            assert "userId" not in body and "image" not in body["state"]["attractions"][0]
+            if marker == 200200 and step == "PlanItinerary":
+                body["attempt"] = 2
+                # Simulate a late response from a different execution.
+                from fastapi.responses import JSONResponse
+
+                return JSONResponse(
+                    {
+                        **{
+                            k: body[k]
+                            for k in (
+                                "taskId",
+                                "stepId",
+                                "schemaVersion",
+                                "workflowVersion",
+                                "attempt",
+                            )
+                        },
+                        "nextStep": "WeatherInquiry",
+                        "stage": "routes",
+                        "state": {},
+                        "usage": None,
+                    }
+                )
+        else:
+            case.set(task)
     return await call_next(request)
 
 
-async def run(offline: bool) -> None:
+@app.get("/test/started")
+async def wait_for_model():
+    await asyncio.wait_for(started.wait(), 5)
+    return {"ready": True}
+
+
+async def run(offline: bool, workflow: bool) -> None:
+    if workflow and not all(
+        os.environ.get(k) for k in ("CHUFALA_TEST_MYSQL_PORT", "CHUFALA_TEST_REDIS_PORT")
+    ):
+        raise RuntimeError("workflow replay requires isolated MySQL and Redis ports")
     mvn = shutil.which("mvn")
     if not mvn:
         raise RuntimeError("Maven required")
@@ -55,7 +139,7 @@ async def run(offline: bool) -> None:
                 "-B",
                 "--no-transfer-progress",
                 *(["-o"] if offline else []),
-                "-Dtest=SelectionReplayIT",
+                "-Dtest=WorkflowReplayIT" if workflow else "-Dtest=SelectionReplayIT",
                 "-Dsurefire.failIfNoSpecifiedTests=false",
                 "test",
                 cwd=ROOT.parent / "chufala-backend",
@@ -63,6 +147,31 @@ async def run(offline: bool) -> None:
             )
             if await process.wait() != 0:
                 raise SystemExit("Java replay failed")
+            if workflow:
+                assert stopped.is_set() and cancelled.is_set()
+                complete = [
+                    "FetchCandidates",
+                    "PlanItinerary",
+                    "WeatherInquiry",
+                    "DistanceCalculation",
+                    "RecommendHotel",
+                    "CalculateBudget",
+                ]
+                assert sorted(steps.values()) == sorted(
+                    [
+                        complete,
+                        complete,
+                        complete,
+                        complete,
+                        complete[:2] + complete[1:],
+                        complete[:2],
+                        complete[:2],
+                    ]
+                ), steps
+                assert calls == Counter(
+                    PlanItinerary=6, RecommendHotel=4, CalculateBudget=5, cancel=1
+                ), calls
+                return
             assert calls == Counter(
                 ["hangzhou", "no-tips", "short", "duplicate", "unknown", "format", "timeout"]
             ), calls
@@ -74,4 +183,8 @@ async def run(offline: bool) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("-o", "--offline", action="store_true", help="Use the local Maven cache")
-    asyncio.run(run(parser.parse_args().offline))
+    parser.add_argument(
+        "--workflow", action="store_true", help="run M2 with disposable MySQL and Redis"
+    )
+    args = parser.parse_args()
+    asyncio.run(run(args.offline, args.workflow))

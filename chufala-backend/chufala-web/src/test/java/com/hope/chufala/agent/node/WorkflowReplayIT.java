@@ -1,0 +1,343 @@
+package com.hope.chufala.agent.node;
+
+import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.hope.chufala.agent.*;
+import com.hope.chufala.agent.tool.MapTools;
+import com.hope.chufala.common.exception.ResourceNotFoundException;
+import com.hope.chufala.common.util.ThreadLocalUtils;
+import com.hope.chufala.config.ThreadPoolConfig;
+import com.hope.chufala.controller.AgentController;
+import com.hope.chufala.infra.stream.PlanProgressStreamManager;
+import com.hope.chufala.infra.task.RedisPlanTaskStore;
+import com.hope.chufala.mapper.PlanHistoryMapper;
+import com.hope.chufala.model.dto.UserPlanDTO;
+import com.hope.chufala.model.vo.AttractionInfoVO;
+import com.hope.chufala.model.vo.HotelInfoVO;
+import com.hope.chufala.model.vo.TravelItineraryVO;
+import com.hope.chufala.service.IAttractionService;
+import com.hope.chufala.service.IHotelService;
+import com.hope.chufala.service.impl.PlanHistoryServiceImpl;
+import com.hope.chufala.task.PlanRecoveryTask;
+import io.jsonwebtoken.Jwts;
+import java.net.http.*;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.util.concurrent.*;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.*;
+import org.mybatis.spring.SqlSessionTemplate;
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.http.converter.StringHttpMessageConverter;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import reactor.core.publisher.Mono;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.util.ReflectionTestUtils.setField;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+/** tests/replay.py --workflow 显式启动。隔离实例中只创建本次随机库和合成数据。 */
+class WorkflowReplayIT extends HangzhouFixture {
+    private final String url = "http://127.0.0.1:" + Integer.parseInt(System.getenv("CHUFALA_TEST_AI_PORT"));
+    private final String mysql = "jdbc:mysql://127.0.0.1:" + Integer.parseInt(System.getenv("CHUFALA_TEST_MYSQL_PORT")) + "/";
+    private final String password = System.getenv().getOrDefault("CHUFALA_TEST_MYSQL_PASSWORD", "");
+    private final String db = "plan_test_" + UUID.randomUUID().toString().replace("-", "");
+    private final JdbcTemplate admin = new JdbcTemplate(new DriverManagerDataSource(mysql, "root", password));
+    private final LettuceConnectionFactory connection = new LettuceConnectionFactory("127.0.0.1",
+            Integer.parseInt(System.getenv("CHUFALA_TEST_REDIS_PORT")));
+    private final ThreadPoolTaskExecutor pool = new ThreadPoolConfig().planNodeExecutor();
+    private final IAttractionService attractions = mock(IAttractionService.class);
+    private final IHotelService hotels = mock(IHotelService.class);
+    private final MapTools maps = mock(MapTools.class);
+    private final PlanHistoryServiceImpl database = spy(new PlanHistoryServiceImpl());
+    private final Long user = ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE);
+    private final BlockingQueue<PlanExecution> queue = new LinkedBlockingQueue<>();
+    private StringRedisTemplate redis;
+    private RedisPlanTaskStore tasks;
+    private AgentService worker;
+    private MockMvc mvc;
+
+    @BeforeEach
+    void setup() throws Exception {
+        admin.execute("CREATE DATABASE " + db);
+        var source = new DriverManagerDataSource(mysql + db, "root", password);
+        String schema = Files.readString(Path.of("../db/chufala_db.sql"));
+        int start = schema.indexOf("CREATE TABLE `plan_history`");
+        new JdbcTemplate(source).execute(schema.substring(start, schema.indexOf(";", start)));
+        var factory = new MybatisSqlSessionFactoryBean();
+        factory.setDataSource(source);
+        var session = new SqlSessionTemplate(factory.getObject());
+        session.getConfiguration().addMapper(PlanHistoryMapper.class);
+        setField(database, "planHistoryMapper", session.getMapper(PlanHistoryMapper.class));
+        var raw = read("candidates");
+        when(attractions.queryAttractionByCity("杭州")).thenReturn(
+                List.of(json.treeToValue(raw.get("attractions"), AttractionInfoVO[].class)));
+        when(hotels.findHotelSimpleByCity("杭州")).thenReturn(
+                List.of(json.treeToValue(raw.get("hotels"), HotelInfoVO[].class)));
+        when(maps.getWeather("杭州")).thenReturn(Mono.just(read("tools").get("weather").toString()));
+        connection.afterPropertiesSet();
+        redis = new StringRedisTemplate(connection);
+        tasks = spy(new RedisPlanTaskStore(redis, json));
+        setField(tasks, "engine", "python");
+        pool.initialize();
+        worker = worker(tasks);
+        var dispatcher = new TravelPlanningEngine() {
+            public void planTravel(PlanExecution run) { queue.add(run); }
+            public void stop(AgentTask task) { worker.stop(task); }
+        };
+        var controller = new AgentController();
+        setField(controller, "planHistoryService", database);
+        setField(controller, "planning", new PlanningService(dispatcher, tasks,
+                new PlanProgressStreamManager(tasks), database));
+        var claims = Jwts.claims();
+        claims.put("userId", user);
+        ThreadLocalUtils.set(claims);
+        mvc = MockMvcBuilders.standaloneSetup(controller)
+                .setMessageConverters(new StringHttpMessageConverter(StandardCharsets.UTF_8),
+                        new MappingJackson2HttpMessageConverter()).build();
+    }
+
+    private AgentService worker(RedisPlanTaskStore store) {
+        var service = new AgentService();
+        var client = new PythonPlanClient(attractions, hotels, new WeatherInquiryNode(maps, json), store);
+        setField(client, "url", url);
+        setField(client, "token", "test-only");
+        setField(service, "python", client);
+        setField(service, "planTaskStore", store);
+        setField(service, "planProgressStreamManager", new PlanProgressStreamManager(store));
+        setField(service, "planHistoryService", database);
+        setField(service, "executor", pool);
+        return service;
+    }
+
+    @AfterEach
+    void close() {
+        ThreadLocalUtils.remove();
+        pool.shutdown();
+        if (tasks != null) tasks.stopHeartbeat();
+        connection.destroy();
+        admin.execute("DROP DATABASE " + db);
+    }
+
+    private PlanExecution submit(int budget) throws Exception {
+        var body = (ObjectNode) read("request");
+        body.put("budget", budget);
+        var response = mvc.perform(post("/agent/plan").contentType(MediaType.APPLICATION_JSON)
+                .content(body.toString())).andExpect(status().isOk()).andReturn().getResponse();
+        var run = queue.remove();
+        assertEquals(run.id(), json.readTree(response.getContentAsByteArray()).path("data").asText());
+        assertEquals("python-v1", tasks.getTask(run.id()).getWorkflowVersion());
+        return run;
+    }
+
+    private String stream(String id, int cursor) throws Exception {
+        return mvc.perform(get("/agent/progress/{id}", id).header("Last-Event-ID", cursor)
+                        .accept(MediaType.TEXT_EVENT_STREAM)).andExpect(request().asyncStarted()).andReturn()
+                .getResponse().getContentAsString(StandardCharsets.UTF_8);
+    }
+
+    private void verifyCompleted(String id, String scenario) throws Exception {
+        var saved = database.findByTaskId(id, user);
+        assertNotNull(saved, tasks.getReplayState(id).failureMessage());
+        assertEquals(1, database.queryHistory(user).size());
+        assertNull(database.findByTaskId(id, user + 1));
+        assertEquals(saved, tasks.getReplayState(id).result());
+        var full = stream(id, 0);
+        assertFalse(full.contains("\"weatherDays\":{}"));
+        assertEquals(1, full.lines().filter("event:complete"::equals).count());
+        var actual = (ObjectNode) json.readTree(full.lines().filter(line -> line.startsWith("data:"))
+                .reduce((a, b) -> b).orElseThrow().substring(5));
+        assertEquals(saved.getPlanId(), actual.path("planId").asText());
+        mvc.perform(get("/agent/plan/task/{id}", id)).andExpect(jsonPath("$.data.planId").value(saved.getPlanId()));
+        mvc.perform(get("/agent/plan/{id}", saved.getPlanId())).andExpect(jsonPath("$.data.planId").value(saved.getPlanId()));
+        var expected = Files.readAllLines(Path.of("src/test/resources/m0/plan.sse")).stream()
+                .filter(line -> line.startsWith("data:")).reduce((a,b) -> b).orElseThrow().substring(5);
+        actual.put("planId", "9007199254740993");
+        actual.get("dailySchedules").forEach(day -> ((ObjectNode) day).put("weatherQueriedAt", "2030-03-31T01:00:00Z"));
+        assertEquals(json.readTree(expected), actual);
+        assertEquals(List.of("candidates", "routes", "logistics", "stays", "budget"),
+                tasks.getStageSnapshot(id).stages().stream().map(s -> s.id()).toList());
+        assertTrue(tasks.getStageSnapshot(id).stages().stream().allMatch(s -> s.state().equals("COMPLETED")));
+        assertEquals(3, tasks.getStageSnapshot(id).stages().get(2).weatherDays().size());
+        assertEquals(full.substring(full.indexOf("id:5\n")), stream(id, 4));
+        Files.writeString(Path.of("target/m2-" + scenario + ".sse"), full);
+        verify(attractions).queryAttractionByCity("杭州");
+        verify(hotels).findHotelSimpleByCity("杭州");
+        verify(maps).getWeather("杭州");
+    }
+
+    @Test
+    void normal() throws Exception {
+        var run = submit(2000);
+        var other = new PlanningService(worker, tasks, new PlanProgressStreamManager(tasks), database);
+        assertThrows(ResourceNotFoundException.class, () -> other.subscribe(user + 1, run.id(), "0"));
+        assertThrows(ResourceNotFoundException.class, () -> other.cancel(user + 1, run.id()));
+        worker.planTravel(run);
+        verifyCompleted(run.id(), "normal");
+    }
+
+    private static class WorkerExit extends Error {}
+
+    @Test
+    void twoTakeoversAndLostInsertResponse() throws Exception {
+        var run = submit(2000);
+        var id = run.id();
+        doAnswer(call -> {
+            call.callRealMethod();
+            if (call.<PlanExecution>getArgument(0).step().equals("PlanItinerary")) throw new WorkerExit();
+            return null;
+        }).when(tasks).checkpoint(any(), any(), any());
+        assertThrows(WorkerExit.class, () -> worker.planTravel(run));
+        assertEquals("WeatherInquiry", tasks.restore(tasks.getTask(id)).nextStep());
+        assertEquals(4, tasks.getReplayState(id).lastId());
+        tasks.stopHeartbeat();
+
+        doAnswer(call -> {
+            call.callRealMethod();
+            throw new IllegalStateException("模拟写库成功后响应丢失");
+        }).when(database).addHistory(anyString(), anyLong(), any(), any(), anyString(), any());
+        var replacement = new RedisPlanTaskStore(redis, json); // 新请求默认已经回退 Java
+        try {
+            var recovery = new PlanRecoveryTask(replacement, worker(replacement));
+            redis.opsForZSet().add("plan:active", id, 0);
+            recovery.recover();
+            assertEquals(2, tasks.getTask(id).getAttempt());
+            assertTrue(tasks.getTask(id).isSaving());
+            assertEquals(1, database.queryHistory(user).size());
+            mvc.perform(delete("/agent/plan/{id}", id)).andExpect(jsonPath("$.data").value("SAVING"));
+            redis.opsForZSet().add("plan:active", id, 0);
+            recovery.recover();
+            assertEquals(3, tasks.getTask(id).getAttempt());
+            verify(database, times(1)).addHistory(anyString(), anyLong(), any(), any(), anyString(), any());
+            verifyCompleted(id, "recovered");
+        } finally {
+            replacement.stopHeartbeat();
+        }
+    }
+
+    @Test
+    void stopDuringModel() throws Exception {
+        var run = submit(2001);
+        var async = CompletableFuture.runAsync(() -> worker.planTravel(run));
+        var sync = HttpRequest.newBuilder(URI.create(url + "/test/started")).GET().build();
+        assertEquals(200, HttpClient.newHttpClient().send(sync, HttpResponse.BodyHandlers.discarding()).statusCode());
+        mvc.perform(delete("/agent/plan/{id}", run.id())).andExpect(status().isOk()).andExpect(jsonPath("$.data").isEmpty());
+        async.get(5, TimeUnit.SECONDS);
+        var sse = stream(run.id(), 0);
+        assertTrue(sse.contains("event:failed") && sse.contains("已取消规划"));
+        Files.writeString(Path.of("target/m2-cancel.sse"), sse);
+        verifyNoInteractions(maps);
+        assertTrue(database.queryHistory(user).isEmpty());
+    }
+
+    @Test
+    void wrongAttemptDoesNotAdvanceOrPersist() throws Exception {
+        var run = submit(2002);
+        worker.planTravel(run);
+        var sse = stream(run.id(), 0);
+        assertTrue(sse.contains("event:failed") && sse.contains("规划失败或依赖超时"));
+        Files.writeString(Path.of("target/m2-failed.sse"), sse);
+        verifyNoInteractions(maps);
+        assertTrue(database.queryHistory(user).isEmpty());
+    }
+
+    @Test
+    void unconfirmedSelectionMayRepeatButCandidatesNeverChange() throws Exception {
+        var run = submit(2000);
+        doAnswer(call -> {
+            if (call.<PlanExecution>getArgument(0).step().equals("PlanItinerary")) throw new WorkerExit();
+            return call.callRealMethod();
+        }).when(tasks).checkpoint(any(), any(), any());
+        assertThrows(WorkerExit.class, () -> worker.planTravel(run));
+        assertEquals("PlanItinerary", tasks.restore(tasks.getTask(run.id())).nextStep());
+        tasks.stopHeartbeat();
+        var replacement = new RedisPlanTaskStore(redis, json);
+        try {
+            assertTrue(replacement.reclaim(run.id()));
+            worker(replacement).planTravel(replacement.getTask(run.id()).execution());
+            verifyCompleted(run.id(), "retry");
+        } finally {
+            replacement.stopHeartbeat();
+        }
+    }
+
+    @Test
+    void unavailableWeatherHotelsAndCoordinatesStillAllowAPlan() throws Exception {
+        when(maps.getWeather("杭州")).thenReturn(Mono.error(new IllegalStateException()));
+        when(hotels.findHotelSimpleByCity("杭州")).thenReturn(List.of());
+        var places = List.of(json.treeToValue(read("candidates").get("attractions"), AttractionInfoVO[].class));
+        places.get(0).setPosition(null);
+        when(attractions.queryAttractionByCity("杭州")).thenReturn(places);
+        var run = submit(2000);
+        worker.planTravel(run);
+        var result = database.findByTaskId(run.id(), user);
+        assertNotNull(result, tasks.getReplayState(run.id()).failureMessage());
+        var day = result.getDailySchedules().get(0);
+        assertEquals("暂无预报", day.getWeather());
+        assertNull(day.getTemperature());
+        assertEquals("暂无坐标", day.getActivities().get(0).getDistance());
+        assertNull(day.getActivities().get(0).getDrivingTime());
+        assertNull(day.getRecommendHotels());
+        assertEquals(List.of("第1晚房价", "第2晚房价", "餐饮费用"), result.getBudgetSummary().getMissing());
+        assertEquals(220.0, result.getBudgetSummary().getTotal());
+        Files.writeString(Path.of("target/m2-missing.sse"), stream(run.id(), 0));
+    }
+
+    @Test
+    void concurrentHistoryInsertsReturnOneAuthoritativeRow() throws Exception {
+        var id = UUID.randomUUID().toString();
+        var plan = json.treeToValue(read("request"), UserPlanDTO.class);
+        plan.validate();
+        var gate = new CyclicBarrier(2);
+        var writers = Executors.newFixedThreadPool(2);
+        try {
+            Callable<TravelItineraryVO> attempt = () -> {
+                gate.await(5, TimeUnit.SECONDS);
+                return database.addHistory(id, user, LocalDateTime.now(), plan, "杭州",
+                        new TravelItineraryVO());
+            };
+            var left = writers.submit(attempt);
+            var right = writers.submit(attempt);
+            assertEquals(left.get(10, TimeUnit.SECONDS), right.get(10, TimeUnit.SECONDS));
+            assertEquals(left.get(), database.findByTaskId(id, user));
+            assertEquals(1, database.queryHistory(user).size());
+        } finally {
+            writers.shutdownNow();
+        }
+    }
+
+    @Test
+    void unavailableInstanceDefersAndKeepsThePinnedWorkflow() throws Exception {
+        var run = submit(2000);
+        var unavailable = mock(PythonPlanClient.class);
+        when(unavailable.advance(any(), any(), anyLong())).thenThrow(new PythonPlanClient.Unavailable());
+        setField(worker, "python", unavailable);
+        worker.planTravel(run);
+        assertEquals(TaskStatus.PROCESSING, tasks.getTask(run.id()).getStatus());
+        var replacement = new RedisPlanTaskStore(redis, json);
+        try {
+            assertTrue(replacement.reclaim(run.id()));
+            var task = replacement.getTask(run.id());
+            assertEquals("python-v1", task.getWorkflowVersion());
+            assertEquals("FetchCandidates", task.getStep());
+            assertEquals(2, task.getAttempt());
+            worker(replacement).planTravel(task.execution());
+            verifyCompleted(run.id(), "reconnected");
+        } finally {
+            replacement.stopHeartbeat();
+        }
+    }
+}
