@@ -29,13 +29,18 @@ class DeepSeek:
         )
 
     async def generate(self, request: SelectionRequest, usage: Usage) -> str:
+        return await self.complete(
+            attractions_v1.SYSTEM, request.model_dump_json(exclude={"taskId"}), usage
+        )
+
+    async def complete(self, system: str, data: str, usage: Usage) -> str:
         try:
             async with asyncio.timeout(self.timeout):
                 result = await self.client.chat.completions.create(
                     model=self.model,
                     messages=[
-                        {"role": "system", "content": attractions_v1.SYSTEM},
-                        {"role": "user", "content": request.model_dump_json(exclude={"taskId"})},
+                        {"role": "system", "content": system},
+                        {"role": "user", "content": data},
                     ],
                     temperature=0,
                     response_format={"type": "json_object"},

@@ -129,10 +129,496 @@
           }
         ]
       }
+    },
+    "/internal/v1/plans/stop": {
+      "post": {
+        "summary": "Stop",
+        "operationId": "stop_internal_v1_plans_stop_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Execution"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/internal/v1/plans/advance": {
+      "post": {
+        "summary": "Run Step",
+        "operationId": "run_step_internal_v1_plans_advance_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Advance"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Advanced"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
     "schemas": {
+      "Advance": {
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Taskid"
+          },
+          "attempt": {
+            "type": "integer",
+            "maximum": 3.0,
+            "minimum": 1.0,
+            "title": "Attempt"
+          },
+          "workflowVersion": {
+            "type": "string",
+            "const": "python-v1",
+            "title": "Workflowversion"
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "const": 1,
+            "title": "Schemaversion"
+          },
+          "stepId": {
+            "type": "string",
+            "enum": [
+              "FetchCandidates",
+              "PlanItinerary",
+              "WeatherInquiry",
+              "DistanceCalculation",
+              "RecommendHotel",
+              "CalculateBudget"
+            ],
+            "title": "Stepid"
+          },
+          "deadlineEpochMs": {
+            "type": "integer",
+            "title": "Deadlineepochms"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/Plan"
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "taskId",
+          "attempt",
+          "workflowVersion",
+          "schemaVersion",
+          "stepId",
+          "deadlineEpochMs",
+          "plan",
+          "state"
+        ],
+        "title": "Advance"
+      },
+      "Advanced": {
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Taskid"
+          },
+          "attempt": {
+            "type": "integer",
+            "maximum": 3.0,
+            "minimum": 1.0,
+            "title": "Attempt"
+          },
+          "workflowVersion": {
+            "type": "string",
+            "const": "python-v1",
+            "title": "Workflowversion"
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "const": 1,
+            "title": "Schemaversion"
+          },
+          "stepId": {
+            "type": "string",
+            "enum": [
+              "FetchCandidates",
+              "PlanItinerary",
+              "WeatherInquiry",
+              "DistanceCalculation",
+              "RecommendHotel",
+              "CalculateBudget"
+            ],
+            "title": "Stepid"
+          },
+          "nextStep": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "FetchCandidates",
+                  "PlanItinerary",
+                  "WeatherInquiry",
+                  "DistanceCalculation",
+                  "RecommendHotel",
+                  "CalculateBudget"
+                ]
+              },
+              {
+                "type": "string",
+                "const": "Save"
+              }
+            ],
+            "title": "Nextstep"
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "candidates",
+              "routes",
+              "logistics",
+              "stays",
+              "budget"
+            ],
+            "title": "Stage"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Candidates"
+              },
+              {
+                "$ref": "#/components/schemas/Routes"
+              },
+              {
+                "$ref": "#/components/schemas/Weather"
+              },
+              {
+                "$ref": "#/components/schemas/Distances"
+              },
+              {
+                "$ref": "#/components/schemas/Stays"
+              },
+              {
+                "$ref": "#/components/schemas/Budget"
+              }
+            ],
+            "title": "State"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Usage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "taskId",
+          "attempt",
+          "workflowVersion",
+          "schemaVersion",
+          "stepId",
+          "nextStep",
+          "stage",
+          "state",
+          "usage"
+        ],
+        "title": "Advanced"
+      },
+      "Amount": {
+        "properties": {
+          "category": {
+            "type": "string",
+            "title": "Category"
+          },
+          "amountCents": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Amountcents"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "category",
+          "amountCents"
+        ],
+        "title": "Amount"
+      },
+      "Attraction": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,19}$",
+            "title": "Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "openTime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opentime"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
+          },
+          "priceCents": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pricecents"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array",
+                "maxItems": 2,
+                "minItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "address",
+          "openTime",
+          "tags",
+          "priceCents",
+          "position"
+        ],
+        "title": "Attraction"
+      },
+      "Budget": {
+        "properties": {
+          "breakdown": {
+            "items": {
+              "$ref": "#/components/schemas/Amount"
+            },
+            "type": "array",
+            "title": "Breakdown"
+          },
+          "totalCents": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Totalcents"
+          },
+          "overBudgetCents": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Overbudgetcents"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing"
+          },
+          "roomNights": {
+            "type": "integer",
+            "title": "Roomnights"
+          },
+          "hotelAdjusted": {
+            "type": "boolean",
+            "title": "Hoteladjusted"
+          },
+          "stays": {
+            "items": {
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9]{1,19}$"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Stays"
+          },
+          "suggestion": {
+            "type": "string",
+            "title": "Suggestion"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "breakdown",
+          "totalCents",
+          "overBudgetCents",
+          "missing",
+          "roomNights",
+          "hotelAdjusted",
+          "stays",
+          "suggestion"
+        ],
+        "title": "Budget"
+      },
       "Candidate": {
         "properties": {
           "id": {
@@ -197,6 +683,59 @@
         ],
         "title": "Candidate"
       },
+      "Candidates": {
+        "properties": {
+          "attractionIds": {
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9]{1,19}$"
+            },
+            "type": "array",
+            "title": "Attractionids"
+          },
+          "hotelIds": {
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9]{1,19}$"
+            },
+            "type": "array",
+            "title": "Hotelids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "attractionIds",
+          "hotelIds"
+        ],
+        "title": "Candidates"
+      },
+      "Distances": {
+        "properties": {
+          "method": {
+            "type": "string",
+            "const": "haversine-10kmh",
+            "title": "Method"
+          },
+          "legs": {
+            "items": {
+              "items": {
+                "$ref": "#/components/schemas/Leg"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Legs"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "method",
+          "legs"
+        ],
+        "title": "Distances"
+      },
       "ErrorResponse": {
         "properties": {
           "error": {
@@ -210,6 +749,238 @@
           "error"
         ],
         "title": "ErrorResponse"
+      },
+      "Execution": {
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Taskid"
+          },
+          "attempt": {
+            "type": "integer",
+            "maximum": 3.0,
+            "minimum": 1.0,
+            "title": "Attempt"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "taskId",
+          "attempt"
+        ],
+        "title": "Execution"
+      },
+      "Forecast": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "dayweather": {
+            "type": "string",
+            "title": "Dayweather"
+          },
+          "daytemp": {
+            "type": "string",
+            "title": "Daytemp"
+          },
+          "nighttemp": {
+            "type": "string",
+            "title": "Nighttemp"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "date",
+          "dayweather",
+          "daytemp",
+          "nighttemp"
+        ],
+        "title": "Forecast"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "Hotel": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,19}$",
+            "title": "Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "priceCents": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pricecents"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "priceCents",
+          "rating"
+        ],
+        "title": "Hotel"
+      },
+      "Leg": {
+        "properties": {
+          "distance": {
+            "type": "string",
+            "title": "Distance"
+          },
+          "drivingTime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drivingtime"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "distance",
+          "drivingTime"
+        ],
+        "title": "Leg"
+      },
+      "Plan": {
+        "properties": {
+          "destination": {
+            "type": "string",
+            "maxLength": 50,
+            "pattern": "\\S",
+            "title": "Destination"
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date",
+            "title": "Startdate"
+          },
+          "dayNum": {
+            "type": "integer",
+            "maximum": 14.0,
+            "minimum": 1.0,
+            "title": "Daynum"
+          },
+          "people": {
+            "type": "integer",
+            "maximum": 30.0,
+            "minimum": 1.0,
+            "title": "People"
+          },
+          "budgetCents": {
+            "type": "integer",
+            "maximum": 9999999900.0,
+            "minimum": 0.0,
+            "title": "Budgetcents"
+          },
+          "preferences": {
+            "items": {
+              "type": "string",
+              "maxLength": 32,
+              "pattern": "\\S"
+            },
+            "type": "array",
+            "maxItems": 12,
+            "title": "Preferences"
+          },
+          "roomCount": {
+            "type": "integer",
+            "maximum": 30.0,
+            "minimum": 1.0,
+            "title": "Roomcount"
+          },
+          "checkIn": {
+            "type": "string",
+            "format": "date",
+            "title": "Checkin"
+          },
+          "checkOut": {
+            "type": "string",
+            "format": "date",
+            "title": "Checkout"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "destination",
+          "startDate",
+          "dayNum",
+          "people",
+          "budgetCents",
+          "preferences",
+          "roomCount",
+          "checkIn",
+          "checkOut"
+        ],
+        "title": "Plan"
+      },
+      "Routes": {
+        "properties": {
+          "schedules": {
+            "items": {
+              "$ref": "#/components/schemas/Schedule"
+            },
+            "type": "array",
+            "title": "Schedules"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schedules"
+        ],
+        "title": "Routes"
       },
       "Schedule": {
         "properties": {
@@ -362,6 +1133,101 @@
         ],
         "title": "SelectionResponse"
       },
+      "State": {
+        "properties": {
+          "attractions": {
+            "items": {
+              "$ref": "#/components/schemas/Attraction"
+            },
+            "type": "array",
+            "title": "Attractions"
+          },
+          "hotels": {
+            "items": {
+              "$ref": "#/components/schemas/Hotel"
+            },
+            "type": "array",
+            "title": "Hotels"
+          },
+          "routes": {
+            "items": {
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9]{1,19}$"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Routes"
+          },
+          "stays": {
+            "items": {
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9]{1,19}$"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Stays"
+          },
+          "forecasts": {
+            "items": {
+              "$ref": "#/components/schemas/Forecast"
+            },
+            "type": "array",
+            "title": "Forecasts"
+          },
+          "queriedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queriedat"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "attractions",
+          "hotels",
+          "routes",
+          "stays",
+          "forecasts",
+          "queriedAt"
+        ],
+        "title": "State"
+      },
+      "Stays": {
+        "properties": {
+          "stays": {
+            "items": {
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9]{1,19}$"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Stays"
+          },
+          "missing": {
+            "type": "boolean",
+            "title": "Missing"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "stays",
+          "missing"
+        ],
+        "title": "Stays"
+      },
       "Usage": {
         "properties": {
           "inputTokens": {
@@ -396,6 +1262,105 @@
           "outputTokens"
         ],
         "title": "Usage"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "Weather": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "const": "高德地图 MCP",
+            "title": "Source"
+          },
+          "queriedAt": {
+            "type": "string",
+            "title": "Queriedat"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/WeatherDay"
+            },
+            "type": "array",
+            "title": "Days"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source",
+          "queriedAt",
+          "days"
+        ],
+        "title": "Weather"
+      },
+      "WeatherDay": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "weather": {
+            "type": "string",
+            "title": "Weather"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "date",
+          "weather",
+          "temperature"
+        ],
+        "title": "WeatherDay"
       }
     },
     "securitySchemes": {

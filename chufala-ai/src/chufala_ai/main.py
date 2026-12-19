@@ -11,10 +11,12 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from chufala_ai.api.advance import Advance, Advanced, Execution
 from chufala_ai.api.contracts import ErrorResponse, SelectionRequest, SelectionResponse, Usage
 from chufala_ai.core.settings import Settings
 from chufala_ai.models.deepseek import DeepSeek, SelectionFailure
 from chufala_ai.planning.selection import select_attractions
+from chufala_ai.planning.workflow import advance
 from chufala_ai.prompts import attractions_v1
 
 logger = logging.getLogger("uvicorn.error.selection")
@@ -81,6 +83,87 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
                 (time.monotonic() - started) * 1000,
                 settings.model,
                 attractions_v1.VERSION,
+                usage.inputTokens,
+                usage.outputTokens,
+                failure,
+            )
+
+    # All requests for one execution must reach the same event loop. This is a
+    # cancellation signal only, never an authority for task status or recovery.
+    active: dict[tuple[str, int], asyncio.Task[Advanced]] = {}
+    stopped: dict[tuple[str, int], float] = {}
+
+    def authorized(auth: HTTPAuthorizationCredentials | None) -> bool:
+        return bool(
+            auth
+            and secrets.compare_digest(auth.credentials.encode(), settings.service_token.encode())
+        )
+
+    @app.post("/internal/v1/plans/stop")
+    async def stop(
+        payload: Execution,
+        auth: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
+    ):
+        if not authorized(auth) or not settings.ready:
+            return JSONResponse({"error": "unauthorized"}, 401)
+        key = (payload.taskId, payload.attempt)
+        # A stop may overtake the corresponding advance request.
+        if key not in stopped:
+            stopped[key] = time.monotonic()
+            asyncio.get_running_loop().call_later(310, stopped.pop, key, None)
+        if task := active.get(key):
+            task.cancel()
+        return {"status": "stopped"}
+
+    @app.post(
+        "/internal/v1/plans/advance",
+        response_model=Advanced,
+        responses={status: {"model": ErrorResponse} for status in (401, 409, 422, 502, 503, 504)},
+    )
+    async def run_step(
+        payload: Advance,
+        auth: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
+    ):
+        if app.state.model is None:
+            return JSONResponse({"error": "not_configured"}, 503)
+        if not authorized(auth):
+            return JSONResponse({"error": "unauthorized"}, 401)
+        key = (payload.taskId, payload.attempt)
+        if key in stopped or key in active:
+            return JSONResponse({"error": "stopped" if key in stopped else "in_flight"}, 409)
+        started = time.monotonic()
+        usage = Usage(inputTokens=None, outputTokens=None)
+        failure = "none"
+        task = asyncio.create_task(advance(payload, app.state.model, usage))
+        active[key] = task
+        try:
+            return await task
+        except asyncio.CancelledError:
+            failure = "cancelled"
+            if key not in stopped:
+                raise
+            return JSONResponse({"error": failure}, 409)
+        except SelectionFailure as exc:
+            failure = exc.code
+            return JSONResponse({"error": failure}, exc.status)
+        except (ValueError, TypeError, AttributeError, httpx.HTTPError):
+            failure = "invalid_provider_response"
+            return JSONResponse({"error": failure}, 502)
+        finally:
+            active.pop(key, None)
+            prompt = {
+                "PlanItinerary": attractions_v1.VERSION,
+                "RecommendHotel": "hotels-v1",
+                "CalculateBudget": "budget-v1",
+            }.get(payload.stepId, "none")
+            logger.info(
+                "taskId=%s attempt=%d step=%s elapsedMs=%d model=%s promptVersion=%s "
+                "inputTokens=%s outputTokens=%s failure=%s",
+                *key,
+                payload.stepId,
+                (time.monotonic() - started) * 1000,
+                settings.model,
+                prompt,
                 usage.inputTokens,
                 usage.outputTokens,
                 failure,
