@@ -57,6 +57,8 @@ class ChatSafetyTest {
                 {"checkIn":"2030-01-01","checkOut":"2030-01-02","roomCount":1,"roomTypeId":8}
                 """, new ToolContext(Map.of("userId", 7L)));
         Assertions.assertTrue(data.contains("draft-1"));
+        Assertions.assertTrue(data.contains("2030-01-01"));
+        Assertions.assertTrue(data.contains("2030-01-02"));
         Assertions.assertFalse(data.contains("13800000000"));
         verify(stream).publish("msg", "bookingDraft", data);
         verify(orders, never()).createHotelOrder(any(), any());

@@ -29,7 +29,7 @@
             <span>AI 旅行顾问</span>
           </button>
         </div>
-        <button type="button" class="history-btn" @click="showHistory = true">
+        <button type="button" class="history-btn" :disabled="isPlanning" @click="showHistory = true">
           <el-icon><Clock /></el-icon>
           <span>规划历史</span>
         </button>
@@ -83,20 +83,32 @@
             </div>
           </template>
           
-          <el-form :model="travelForm" label-position="top">
+          <el-form :model="travelForm" :disabled="isPlanning" label-position="top">
             <el-form-item label="目的地">
               <el-input v-model="travelForm.destination" placeholder="例如：张家界"></el-input>
             </el-form-item>
             <el-form-item label="出发日期">
-              <el-date-picker v-model="travelForm.startDate" type="date" placeholder="选择日期" :disabled-date="disabledBeforeNow" style="width: 100%;"></el-date-picker>
+              <el-date-picker v-model="travelForm.startDate" value-format="YYYY-MM-DD" type="date" :clearable="false" placeholder="选择日期" :disabled-date="disabledBeforeNow" style="width: 100%;"></el-date-picker>
             </el-form-item>
             <el-form-item label="天数">
-              <el-input-number v-model="travelForm.days" :min="1" :max="30" style="width: 100%;"></el-input-number>
+              <el-input-number v-model="travelForm.days" :min="1" :max="14" :precision="0" style="width: 100%;"></el-input-number>
             </el-form-item>
             <el-form-item label="人数">
-              <el-input-number v-model="travelForm.people" :min="1" :max="20" style="width: 100%;"></el-input-number>
+              <el-input-number v-model="travelForm.people" :min="1" :max="30" :precision="0" style="width: 100%;"></el-input-number>
             </el-form-item>
             
+            <el-form-item label="房间数">
+              <el-input-number v-model="travelForm.roomCount" :min="1" :max="travelForm.people || 1" :precision="0" style="width: 100%;" />
+            </el-form-item>
+            <el-form-item label="入住日期">
+              <el-date-picker v-model="travelForm.checkIn" value-format="YYYY-MM-DD" type="date" :clearable="false"
+                :disabled-date="outsideTrip" style="width: 100%;" />
+            </el-form-item>
+            <el-form-item label="退房日期">
+              <el-date-picker v-model="travelForm.checkOut" value-format="YYYY-MM-DD" type="date" :clearable="false"
+                :disabled-date="date => outsideTrip(date) || dayjs(date).format('YYYY-MM-DD') < travelForm.checkIn" style="width: 100%;" />
+              <p class="form-field-hint">同日入住和退房按零晚计算。</p>
+            </el-form-item>
             <el-form-item label="旅行偏好">
               <el-checkbox-group v-model="travelForm.preferences">
                 <el-checkbox label="自然风光">自然风光</el-checkbox>
@@ -205,6 +217,10 @@
                 <div class="planning-evidence__footer">路线、住宿和费用会在核算完成后汇成完整行程</div>
               </aside>
             </div>
+            <button v-if="isPlanning && activePlanningTaskId" class="planning-retry" type="button"
+              :disabled="cancellingPlan || savingPlan" @click="cancelPlanning">
+              {{ savingPlan ? '正在保存行程' : cancellingPlan ? '正在取消' : '取消规划' }}
+            </button>
             <button v-if="planningConnectionState === 'offline'" class="planning-retry" type="button" @click="retryPlanningConnection">重新连接进度</button>
             <button v-else-if="!isPlanning" class="planning-retry" type="button" @click="generateItinerary">重新生成行程</button>
           </div>
@@ -214,7 +230,7 @@
               <div class="day-weather" v-reveal>
                 <img v-if="weatherIconNames.has(day.weather)" :src="`/weather/${day.weather}.png`" :alt="day.weather" />
                 <el-icon v-else aria-hidden="true"><Picture /></el-icon>
-                <span>{{ day.temperature }} · {{ day.weather }}</span>
+                <span><template v-if="day.weatherDate">{{ day.weatherDate }} · </template>{{ day.temperature }} {{ day.weather }}</span>
               </div>
               <div class="day-card" shadow="hover">
                 <div v-for="(item, itemIndex) in day.activities" :key="item.id" v-reveal="Math.min(itemIndex, 3) * 50" @click="focusOnLocation(item)">
@@ -233,7 +249,7 @@
                       </div>
                       <div class="activity-footer">
                         <p class="activity-tip" v-if="item.tip"><el-icon><Document /></el-icon>{{ item.tip }}</p>
-                        <el-button class="activity-price" type="primary" size="small" @click.stop="router.push(`/attraction/detail/${item.id}`)">¥{{ item.price }} · 查看景点</el-button>
+                        <el-button class="activity-price" type="primary" size="small" @click.stop="router.push(`/attraction/detail/${item.id}`)">{{ item.price == null || item.price < 0 ? '票价待确认' : '¥' + item.price }} · 查看景点</el-button>
                       </div>
                     </div>
                   </div>
@@ -246,7 +262,7 @@
                   </div>
                 </div>
               </div>
-              <div class="hotel-recommendations">
+              <div v-if="day.recommendHotels?.length" class="hotel-recommendations">
                 <h3 v-reveal>为您推荐的酒店</h3>
                 <div class="hotel-cards-container">
                   <!-- 酒店卡片 -->
@@ -256,7 +272,7 @@
                       <h4>{{ hotel.name }}</h4>
                       <div class="rating"><el-icon><StarFilled /></el-icon>{{ hotel.rating }}</div>
                       <p class="location"><el-icon><Location /></el-icon>距离市中心{{hotel.downtownDistance}}</p>
-                      <p class="price">¥{{hotel.price}}/晚</p>
+                      <p class="price">{{ hotel.price == null || hotel.price < 0 ? '房价待确认' : '¥' + hotel.price + '/晚' }}</p>
                       <button class="select-btn"  @click="router.push(`/hotel/detail/${hotel.id}`)">选择此酒店</button>
                     </div>
                   </div>
@@ -273,15 +289,14 @@
           <div class="result-banner__main">
             <span class="result-banner__eyebrow">YOUR ITINERARY</span>
             <h2>{{ planDestination }} · {{ itinerary.length }} 天的旅行提案</h2>
-            <p>{{ planPeople }} 人同行 <span class="result-banner__divider"></span> {{ mapActivityCount }} 处行程站点 <span class="result-banner__divider"></span> {{ planBudget.toLocaleString() }} 元预算</p>
+            <p><template v-if="planStartDate">{{ planStartDate }} 出发 <span class="result-banner__divider"></span> </template>{{ planPeople }} 人同行 <span class="result-banner__divider"></span> {{ mapActivityCount }} 处行程站点 <span class="result-banner__divider"></span> {{ planBudget.toLocaleString() }} 元预算</p>
             <div class="result-banner__days" aria-label="跳转到每日行程">
               <button v-for="(day, index) in itinerary" :key="day.day ?? index" type="button" @click="scrollToDay(index)">第 {{ day.day }} 天 <el-icon><ArrowRight /></el-icon></button>
             </div>
           </div>
-          <button type="button" class="result-banner__chat" :disabled="isPlanning" @click="continueWithAdvisor">
+          <button type="button" class="result-banner__chat" :disabled="isPlanning || isGenerating" @click="continueWithAdvisor">
             <el-icon><ChatDotRound /></el-icon>
             和旅行顾问聊聊这份行程
-            <el-icon><ArrowRight /></el-icon>
           </button>
         </div>
         <el-card class="map-card" shadow="never" v-reveal="80">
@@ -331,25 +346,14 @@
         </el-card>
 
         <!-- 预算摘要卡片 -->
-        <el-card v-if="budgetSummary.total > 0" class="budget-summary-card" shadow="never" v-reveal="160">
+        <el-card v-if="budgetSummary?.total != null" class="budget-summary-card" shadow="never" v-reveal="160">
           <template #header>
             <div class="card-header">
               <span class="card-header__number">¥</span>
               <span>费用概览</span>
             </div>
           </template>
-          <div class="budget-overview">
-            <div class="total-budget">
-              <span class="label">预计总花费 · {{ planPeople }} 人</span>
-              <span class="amount">¥ {{ budgetSummary.total.toLocaleString() }}</span>
-            </div>
-            <div class="budget-comparison">
-              <span :class="{'over-budget': budgetSummary.total > planBudget}">
-                {{ budgetSummary.total > planBudget ? '超出预算' : '预算结余' }}
-                ¥ {{ Math.abs(budgetSummary.total - planBudget).toLocaleString() }}
-              </span>
-            </div>
-          </div>
+          <BudgetDetails :summary="budgetSummary" :limit="planBudget" />
           <div class="budget-breakdown">
             <div v-for="(item) in budgetSummary.breakdown" :key="item.category" class="breakdown-item">
               <div class="item-header">
@@ -360,7 +364,7 @@
             </div>
           </div>
           <!-- ECharts 饼图容器 -->
-          <div ref="budgetChart" class="budget-chart-container"></div>
+          <div v-if="budgetSummary.total > 0 && budgetSummary.breakdown?.length" ref="budgetChart" class="budget-chart-container"></div>
         </el-card>
       </div>
     </div>
@@ -469,7 +473,7 @@
                 </el-avatar>
               </div>
               <div class="message-content">
-                <div class="message-bubble">
+                <div v-if="msg.content" class="message-bubble">
                   <div v-if="msg.role === 'ai'">
                     <div v-if="msg.content === '...' && isGenerating && index === chatMessages.length - 1" class="typing-indicator">
                       <span></span><span></span><span></span>
@@ -480,6 +484,7 @@
                   </div>
                   <div v-else style="white-space: pre-wrap;">{{ msg.content }}</div>
                 </div>
+                <ReplyDetails v-if="msg.role === 'ai'" :reply="msg" :active="msg.id === active ? active : undefined" />
                 <span class="message-time">{{ msg.time }}</span>
               </div>
             </div>
@@ -549,12 +554,16 @@ import { loadAMap } from '@/utils/amap-loader';
 import { Clock, Delete, ChatDotRound, MapLocation, Promotion, Food, Ticket, Lock, Plus, Download, Link, Picture, House, Loading, MagicStick, Location, ArrowRight, Document, Van, StarFilled, Close } from '@element-plus/icons-vue'
 import router from '@/router'
 import request from '@/utils/request';
-import { getTripPlanService,getPlanHistoryService,getHistoricalItineraryService, sendChatStream, getChatHistoryService, getChatMessagesService, deleteConversationService, uploadChatImageService } from '@/api/agent';
+import dayjs from 'dayjs';
+import BudgetDetails from '@/components/BudgetDetails.vue';
+import { lastTravelDate, validatePlan } from '@/utils/plan';
+import { cancelPlan, getPlanByTask, getTripPlanService,getPlanHistoryService,getHistoricalItineraryService, sendChatStream, getChatHistoryService, getChatMessagesService, deleteConversationService, uploadChatImageService } from '@/api/agent';
 import { useUserInfoStore } from '@/stores/userInfo';
 import { config } from '@/utils/config';
 import { useTokenStore } from '@/stores/token';
 import { authSse, SseHttpError } from '@/utils/authSse';
-import { followChatStream } from '@/utils/chatStream';
+import ReplyDetails from '@/components/ReplyDetails.vue';
+import { useChatReply } from '@/utils/useChatReply';
 import MarkdownRender from 'markstream-vue';
 import 'markstream-vue/index.css';
 
@@ -621,6 +630,7 @@ const loadChatHistory = async () => {
 };
 
 const startNewChat = () => {
+  remember();
   currentSessionId.value = null;
   chatMessages.value = [
     { 
@@ -634,21 +644,19 @@ const startNewChat = () => {
 };
 
 const loadSession = async (session) => {
-  currentSessionId.value = session.id;
   try {
     const res = await getChatMessagesService(session.id);
-    if (res.data) {
+    if (Array.isArray(res.data)) {
+      currentSessionId.value = session.id;
+      remember(session.id);
       chatMessages.value = res.data.map(msg => ({
         id: msg.id,
         role: msg.role === 'user' ? 'user' : 'ai',
-        content: msg.content,
+        content: msg.content || '',
+        generationStatus: msg.generationStatus,
         time: new Date(msg.createTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       }));
-      
-      nextTick(() => {
-        const chatBody = document.querySelector('.chat-body');
-        if (chatBody) chatBody.scrollTop = chatBody.scrollHeight;
-      });
+      scrollChat();
     }
   } catch (error) {
     console.error('Failed to load chat messages', error);
@@ -775,88 +783,25 @@ const quickQuestions = [
   { icon: 'House', text: '帮我订购北京的酒店' },
 ];
 
-const CHAT_TASK_KEY = 'chufala:chat-task';
-
-const streamChatReply = async (messageId, conversationId, aiMessage, response = null) => {
-  let content = aiMessage.content === '...' ? '' : aiMessage.content;
-  let failure = '';
-  let renderTimer = null;
-  const flushContent = () => {
-    if (renderTimer) clearTimeout(renderTimer);
-    renderTimer = null;
-    if (!content) return;
-    aiMessage.content = content;
-    nextTick(() => {
-      const body = document.querySelector('.chat-body');
-      if (body) body.scrollTop = body.scrollHeight;
-    });
-  };
-  try {
-    await followChatStream(messageId, response, {
-      onEvent: (event, data) => {
-        if (event === 'delta') {
-          content += data;
-          if (!renderTimer) renderTimer = setTimeout(flushContent, 80);
-        } else if (event === 'failed') {
-          failure = data || '回复中断，请稍后重试';
-        }
-      }
-    });
-    flushContent();
-    if (currentSessionId.value === conversationId) {
-      const res = await getChatMessagesService(conversationId);
-      if (res.data) {
-        chatMessages.value = res.data.map(msg => ({
-          id: msg.id,
-          role: msg.role === 'user' ? 'user' : 'ai',
-          content: msg.content,
-          time: new Date(msg.createTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        }));
-        if (failure) {
-          const saved = chatMessages.value.find(msg => msg.id === messageId);
-          if (saved) saved.content += `\n[${failure}]`;
-        }
-      }
-    }
-    sessionStorage.removeItem(CHAT_TASK_KEY);
-  } catch (error) {
-    console.error('Chat stream error:', error);
-    flushContent();
-    if (error instanceof Error && error.message.includes('(404)')) {
-      sessionStorage.removeItem(CHAT_TASK_KEY);
-      try {
-        const res = await getChatMessagesService(conversationId);
-        const saved = res.data?.find(msg => msg.id === messageId);
-        aiMessage.content = saved?.content || content || '聊天流已过期，请重新提问';
-      } catch {
-        aiMessage.content = content || '聊天流已过期，请重新提问';
-      }
-    } else {
-      aiMessage.content = content + '\n[连接中断，请刷新页面恢复]';
-    }
-  } finally {
-    if (renderTimer) clearTimeout(renderTimer);
-    isGenerating.value = false;
-  }
-};
+const scrollChat = () => nextTick(() => {
+  const body = document.querySelector('.chat-body');
+  if (body) body.scrollTop = body.scrollHeight;
+});
+const { active, remember, savedSession, consume } = useChatReply('chufala:chat-task', scrollChat);
 
 const resumeChatTask = async () => {
-  let saved;
-  try { saved = JSON.parse(sessionStorage.getItem(CHAT_TASK_KEY) || 'null'); }
-  catch { sessionStorage.removeItem(CHAT_TASK_KEY); return; }
-  if (!saved?.messageId || !saved?.conversationId) return;
-  currentMode.value = 'chat';
-  await loadSession({ id: saved.conversationId });
-  let aiMessage = chatMessages.value.find(msg => msg.id === saved.messageId);
-  if (!aiMessage) {
-    aiMessage = { id: saved.messageId, role: 'ai', content: '', time: new Date().toLocaleTimeString() };
-    chatMessages.value.push(aiMessage);
-    aiMessage = chatMessages.value[chatMessages.value.length - 1];
-  }
-  // Replay from event zero: the database draft may not contain the live partial reply.
-  aiMessage.content = '';
+  const { conversationId, messageId } = savedSession();
+  if (!conversationId || (!messageId && currentMode.value !== 'chat')) return;
+  if (messageId) currentMode.value = 'chat';
   isGenerating.value = true;
-  await streamChatReply(saved.messageId, saved.conversationId, aiMessage);
+  try {
+    await loadSession({ id: conversationId });
+    if (!messageId || currentSessionId.value !== conversationId) return;
+    const aiMessage = chatMessages.value.find(msg => msg.id === messageId);
+    if (aiMessage) await consume({ messageId, conversationId }, aiMessage);
+  } finally {
+    isGenerating.value = false;
+  }
 };
 
 const sendMessage = async (text) => {
@@ -897,10 +842,11 @@ const sendMessage = async (text) => {
       });
     }
     uploadImages.value = [];
-    sessionStorage.setItem(CHAT_TASK_KEY, JSON.stringify({ conversationId, messageId }));
-    await streamChatReply(messageId, conversationId, aiMessage, response);
+    await consume({ messageId, conversationId }, aiMessage, response);
+    isGenerating.value = false;
   } catch (error) {
     console.error('Chat error:', error);
+    aiMessage.generationStatus = 'FAILED';
     aiMessage.content = error.message === 'VIP_REQUIRED'
       ? '非VIP用户不可使用 DeepSeek 模型，请升级为VIP用户后重试。'
       : '网络异常，请稍后再试';
@@ -911,11 +857,30 @@ const sendMessage = async (text) => {
 // --- 响应式数据 ---
 const travelForm = ref({
   destination: '张家界',
-  startDate: new Date(),
+  startDate: dayjs().format('YYYY-MM-DD'),
+  checkIn: dayjs().format('YYYY-MM-DD'),
+  checkOut: dayjs().add(2, 'day').format('YYYY-MM-DD'),
+  roomCount: 1,
   days: 3,
   people: 2,
   preferences: ['自然风光'],
   budget: 5000,
+});
+
+const tripEnd = computed(() => lastTravelDate(travelForm.value.startDate, travelForm.value.days));
+const outsideTrip = date => {
+  const value = dayjs(date).format('YYYY-MM-DD');
+  return value < travelForm.value.startDate || value > tripEnd.value;
+};
+watch([() => travelForm.value.startDate, () => travelForm.value.days], () => {
+  travelForm.value.checkIn = travelForm.value.startDate;
+  travelForm.value.checkOut = tripEnd.value;
+}, { flush: 'sync' });
+watch(() => travelForm.value.checkIn, date => {
+  if (travelForm.value.checkOut < date) travelForm.value.checkOut = date;
+}, { flush: 'sync' });
+watch(() => travelForm.value.people, people => {
+  if (people && travelForm.value.roomCount > people) travelForm.value.roomCount = people;
 });
 
 const tripIdeas = [
@@ -991,6 +956,8 @@ const clearSavedPlanningTask = () => {
   catch (error) { console.warn('清理本地规划任务失败', error); }
 };
 const activePlanningTaskId = ref('');
+const savingPlan = ref(false);
+const cancellingPlan = ref(false);
 let planningLastEventId = '';
 let planningConnection = null;
 let planningReconnectTimer = null;
@@ -1009,6 +976,8 @@ const closePlanningConnection = () => {
 const finishPlanningTask = () => {
   closePlanningConnection();
   activePlanningTaskId.value = '';
+  cancellingPlan.value = false;
+  savingPlan.value = false;
   planningLastEventId = '';
   clearSavedPlanningTask();
   isPlanning.value = false;
@@ -1017,9 +986,7 @@ const finishPlanningTask = () => {
 const schedulePlanningReconnect = error => {
   if (!activePlanningTaskId.value || !isPlannerMounted) return;
   if (error instanceof SseHttpError && error.status === 404) {
-    finishPlanningTask();
-    planningSnapshot.value = null;
-    planningFailure.value = '上一次规划任务已过期，请重新生成行程。';
+    void recoverPlan(activePlanningTaskId.value, true);
     return;
   }
   if (error instanceof SseHttpError && [401, 403].includes(error.status)) {
@@ -1071,35 +1038,88 @@ const markPlanningStageFailed = () => {
   planningConnectionState.value = 'failed';
 };
 
-const showPlanningResult = async message => {
-  finishPlanningTask();
-  try {
-    const data = JSON.parse(message);
-    currentHistoryId.value = null;
-    itinerary.value = data.dailySchedules || [];
-    budgetSummary.value = data.budgetSummary;
-    itinerary.value.forEach(day => {
-      day.activities?.forEach(activity => {
-        activity.tags = typeof activity.tags === 'string' && activity.tags
-          ? activity.tags.split(',') : [];
-      });
+const displayPlan = async (data, planId) => {
+  currentHistoryId.value = planId;
+  itinerary.value = data.dailySchedules || [];
+  budgetSummary.value = data.budgetSummary;
+  planDestination.value = data.destination ?? planDestination.value;
+  planBudget.value = data.budget ?? planBudget.value;
+  planPeople.value = data.people ?? planPeople.value;
+  travelForm.value.destination = planDestination.value;
+  travelForm.value.people = planPeople.value;
+  travelForm.value.budget = planBudget.value;
+  if (data.startDate) travelForm.value.startDate = data.startDate;
+  planStartDate.value = travelForm.value.startDate;
+  if (data.dayNum) travelForm.value.days = data.dayNum;
+  if (data.checkIn) travelForm.value.checkIn = data.checkIn;
+  if (data.checkOut) travelForm.value.checkOut = data.checkOut;
+  if (data.roomCount) travelForm.value.roomCount = data.roomCount;
+  itinerary.value.forEach(day => {
+    day.activities?.forEach(activity => {
+      if (!Array.isArray(activity.tags)) activity.tags = activity.tags?.split(',') || [];
     });
-    await nextTick();
-    renderBudgetChart();
-    if (!map.value) await initMap();
-    else {
-      map.value.resize();
-      addMarkersToMap();
+  });
+  await nextTick();
+  renderBudgetChart();
+  if (!map.value) await initMap();
+  else {
+    map.value.resize();
+    addMarkersToMap();
+  }
+};
+
+const showPlanningResult = data => {
+  finishPlanningTask();
+  void displayPlan(data, data.planId);
+  ElMessage.success('行程规划成功！');
+  void loadHistory();
+};
+
+// 流过期、旧版完成事件缺少 ID 或已进入保存阶段时，只查原任务。
+const recoverPlan = async (taskId, streamEnded = false) => {
+  try {
+    const result = await getPlanByTask(taskId);
+    if (!isPlannerMounted || activePlanningTaskId.value !== taskId) return;
+    if (result.data?.planId) {
+      showPlanningResult(result.data);
+      return;
     }
-    ElMessage.success('行程规划成功！');
-    await loadHistory();
-    currentHistoryId.value = historyList.value[0]?.id;
+    if (!streamEnded) return;
+    schedulePlanningReconnect();
   } catch (error) {
-    console.error('处理行程规划结果失败', error);
-    planningSnapshot.value = null;
-    planningFailure.value = '行程结果加载失败，请从历史行程中查看。';
-    ElMessage.error(planningFailure.value);
-    await loadHistory();
+    if (!isPlannerMounted || activePlanningTaskId.value !== taskId) return;
+    if (error.response?.status === 404) {
+      finishPlanningTask();
+      planningSnapshot.value = null;
+      planningFailure.value = '未找到这次规划，请从历史行程中查看或重新生成。';
+    } else if (streamEnded) {
+      schedulePlanningReconnect(error.response?.status ? new SseHttpError(error.response.status) : error);
+    }
+  }
+};
+
+const cancelPlanning = async () => {
+  const taskId = activePlanningTaskId.value;
+  if (!taskId || cancellingPlan.value || savingPlan.value) return;
+  cancellingPlan.value = true;
+  try {
+    const result = await cancelPlan(taskId);
+    if (!isPlannerMounted || activePlanningTaskId.value !== taskId) return;
+    if (!result.data) {
+      finishPlanningTask();
+      markPlanningStageFailed();
+      planningFailure.value = '已取消规划';
+      return;
+    }
+    savingPlan.value = ['SAVING', 'COMPLETED'].includes(result.data);
+    planningProgress.value = '正在核对最终结果…';
+    await recoverPlan(taskId);
+  } catch {
+    if (!isPlannerMounted || activePlanningTaskId.value !== taskId) return;
+    planningProgress.value = '尚未确认取消，继续查询原任务。';
+    await recoverPlan(taskId);
+  } finally {
+    if (activePlanningTaskId.value === taskId) cancellingPlan.value = false;
   }
 };
 
@@ -1117,7 +1137,7 @@ const connectPlanningTask = taskId => {
     },
     onMessage: (message, event, id) => {
       if (version !== planningConnectionVersion) return;
-      if (id && /^[0-9]+$/.test(id) && planningLastEventId
+      if (event !== 'complete' && event !== 'failed' && id && /^[0-9]+$/.test(id) && planningLastEventId
         && BigInt(id) <= BigInt(planningLastEventId)) return;
       let handled = false;
       if (event === 'snapshot') {
@@ -1142,7 +1162,13 @@ const connectPlanningTask = taskId => {
         planningFailure.value = message || '行程规划失败，请调整需求后重试。';
         ElMessage.error(planningFailure.value);
       } else if (event === 'complete') {
-        void showPlanningResult(message);
+        let data;
+        try { data = JSON.parse(message); } catch { /* 由任务编号恢复 */ }
+        if (data?.planId && Array.isArray(data.dailySchedules)) showPlanningResult(data);
+        else {
+          closePlanningConnection();
+          void recoverPlan(taskId, true);
+        }
       }
       if (handled && id && /^[0-9]+$/.test(id)) {
         planningLastEventId = id;
@@ -1173,7 +1199,13 @@ const resumePlanningTask = () => {
     if (saved.snapshot) applyPlanningSnapshot(saved.snapshot);
     planDestination.value = saved.destination || planDestination.value;
     planPeople.value = saved.people || planPeople.value;
-    planBudget.value = saved.budget || planBudget.value;
+    planBudget.value = saved.budget ?? planBudget.value;
+    if (saved.plan) {
+      const { dayNum, ...fields } = saved.plan;
+      travelForm.value = { ...fields, days: dayNum };
+      travelForm.value.checkIn = saved.plan.checkIn;
+      travelForm.value.checkOut = saved.plan.checkOut;
+    }
     isPlanning.value = true;
     if (!saved.snapshot) planningProgress.value = '正在恢复上次的规划进度…';
     connectPlanningTask(saved.taskId);
@@ -1187,6 +1219,7 @@ const mapActivityCount = computed(() => itinerary.value.reduce((count, day) => c
 const activeActivity = ref(null);
 const planDestination = ref('张家界');
 const planBudget = ref(5000);
+const planStartDate = ref('');
 const planPeople = ref(2);
 const currentHistoryId = ref(null);
 const scrollBehavior = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
@@ -1248,51 +1281,38 @@ const deleteHistory = async (index) => {
   }
 };
 
-const getHistoricalItinerary = async (historyId) => {
+const getHistoricalItinerary = async historyId => {
   try {
     const result = await getHistoricalItineraryService(historyId);
-    const data = result.data || [];
-
-    itinerary.value = data.dailySchedules;
-    budgetSummary.value = data.budgetSummary; 
-
-    itinerary.value.forEach(day =>{
-      day.activities.forEach(active =>{
-        if(typeof active.tags === 'string' && active.tags !== ''){
-          active.tags = active.tags.split(',');
-        }else{
-          active.tags = [];
-        }
-      })
-    })
-
-    await nextTick();
-    renderBudgetChart();
-    if (!map.value) await initMap();
-    else {
-      map.value.resize();
-      addMarkersToMap();
-    }
-
-  } catch (e) {
-    console.error('获取历史行程失败', e);
+    if (currentHistoryId.value !== historyId) return;
+    await displayPlan(result.data, historyId);
+  } catch {
+    if (currentHistoryId.value !== historyId) return;
     itinerary.value = [];
+    currentHistoryId.value = null;
     ElMessage.error('获取历史行程失败');
   }
-}
+};
 const dateFormat = (createTime) =>{
   const dateString = createTime;
   const date = new Date(dateString);
   return date.toLocaleString();
 }
 const applyHistory = async(item) => {
+  if (isPlanning.value) return;
+  planningFailure.value = '';
+  planningSnapshot.value = null;
+  itinerary.value = [];
   currentHistoryId.value = item.id;
   showHistory.value = false;
   currentMode.value = 'planning';
-  // 回填表单
+  // 历史列表只含摘要，加载详情后再覆盖入住区间。
   travelForm.value = {
     destination: item.destination,
-    startDate: new Date(item.startDate), // 确保日期格式正确
+    startDate: item.startDate,
+    roomCount: 1,
+    checkIn: item.startDate,
+    checkOut: lastTravelDate(item.startDate, item.dayNum),
     days: item.dayNum,
     people: item.people,
     preferences: item.preferences ? [...item.preferences] : [],
@@ -1336,7 +1356,7 @@ const getProgressColor = (category) => {
 
 // 渲染 ECharts 饼图
 const renderBudgetChart = () => {
-  if (!budgetChart.value || !budgetSummary.value.breakdown.length) return;
+  if (!budgetChart.value || !budgetSummary.value?.breakdown?.length) return;
 
   const chart = echarts.getInstanceByDom(budgetChart.value) || echarts.init(budgetChart.value);
   
@@ -1385,12 +1405,11 @@ const resizeBudgetChart = () => {
 
 const generateItinerary = async () => { 
   if (isPlanning.value) return;
-  if (!travelForm.value.destination?.trim()) {
-    ElMessage.warning('请先填写目的地');
-    return;
-  }
-  if (!travelForm.value.startDate) {
-    ElMessage.warning('请选择出发日期');
+  const { days, ...form } = travelForm.value;
+  const userPlan = { ...form, destination: form.destination.trim(), dayNum: days };
+  const problem = validatePlan(userPlan);
+  if (problem) {
+    ElMessage.warning(problem);
     return;
   }
   // 检查会员状态和使用次数 (模拟)
@@ -1420,14 +1439,8 @@ const generateItinerary = async () => {
   planBudget.value = travelForm.value.budget;
   planPeople.value = travelForm.value.people;
   planDestination.value = travelForm.value.destination.trim();
-  const userPlan = {
-    destination: travelForm.value.destination,
-    startDate: travelForm.value.startDate,
-    dayNum: travelForm.value.days,
-    people: travelForm.value.people,
-    preferences: travelForm.value.preferences,
-    budget: travelForm.value.budget
-  };
+  currentHistoryId.value = null;
+  itinerary.value = [];
   try {
     const result = await getTripPlanService(userPlan);
     const taskId = result.data;
@@ -1436,6 +1449,7 @@ const generateItinerary = async () => {
     try {
       sessionStorage.setItem(PLANNING_TASK_KEY, JSON.stringify({
         taskId,
+        plan: userPlan,
         destination: planDestination.value,
         people: planPeople.value,
         budget: planBudget.value,
@@ -1945,32 +1959,6 @@ onUnmounted(() => {
 .budget-summary-card {
   margin-bottom: 0; 
 }
-.budget-overview {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 1.5rem;
-  padding-bottom: 1rem;
-  border-bottom: 1px solid var(--c-line);
-}
-.total-budget .label {
-  font-size: var(--fs-body);
-  color: var(--c-ink-3);
-}
-.total-budget .amount {
-  display: block;
-  font-size: 1.8rem;
-  font-weight: bold;
-  color: var(--c-ink);
-}
-.budget-comparison {
-  text-align: right;
-  font-size: var(--fs-body);
-}
-.budget-comparison .over-budget {
-  color: var(--c-danger);
-  font-weight: bold;
-}
 .budget-breakdown {
   display: flex;
   flex-direction: column;
@@ -2291,6 +2279,7 @@ onUnmounted(() => {
 }
 
 .message-content {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -2861,9 +2850,7 @@ onUnmounted(() => {
 .map-stop__content strong { overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .map-stop__content small { color: #7a8c99; font-size: 11px; }
 .map-stop__icon { flex: 0 0 auto; color: #5493aa; font-size: 15px; }
-.budget-overview { margin-bottom: 12px; padding-bottom: 12px; }
-.total-budget .amount { font-family: var(--font-num); font-size: 29px; color: #173e57; }
-.budget-comparison { font-size: 12px; color: #268268; }
+
 .budget-breakdown { gap: 9px; }
 .breakdown-item .item-header { margin-bottom: 3px; }
 .budget-chart-container { height: 154px; margin-top: 7px; }
@@ -2979,6 +2966,7 @@ onUnmounted(() => {
 }
 .planner-container { padding-top: 22px; }
 .input-panel { top: 82px; }
+@media (max-height: 1080px) { .input-panel { position: static; } }
 .form-field-hint { margin: 4px 0 0; color: #8394a0; font-size: 11px; line-height: 1.5; }
 
 /* A small route sketch gives the planning blank state a clear travel identity. */
@@ -3199,6 +3187,9 @@ onUnmounted(() => {
   .empty-state__route { height: 140px; }
   .inspiration-list { grid-template-columns: minmax(0, 1fr); }
   .inspiration-card { min-height: 84px; }
+  .chat-body { padding: 16px; }
+  .message-row { max-width: 100%; gap: 10px; }
+  .message-bubble { padding: 12px; }
   .chat-header-bar, .model-switcher { flex-wrap: wrap; }
   .chat-header-bar { padding: 16px; }
   .quick-actions { grid-template-columns: minmax(0, 1fr); }

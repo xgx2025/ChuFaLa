@@ -24,7 +24,8 @@ public interface IPlanHistoryService {
      * @param planContent 规划内容摘要
      * @param planHistory 完整行程结果
      */
-    void addHistory(String taskId, Long userId, LocalDateTime createTime, UserPlanDTO userPlan,String planContent, TravelItineraryVO planHistory);
+    TravelItineraryVO addHistory(String taskId, Long userId, LocalDateTime createTime, UserPlanDTO userPlan,
+                                 String planContent, TravelItineraryVO planHistory);
     /**
      * 查询用户的规划历史列表。
      *
@@ -43,7 +44,7 @@ public interface IPlanHistoryService {
     TravelItineraryVO queryPlanResult(Long id, Long userId);
 
     /**
-     * 查询指定 ID 的规划内容摘要（校验归属）。
+     * 读取指定行程的路线、住宿和费用，供关联追问使用（校验归属）。
      *
      * @param id     历史记录 ID
      * @param userId 用户 ID

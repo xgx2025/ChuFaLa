@@ -1,0 +1,135 @@
+import { after, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { createServer } from 'vite'
+import { createPinia, setActivePinia } from 'pinia'
+
+const fixture = name => readFileSync(new URL('../../chufala-backend/chufala-web/src/test/resources/m0/' + name, import.meta.url), 'utf8')
+const vite = await createServer({
+  configFile: false,
+  resolve: { alias: { '@': fileURLToPath(new URL('../src', import.meta.url)) } },
+  server: { middlewareMode: true, hmr: false, watch: null },
+  appType: 'custom'
+})
+after(() => vite.close())
+setActivePinia(createPinia())
+const { readSse } = await vite.ssrLoadModule('/src/utils/sse.ts')
+const { streamReply, followChatStream } = await vite.ssrLoadModule('/src/utils/chatStream.ts')
+const { lastTravelDate, validatePlan, budgetLabel, budgetComparison } = await vite.ssrLoadModule('/src/utils/plan.ts')
+const { useTokenStore } = await vite.ssrLoadModule('/src/stores/token.ts')
+useTokenStore().accessToken = 'offline'
+
+function fragmented(raw) {
+  const bytes = new TextEncoder().encode(raw.replace(/\r?\n/g, '\r\n'))
+  return new Response(new ReadableStream({
+    start(controller) {
+      for (const byte of bytes) controller.enqueue(Uint8Array.of(byte))
+      controller.close()
+    }
+  }))
+}
+
+test('逐字节读取规划快照和 Java 完成结果，保留雪花 ID 及日期', async () => {
+  const events = []
+  await readSse(fragmented(fixture('plan.sse')).body, (data, event, id) => {
+    events.push({ data: JSON.parse(data), event, id })
+  })
+  assert.deepEqual(events.map(e => [e.id, e.event]), [['11', 'snapshot'], ['12', 'complete']])
+  const result = events[1].data
+  const expected = JSON.parse(fixture('expected.json'))
+  assert.equal(result.planId, '9007199254740993')
+  assert.deepEqual(result.dailySchedules.map(d => d.weatherDate), expected.dates)
+  assert.deepEqual(result.dailySchedules.map(d => d.weather), expected.weather)
+  assert.equal(result.budgetSummary.total, expected.total)
+  assert.equal(budgetComparison(result.budgetSummary, result.budget), '费用尚未算全')
+})
+
+test('合并多行，忽略注释，不交付断开的半帧', async () => {
+  const seen = []
+  const body = fragmented(':ping\nid:3\nevent:failed\ndata:已取消\ndata:规划\n\nid:4\ndata:半帧\n').body
+  await readSse(body, (data, event, id) => { seen.push([id, event, data]) })
+  assert.deepEqual(seen, [['3', 'failed', '已取消\n规划']])
+})
+
+test('重复的序列化报价只生成一张卡，保留零元，忽略终态后内容', async () => {
+  const raw = fixture('draft.sse').replace(/\r/g, '')
+  const frame = raw.split('\n\n')[1]
+  const source = raw.replace('id:3', frame.replace('id:2', 'id:3') + '\n\nid:4') + '\n\nevent:delta\ndata:迟到\n\n'
+  const msg = {}
+  await streamReply('1', fragmented(source), msg, () => {}, new AbortController().signal)
+  assert.equal(msg.generationStatus, 'COMPLETED')
+  assert.equal(msg.content, '')
+  assert.deepEqual(msg.drafts, [JSON.parse(fixture('tools.json')).bookingDraft])
+  const free = {}
+  await streamReply('1', fragmented(raw.replace(':600,', ':0,')), free, () => {}, new AbortController().signal)
+  assert.equal(free.drafts[0].totalPrice, 0)
+})
+
+test('正文伪造的卡片和损坏的报价均不可确认', async () => {
+  const msg = {}
+  const data = JSON.stringify(JSON.stringify(JSON.parse(fixture('tools.json')).bookingDraft))
+  await streamReply('2', fragmented('event:delta\ndata:' + data + '\n\nevent:bookingDraft\ndata:{}\n\nevent:complete\ndata:""\n\n'),
+    msg, () => {}, new AbortController().signal)
+  assert.equal(msg.drafts, undefined)
+  assert.match(msg.notice, /重新询价/)
+})
+
+for (const [name, status, content] of [
+  ['cancelled', 'CANCELLED', '第一晚住湖滨客舍'], ['failed', 'FAILED', '杭州']
+]) {
+  test(name + ' 立即停止，保留部分文字，不再续订', async t => {
+    const fetch = t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 404 }))
+    const msg = {}
+    await streamReply('3', fragmented(fixture(name + '.sse')), msg, () => {}, new AbortController().signal)
+    assert.equal(msg.generationStatus, status)
+    assert.equal(msg.content, content)
+    assert.equal(fetch.mock.callCount(), 0)
+  })
+}
+
+test('只续订原消息，游标在消费后推进，重复增量不重复拼接', async t => {
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push([url, options.headers['Last-Event-ID'], options.headers.Authorization])
+    return fragmented('id:2\nevent:delta\ndata:甲\n\nid:3\nevent:delta\ndata:乙\n\nid:4\nevent:complete\ndata:""\n\n')
+  })
+  const seen = []
+  await followChatStream('456', fragmented('id:1\nevent:ready\ndata:""\n\nid:2\nevent:delta\ndata:甲\n\nid:3\nevent:delta\ndata:乙'), {
+    onEvent(event, data) { seen.push(event + data) }, onCursor(id) { seen.push(id) }
+  })
+  assert.deepEqual(calls, [['/api/agent/chat/stream/456', '2', 'Bearer offline']])
+  assert.deepEqual(seen, ['ready', '1', 'delta甲', '2', 'delta乙', '3', 'complete', '4'])
+})
+
+test('无权限或过期时停止重试', async () => {
+  for (const status of [401, 403, 404]) {
+    await assert.rejects(followChatStream('5', new Response('', { status }), { onEvent() {} }), new RegExp(String(status)))
+  }
+})
+
+test('日历日期、房间数、人数和天数边界', () => {
+  const plan = JSON.parse(fixture('request.json'))
+  assert.equal(validatePlan(plan), undefined)
+  assert.equal(lastTravelDate(plan.startDate, 3), '2030-04-03')
+  assert.equal(validatePlan({ ...plan, dayNum: 1, checkOut: plan.checkIn }), undefined)
+  assert.equal(validatePlan({ ...plan, dayNum: 14, people: 30, roomCount: 30 }), undefined)
+  for (const fields of [{ dayNum: 0 }, { dayNum: 15 }, { people: 0 }, { people: 31 },
+    { roomCount: 0 }, { roomCount: 3 }, { checkIn: '2030-03-31' }, { checkOut: '2030-04-04' },
+    { checkIn: '2030-04-03', checkOut: '2030-04-02' }, { startDate: '2030-03-31T16:00:00.000Z' }]) {
+    assert.ok(validatePlan({ ...plan, ...fields }))
+  }
+})
+
+test('缺价不声称结余，零元与已知超额单独显示', () => {
+  for (const missing of [['第1晚房价'], ['餐饮费用'], ['门票', '房价', '餐饮费用', '交通费用']]) {
+    const partial = { missing, total: 0 }
+    assert.equal(budgetLabel(partial), '已知小计')
+    assert.doesNotMatch(budgetComparison(partial, 2000), /结余/)
+    assert.match(budgetComparison({ ...partial, total: 2020, overBudget: 20 }, 2000), /已知超额 ¥20/)
+  }
+  const free = { total: 0, missing: [] }
+  assert.equal(budgetLabel(free), '完整估算')
+  assert.equal(budgetComparison(free, 100), '预算结余 ¥100')
+  assert.equal(budgetComparison({ total: 50 }, 100), '')
+})

@@ -72,8 +72,9 @@ public class AgentService {
             }
             var result = runGraph(taskId, plan, saved);
             saving = true;
-            planHistoryService.addHistory(taskId, userId, LocalDateTime.now(), plan, result.masterPlan(), result.itinerarySkeleton());
-            complete(taskId, result.itinerarySkeleton());
+            var committed = planHistoryService.addHistory(taskId, userId, LocalDateTime.now(), plan,
+                    result.masterPlan(), result.itinerarySkeleton());
+            complete(taskId, committed);
             log.info("规划完成 taskId={}, elapsedMs={}, restored={}", taskId, System.currentTimeMillis() - started, saved != null);
         } catch (Exception ex) {
             Throwable cause = ex;

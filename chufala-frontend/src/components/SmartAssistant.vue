@@ -16,9 +16,10 @@
               v-if="msg.type === 'assistant'" 
               class="message-content markdown-body" 
               :class="{ 'streaming-cursor': isStreaming && index === messages.length - 1 }"
-              v-html="renderMarkdown(msg.text)"
+              v-html="renderMarkdown(msg.content)"
             ></div>
-            <div v-else class="message-content">{{ msg.text }}</div>
+            <div v-else class="message-content">{{ msg.content }}</div>
+            <ReplyDetails v-if="msg.type === 'assistant'" :reply="msg" :active="msg.id === active ? active : undefined" />
           </div>
           <div v-if="isTyping" class="message assistant typing">
             <span></span><span></span><span></span>
@@ -44,7 +45,7 @@
             placeholder="请输入您的问题..."
             type="text"
           />
-          <button @click="sendMessage" :disabled="!inputMessage.trim()">发送</button>
+          <button @click="sendMessage" :disabled="!inputMessage.trim() || isTyping || isStreaming">发送</button>
         </div>
       </div>
     </transition>
@@ -67,8 +68,10 @@
 import { ref, nextTick, onMounted } from 'vue';
 import MarkdownIt from 'markdown-it';
 import DOMPurify from 'dompurify';
-import { sendChatStream } from '@/api/agent';
-import { followChatStream } from '@/utils/chatStream';
+import { getChatMessagesService, sendChatStream } from '@/api/agent';
+import ReplyDetails from '@/components/ReplyDetails.vue';
+import { useChatReply } from '@/utils/useChatReply';
+import type { AssistantReply } from '@/utils/chatStream';
 
 const md = new MarkdownIt({
   html: true,
@@ -93,8 +96,9 @@ const renderMarkdown = (content: string) => {
 
 const isOpen = ref(false);
 const inputMessage = ref('');
-const messages = ref([
-  { type: 'assistant', text: '您好！我是出发啦智能助手，有什么可以帮您的吗？' }
+type Message = AssistantReply & { type: string, id?: string }
+const messages = ref<Message[]>([
+  { type: 'assistant', content: '您好！我是出发啦智能助手，有什么可以帮您的吗？' }
 ]);
 const isTyping = ref(false);
 const isStreaming = ref(false);
@@ -127,55 +131,12 @@ const scrollToBottom = () => {
 
 const conversationId = ref<string | null>(null);
 
-const CHAT_TASK_KEY = 'chufala:widget-chat-task';
-
-const consumeReply = async (messageId: string, index: number, response: Response | null) => {
-  let pendingText = '';
-  let renderTimer: ReturnType<typeof setTimeout> | null = null;
-  const flushText = () => {
-    if (renderTimer) clearTimeout(renderTimer);
-    renderTimer = null;
-    if (!pendingText) return;
-    messages.value[index].text += pendingText;
-    pendingText = '';
-    scrollToBottom();
-  };
-  try {
-    await followChatStream(messageId, response, {
-      onEvent: (event, data) => {
-        if (event === 'delta') {
-          pendingText += data;
-          if (!renderTimer) renderTimer = setTimeout(flushText, 80);
-        }
-        if (event === 'failed') {
-          flushText();
-          messages.value[index].text += `\n[${data}]`;
-          scrollToBottom();
-        }
-      }
-    });
-    flushText();
-    sessionStorage.removeItem(CHAT_TASK_KEY);
-  } catch (error) {
-    console.error('Chat stream error:', error);
-    flushText();
-    if (error instanceof Error && error.message.includes('(404)')) {
-      sessionStorage.removeItem(CHAT_TASK_KEY);
-      messages.value[index].text += '\n[聊天流已过期，请重新提问]';
-    } else {
-      messages.value[index].text += '\n[连接中断，请刷新页面恢复]';
-    }
-  } finally {
-    if (renderTimer) clearTimeout(renderTimer);
-    isTyping.value = false;
-    isStreaming.value = false;
-  }
-};
+const { active, savedSession, consume } = useChatReply('chufala:widget-chat-task', scrollToBottom);
 
 const processMessage = async (text: string) => {
   if (isTyping.value || isStreaming.value) return;
-  messages.value.push({ type: 'user', text });
-  messages.value.push({ type: 'assistant', text: '' });
+  messages.value.push({ type: 'user', content: text });
+  messages.value.push({ type: 'assistant', content: '' });
   const index = messages.value.length - 1;
   scrollToBottom();
   isTyping.value = true;
@@ -188,35 +149,45 @@ const processMessage = async (text: string) => {
     const messageId = response.headers.get('X-Message-Id');
     if (!nextConversationId || !messageId) throw new Error('聊天响应缺少会话标识');
     conversationId.value = nextConversationId;
-    sessionStorage.setItem(CHAT_TASK_KEY, JSON.stringify({
-      conversationId: nextConversationId, messageId, question: text
-    }));
+    const reply = messages.value[index]!;
+    reply.id = messageId;
     isTyping.value = false;
     isStreaming.value = true;
-    await consumeReply(messageId, index, response);
-  } catch (error) {
-    console.error('Chat error:', error);
-    messages.value[index].text = '抱歉，遇到了一些问题，请稍后再试。';
+    await consume({ conversationId: nextConversationId, messageId }, reply, response);
+  } catch {
+    messages.value[index]!.content = '抱歉，遇到了一些问题，请稍后再试。';
+    messages.value[index]!.generationStatus = 'FAILED';
+  } finally {
     isTyping.value = false;
     isStreaming.value = false;
   }
 };
 
-onMounted(() => {
-  let saved: { conversationId: string; messageId: string; question: string } | null = null;
-  try { saved = JSON.parse(sessionStorage.getItem(CHAT_TASK_KEY) || 'null'); }
-  catch { sessionStorage.removeItem(CHAT_TASK_KEY); }
-  if (!saved?.conversationId || !saved.messageId) return;
-  conversationId.value = saved.conversationId;
-  messages.value.push({ type: 'user', text: saved.question || '' });
-  messages.value.push({ type: 'assistant', text: '' });
+onMounted(async () => {
+  const saved = savedSession();
+  if (!saved.conversationId) return;
   isStreaming.value = true;
-  void consumeReply(saved.messageId, messages.value.length - 1, null);
+  try {
+    const result = await getChatMessagesService(saved.conversationId);
+    conversationId.value = saved.conversationId;
+    messages.value = result.data.map((msg: Message & { role: string }) => ({
+      type: msg.role, content: msg.content || '', id: msg.id, generationStatus: msg.generationStatus
+    }));
+    const reply = messages.value.find(msg => msg.id === saved.messageId);
+    if (reply && saved.messageId) {
+      await consume({ conversationId: saved.conversationId, messageId: saved.messageId }, reply);
+    }
+  } catch {
+    messages.value.push({ type: 'assistant', content: '无法恢复会话，请刷新后重试。' });
+  } finally {
+    isStreaming.value = false;
+    scrollToBottom();
+  }
 });
 
 const sendMessage = () => {
   const text = inputMessage.value.trim();
-  if (!text) return;
+  if (!text || isStreaming.value || isTyping.value) return;
 
   inputMessage.value = '';
   processMessage(text);
@@ -262,8 +233,8 @@ const handleQuickReply = (text: string) => {
   position: absolute;
   bottom: 80px;
   right: 0;
-  width: 350px;
-  height: 500px;
+  width: min(350px, calc(100vw - 44px));
+  height: min(500px, calc(100dvh - 130px));
   background-color: #fff;
   border-radius: 12px;
   box-shadow: 0 5px 20px rgba(0, 0, 0, 0.15);
@@ -310,7 +281,7 @@ const handleQuickReply = (text: string) => {
 }
 
 .message {
-  max-width: 80%;
+  max-width: 94%;
   padding: 10px 14px;
   border-radius: 12px;
   font-size: var(--fs-body);
@@ -388,6 +359,7 @@ const handleQuickReply = (text: string) => {
 }
 
 .chat-input input {
+  min-width: 0;
   flex: 1;
   padding: 8px 12px;
   border: 1px solid var(--c-ink-4);

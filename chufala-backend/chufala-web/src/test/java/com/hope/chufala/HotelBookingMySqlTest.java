@@ -6,6 +6,10 @@ import com.hope.chufala.hotel.pricing.PriceSignatureService;
 import com.hope.chufala.infra.id.RedisIdGenerator;
 import com.hope.chufala.mapper.*;
 import com.hope.chufala.model.dto.CreateHotelOrderRequest;
+import com.hope.chufala.model.dto.UserPlanDTO;
+import com.hope.chufala.model.vo.TravelItineraryVO;
+import com.hope.chufala.service.impl.PlanHistoryServiceImpl;
+import java.time.LocalDateTime;
 import com.hope.chufala.service.impl.AiConversationServiceImpl;
 import com.hope.chufala.service.impl.HotelOrderServiceImpl;
 import com.hope.chufala.service.impl.RoomServiceImpl;
@@ -113,6 +117,7 @@ class HotelBookingMySqlTest {
         session.getConfiguration().addMapper(HotelBookingRequestMapper.class);
         session.getConfiguration().addMapper(HotelOrderMapper.class);
         verifyMessageAndRefundMappers(session);
+        verifyPlanHistory(session);
         var signer = new PriceSignatureService();
         setField(signer, "secretKey", UUID.randomUUID().toString());
         for (Object target : new Object[]{rooms, service}) {
@@ -131,6 +136,30 @@ class HotelBookingMySqlTest {
         doThrow(new AmqpException("模拟投递失败")).when(mq)
                 .convertAndSend(anyString(), anyString(), any(Object.class), any(MessagePostProcessor.class));
         setField(service, "rabbitTemplate", mq);
+    }
+
+    private void verifyPlanHistory(SqlSessionTemplate session) throws Exception {
+        session.getConfiguration().addMapper(PlanHistoryMapper.class);
+        var service = new PlanHistoryServiceImpl();
+        setField(service, "planHistoryMapper", session.getMapper(PlanHistoryMapper.class));
+        var json = new ObjectMapper().findAndRegisterModules();
+        var plan = json.readValue(getClass().getResource("/m0/request.json"), UserPlanDTO.class);
+        plan.validate();
+        var fixture = new ClassPathResource("m0/plan.sse").getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        var data = fixture.lines().filter(line -> line.startsWith("data:")).reduce((a, b) -> b).orElseThrow();
+        var result = json.readValue(data.substring(5), TravelItineraryVO.class);
+        result.setPlanId(null);
+        var task = UUID.randomUUID().toString();
+        var first = service.addHistory(task, 17L, LocalDateTime.now(), plan, "湖畔步道", result);
+        var duplicate = service.addHistory(task, 17L, LocalDateTime.now(), plan, "其他行程", new TravelItineraryVO());
+        assertEquals(first, duplicate);
+        assertEquals(first, service.findByTaskId(task, 17L));
+        assertNull(service.findByTaskId(task, 18L));
+        assertEquals(1, service.queryHistory(17L).size());
+        var id = Long.valueOf(first.getPlanId());
+        assertEquals(first, service.queryPlanResult(id, 17L));
+        String context = service.getPlanContentById(id, 17L);
+        for (String fact : new String[]{"湖滨客舍", "茶山小院", "870", "餐饮费用"}) assertTrue(context.contains(fact));
     }
 
     private void verifyMessageAndRefundMappers(SqlSessionTemplate session) {

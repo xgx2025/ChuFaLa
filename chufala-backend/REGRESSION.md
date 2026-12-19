@@ -30,7 +30,9 @@
 
 - 支持 1 至 14 天、1 至 30 人。房间数默认 1，日期默认首日入住、末日退房，同日入住退房按零晚计。住宿取每晚首选酒店的估价。超预算时最多进行一轮低价住宿替换，保留景点。结果中的 `budgetSummary.total` 是已知费用小计，缺价项目在 `missing`，超额在 `overBudget`。开放时间只检查可解析时段和先后顺序，不推断节假日与逗留时间。
 - `GET /agent/progress/{taskId}` 支持续传。每个用户同时可运行一个规划和一个聊天。规划按节点保存检查点，进程失联后最多接管两次，单节点等待 75 秒，任务超时由定时扫描处理。已写入历史时按任务编号取回结果。中断节点尚未保存时，恢复可能再次调用模型。
-- `DELETE /agent/plan/{taskId}` 在保存前取消规划，SSE 沿用 `failed` 事件并标明已取消。`DELETE /agent/chat/stream/{messageId}` 取消聊天。断开连接本身不取消任务。历史消息的 `generationStatus` 为 `GENERATING`、`COMPLETED`、`FAILED` 或 `CANCELLED`。
+- `complete` 和 `GET /agent/plan/{id}` 的结果均含字符串 `planId`。旧行程使用历史表主键。进度过期或旧事件缺少 ID 时用 `GET /agent/plan/task/{taskId}` 找回本人的提交结果，任务仍存在但尚未写入时 `data` 为空，无归属或找不到任务及历史时返回 404。
+- `DELETE /agent/plan/{taskId}` 保存前取消成功时返回空数据，SSE 沿用 `failed` 并标明已取消。已开始保存时返回 `data: "SAVING"`，已结束时返回任务状态。此时应保留订阅并按原编号查询结果。断开连接本身不取消任务。
+- `DELETE /agent/chat/stream/{messageId}` 取消聊天。`complete`、`failed`、`cancelled` 是终态，保留已收到的部分文字。历史消息的 `generationStatus` 为 `GENERATING`、`COMPLETED`、`FAILED` 或 `CANCELLED`。参见[杭州样例与浏览器复现步骤](M0.md)。
 - 聊天限制 4000 字、3 张不同图片，每张不超过 5 MiB。每条回复最多调用工具 8 次，最多输出 32000 个字符。规划记录节点耗时、排队数量及模型返回的 Token 用量，按 taskId 检索。聊天按 messageId 检索首段耗时和工具调用。
 
 ## 预订与退款

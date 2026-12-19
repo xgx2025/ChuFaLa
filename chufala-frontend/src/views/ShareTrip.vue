@@ -5,10 +5,14 @@
       <div class="share-navigator__days">
         <button v-for="(day, index) in itinerary" :key="day.day ?? index" type="button" :class="{ 'is-active': activeDayIndex === index }" :aria-current="activeDayIndex === index ? 'step' : undefined" @click="jumpToDay(index)">第 {{ day.day }} 天</button>
       </div>
-      <button type="button" class="share-navigator__preview" @click="previewMode = true">预览分享卡 <span aria-hidden="true">↗</span></button>
+      <button type="button" class="share-navigator__preview" @click="previewMode = true">预览分享卡</button>
     </nav>
     <button v-if="previewMode" type="button" class="share-preview-exit" @click="previewMode = false">退出预览 <span aria-hidden="true">×</span></button>
-    <div class="share-card" id="share-card">
+    <div v-if="loadFailed" role="alert">
+      无法加载这份行程，请检查登录状态或稍后重试。
+      <el-button @click="loadData(route.query.id)">重新加载</el-button>
+    </div>
+    <div class="share-card" id="share-card" v-show="!loadFailed">
       <!-- 顶部装饰 -->
       <div class="card-decoration"></div>
 
@@ -45,7 +49,8 @@
             <div class="meta-divider"></div>
             <div class="meta-item">
               <el-icon><Wallet /></el-icon>
-              <span>预估 ¥{{ Number(budgetSummary.total).toLocaleString('zh-CN', { maximumFractionDigits: 0 }) }}</span>
+              <span v-if="budgetSummary?.total != null">{{ budgetLabel(budgetSummary) }} ¥{{ budgetSummary.total.toLocaleString('zh-CN') }}</span>
+              <span v-else>暂无费用估算</span>
             </div>
             <div class="meta-divider" v-if="travelForm.preferences.length"></div>
             <div class="meta-tags" v-if="travelForm.preferences.length">
@@ -80,7 +85,7 @@
                 </template>
                 
                 <div :id="`share-day-${index}`" class="day-header share-day-anchor">
-                  <span class="day-label">DAY {{ day.day }}</span>
+                  <span class="day-label">DAY {{ day.day }}<template v-if="day.weatherDate"> · {{ day.weatherDate }}</template></span>
                   <div class="day-weather" v-if="day.weather">
                     <img :src="`/weather/${day.weather}.png`" class="weather-icon">
                     <span class="weather-text">{{ day.temperature }} {{ day.weather }}</span>
@@ -136,18 +141,14 @@
            </div>
            
            <!-- 预算 -->
-           <div class="side-card budget-card" v-if="budgetSummary.total > 0">
+           <div class="side-card budget-card" v-if="budgetSummary?.total != null">
              <div class="side-card-header">
                <el-icon><Wallet /></el-icon>
                <span>预算分析</span>
              </div>
              <div class="budget-content">
-               <div class="budget-total-display">
-                  <span class="currency">¥</span>
-                  <span class="amount">{{ budgetSummary.total.toLocaleString('zh-CN', { maximumFractionDigits: 0 }) }}</span>
-                  <span class="label">预估总花费</span>
-               </div>
-               <div ref="budgetChart" class="budget-chart"></div>
+               <BudgetDetails :summary="budgetSummary" :limit="travelForm.budget" />
+               <div v-if="budgetSummary.total > 0 && budgetSummary.breakdown?.length" ref="budgetChart" class="budget-chart"></div>
              </div>
            </div>
            
@@ -172,6 +173,8 @@
 
 <script setup>
 import { ref, onMounted, onUnmounted, nextTick } from 'vue';
+import BudgetDetails from '@/components/BudgetDetails.vue';
+import { budgetLabel } from '@/utils/plan';
 import { useRoute } from 'vue-router';
 import * as echarts from 'echarts';
 import { loadAMap } from '@/utils/amap-loader';
@@ -183,7 +186,8 @@ const AMAP_KEY = import.meta.env.VITE_AMAP_API_KEY;
 const captureMode = route.query.capture === '1';
 
 const itinerary = ref([]);
-const budgetSummary = ref({ breakdown: [], total: 0 });
+const budgetSummary = ref(null);
+const loadFailed = ref(false);
 const travelForm = ref({ destination: '', days: 0, people: 0, budget: 0, preferences: [] });
 const map = ref(null);
 const markers = ref([]);
@@ -217,7 +221,7 @@ onMounted(async () => {
   window.addEventListener('keydown', onPreviewKeyDown);
   const id = route.query.id;
   if (id) {
-    await initMap();
+    void initMap();
     await loadData(id);
   }
 });
@@ -230,24 +234,26 @@ onUnmounted(() => {
 const loadData = async (id) => {
   try {
     const result = await getHistoricalItineraryService(id);
-    const data = result.data || {};
+    const data = result.data;
+    if (!data?.dailySchedules?.length) throw new Error('没有行程数据');
+    loadFailed.value = false;
 
     // 填充行程数据
     itinerary.value = data.dailySchedules || [];
-    budgetSummary.value = data.budgetSummary || { breakdown: [], total: 0 };
+    budgetSummary.value = data.budgetSummary;
     
     // 填充元数据
     travelForm.value = {
       destination: data.destination,
-      days: data.dayNum,
+      days: data.dayNum ?? itinerary.value.length,
       people: data.people,
-      budget: data.budget || 0,
+      budget: data.budget,
       preferences: data.preferences || []
     };
 
     // 处理标签
     itinerary.value.forEach(day => {
-      day.activities.forEach(active => {
+      day.activities?.forEach(active => {
         if (typeof active.tags === 'string' && active.tags !== '') {
           active.tags = active.tags.split(',');
         } else if (!Array.isArray(active.tags)) {
@@ -267,6 +273,7 @@ const loadData = async (id) => {
     });
 
   } catch (e) {
+    loadFailed.value = true;
     console.error('加载行程失败', e);
     // 即使失败也标记为就绪，避免 Puppeteer 超时，这样截图能看到错误状态
     window.screenshotReady = true;
@@ -284,16 +291,17 @@ const initMap = async () => {
     });
     map.value.addControl(new AMap.Scale());
     map.value.addControl(new AMap.ToolBar());
+    if (itinerary.value.length && !markers.value.length) addMarkersToMap();
   } catch (error) {
     console.error('地图初始化失败', error);
   }
 };
 
 const addMarkersToMap = () => {
-  if (!map.value || !window.AMap) return;
+  if (!map.value || !window.AMap || markers.value.length) return;
   
   itinerary.value.forEach(day => {
-    day.activities.forEach(activity => {
+    day.activities?.forEach(activity => {
       if (activity.position && activity.name) {
         const marker = new window.AMap.Marker({
           position: activity.position,
@@ -328,7 +336,7 @@ const getProgressColor = (category) => {
 };
 
 const renderBudgetChart = () => {
-  if (!budgetChart.value || !budgetSummary.value.breakdown.length) return;
+  if (!budgetChart.value || !budgetSummary.value?.breakdown?.length) return;
   const chart = echarts.init(budgetChart.value);
   const pieData = budgetSummary.value.breakdown.map(item => ({
     value: item.amount,
@@ -831,32 +839,6 @@ body {
   text-align: center;
 }
 
-.budget-total-display {
-  margin-bottom: 20px;
-}
-
-.budget-total-display .currency {
-  font-size: var(--fs-h3);
-  color: var(--c-danger);
-  font-weight: bold;
-  vertical-align: top;
-  margin-right: 2px;
-}
-
-.budget-total-display .amount {
-  font-size: var(--fs-h1);
-  color: var(--c-danger);
-  font-weight: 800;
-  line-height: 1;
-}
-
-.budget-total-display .label {
-  display: block;
-  font-size: var(--fs-caption);
-  color: var(--c-ink-3);
-  margin-top: 4px;
-}
-
 .budget-chart {
   height: 220px;
 }
@@ -914,5 +896,23 @@ body {
   background: rgba(255,255,255,0.1);
   border-radius: 50%;
   z-index: 1;
+}
+@media (max-width: 1280px) {
+  .share-page { padding: 12px; min-width: 0; }
+  .share-card { width: min(1200px, 100%); }
+  .card-body { padding: 24px; gap: 24px; }
+  .left-column { min-width: 0; }
+}
+@media (max-width: 900px) {
+  .card-body { flex-direction: column; padding: 16px; }
+  .right-column { width: 100%; }
+  .brand-header, .trip-header { padding: 20px 14px; }
+  .trip-title { font-size: 26px; }
+  .trip-meta, .day-header, .activity-card { flex-wrap: wrap; gap: 8px; }
+  .trip-meta { padding: 8px 12px; justify-content: center; }
+  .meta-divider { margin: 0 4px; }
+  .activity-main { flex-direction: column; min-width: 0; }
+  .activity-name { overflow-wrap: anywhere; }
+  .side-card { padding: 16px; }
 }
 </style>

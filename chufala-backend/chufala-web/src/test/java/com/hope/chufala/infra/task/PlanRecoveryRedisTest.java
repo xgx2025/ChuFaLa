@@ -53,6 +53,8 @@ class PlanRecoveryRedisTest {
             assertFalse(original.completeTask(id, itinerary));
             var service = new AgentService();
             var history = mock(IPlanHistoryService.class);
+            itinerary.setPlanId("9007199254740993");
+            when(history.addHistory(anyString(), eq(user), any(), any(), anyString(), any())).thenReturn(itinerary);
             var routes = mock(PlanItineraryNode.class);
             var hotel = mock(RecommendHotelNode.class);
             var budget = mock(CalculateBudgetNode.class);
@@ -84,6 +86,7 @@ class PlanRecoveryRedisTest {
             when(history.findByTaskId(committed, user)).thenReturn(itinerary);
             service.planTravel(committed, user);
             assertEquals(TaskStatus.COMPLETED, next.getTask(committed).getStatus());
+            assertEquals(itinerary.getPlanId(), next.getReplayState(committed).result().getPlanId());
             verify(history, never()).addHistory(eq(committed), any(), any(), any(), any(), any());
             var candidates = mock(FetchCandidatesNode.class);
             var weather = mock(WeatherInquiryNode.class);
@@ -99,6 +102,15 @@ class PlanRecoveryRedisTest {
             var fresh = next.submitTask(user, plan);
             service.planTravel(fresh, user);
             assertEquals(TaskStatus.COMPLETED, next.getTask(fresh).getStatus(), next.getReplayState(fresh).failureMessage());
+            assertEquals(itinerary.getPlanId(), next.getReplayState(fresh).result().getPlanId());
+            var duringRun = next.submitTask(user, plan);
+            when(budget.apply(any())).thenAnswer(call -> {
+                assertTrue(next.cancel(duringRun, user));
+                return Map.of(TravelPlanState.ITINERARY_SKELETON, itinerary);
+            });
+            service.planTravel(duringRun, user);
+            assertEquals("已取消规划", next.getReplayState(duringRun).failureMessage());
+            verify(history, never()).addHistory(eq(duringRun), any(), any(), any(), any(), any());
             doThrow(new PlanConstraintException("开放景点不足")).when(routes).apply(any());
             var conflict = next.submitTask(user, plan);
             service.planTravel(conflict, user);

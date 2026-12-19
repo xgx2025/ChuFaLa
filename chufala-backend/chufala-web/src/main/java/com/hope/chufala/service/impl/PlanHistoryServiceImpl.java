@@ -40,7 +40,8 @@ public class PlanHistoryServiceImpl implements IPlanHistoryService {
      * @param plan        完整行程结果
      */
     @Override
-    public void addHistory(String taskId, Long userId, LocalDateTime createTime, UserPlanDTO userPlan,String planContent, TravelItineraryVO plan) {
+    public TravelItineraryVO addHistory(String taskId, Long userId, LocalDateTime createTime, UserPlanDTO userPlan,
+                                        String planContent, TravelItineraryVO plan) {
         //1. 获取雪花算法实例（<默认>机房ID=0，机器ID=0）
         Snowflake snowFlake = IdUtil.getSnowflake(1,1);
         PlanHistory history = new PlanHistory();
@@ -55,17 +56,35 @@ public class PlanHistoryServiceImpl implements IPlanHistoryService {
         history.setPlanContent(planContent);
         history.setPlanResult(plan);
         history.setCreateTime(createTime);
+        plan.setRoomCount(userPlan.getRoomCount());
+        if (userPlan.getCheckIn() != null) plan.setCheckIn(userPlan.getCheckIn().toString());
+        if (userPlan.getCheckOut() != null) plan.setCheckOut(userPlan.getCheckOut().toString());
         try {
             planHistoryMapper.insert(history);
+            return resultOf(history);
         } catch (DuplicateKeyException duplicate) {
-            if (findByTaskId(taskId, userId) == null) throw duplicate;
+            var committed = findByTaskId(taskId, userId);
+            if (committed == null) throw duplicate;
+            return committed;
         }
     }
 
     @Override
     public TravelItineraryVO findByTaskId(String taskId, Long userId) {
         var history = planHistoryMapper.selectOne(new QueryWrapper<PlanHistory>().eq("task_id", taskId).eq("user_id", userId));
-        return history == null ? null : history.getPlanResult();
+        return history == null ? null : resultOf(history);
+    }
+
+    // 以数据库行的身份和请求字段为准，兼容没有 planId 和 task_id 的历史 JSON。
+    private TravelItineraryVO resultOf(PlanHistory history) {
+        var result = history.getPlanResult();
+        result.setPlanId(history.getId().toString());
+        result.setDestination(history.getDestination());
+        if (history.getStartDate() != null) result.setStartDate(history.getStartDate().toString());
+        result.setDayNum(history.getDayNum());
+        result.setPeople(history.getPeople());
+        result.setBudget(history.getBudget());
+        return result;
     }
 
     /**
@@ -94,12 +113,16 @@ public class PlanHistoryServiceImpl implements IPlanHistoryService {
      */
     @Override
     public TravelItineraryVO queryPlanResult(Long id, Long userId) {
+        return resultOf(requireHistory(id, userId));
+    }
+
+    private PlanHistory requireHistory(Long id, Long userId) {
         PlanHistory planHistory = planHistoryMapper.selectOne(new QueryWrapper<PlanHistory>()
                 .eq("id", id).eq("user_id", userId));
         if (planHistory == null) {
             throw new ResourceNotFoundException("行程不存在");
         }
-        return planHistory.getPlanResult();
+        return planHistory;
     }
 
     /**
@@ -111,13 +134,41 @@ public class PlanHistoryServiceImpl implements IPlanHistoryService {
      */
     @Override
     public String getPlanContentById(Long id, Long userId) {
-        QueryWrapper<PlanHistory> queryWrapper = new QueryWrapper<>();
-        queryWrapper.eq("id", id).eq("user_id", userId).select("plan_content");
-        PlanHistory planHistory = planHistoryMapper.selectOne(queryWrapper);
-        if (planHistory == null) {
-            throw new ResourceNotFoundException("行程不存在");
+        var history = requireHistory(id, userId);
+        var result = resultOf(history);
+        var text = new StringBuilder().append(history.getDestination()).append("，")
+                .append(history.getStartDate()).append(" 出发，同行 ").append(history.getPeople())
+                .append(" 人，预算 ").append(history.getBudget()).append(" 元\n");
+        if (history.getPlanContent() != null) text.append(history.getPlanContent()).append('\n');
+        if (result.getRoomCount() != null) {
+            text.append("住宿 ").append(result.getRoomCount()).append(" 间，")
+                    .append(result.getCheckIn()).append(" 至 ").append(result.getCheckOut()).append('\n');
         }
-        return planHistory.getPlanContent();
+        if (result.getDailySchedules() != null) {
+            for (var day : result.getDailySchedules()) {
+                if (day.getRecommendHotels() == null || day.getRecommendHotels().isEmpty()) continue;
+                text.append("第").append(day.getDay()).append("晚推荐酒店（首选在前，尚未预订）");
+                for (var hotel : day.getRecommendHotels()) {
+                    text.append(" ").append(hotel.getName()).append("（")
+                            .append(hotel.getPrice() == null ? "房价未知" : hotel.getPrice() + "元/间夜").append("）");
+                }
+                text.append('\n');
+            }
+        }
+        var summary = result.getBudgetSummary();
+        if (summary != null) {
+            text.append("已知费用小计 ").append(summary.getTotal()).append(" 元\n");
+            if (summary.getBreakdown() != null) {
+                for (var item : summary.getBreakdown()) {
+                    text.append(item.getCategory()).append(" ").append(item.getAmount()).append(" 元\n");
+                }
+            }
+            if (summary.getMissing() != null && !summary.getMissing().isEmpty()) {
+                text.append("未计入 ").append(String.join("、", summary.getMissing())).append("，不能据此推断结余。\n");
+            }
+            if (summary.getEstimateNote() != null) text.append(summary.getEstimateNote()).append('\n');
+        }
+        return text.append("未记录的费用或住宿信息按未知处理。").toString();
     }
 
 }

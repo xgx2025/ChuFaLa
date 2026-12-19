@@ -1,4 +1,4 @@
-// utils/authSse.ts
+import { readSse } from './sse'
 import { useTokenStore } from '@/stores/token'
 
 interface SseOptions {
@@ -50,46 +50,10 @@ export function authSse(url: string, options: SseOptions) {
 
       onOpen?.()
 
-      const reader = response.body.getReader()
-      const decoder = new TextDecoder('utf-8')
-      let buffer = ''
-      let event = 'message'
-      let id: string | undefined
-      let dataLines: string[] = []
-
-      const processLine = (rawLine: string) => {
-        const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
-        if (line === '') {
-          if (dataLines.length > 0) onMessage(dataLines.join('\n'), event, id)
-          event = 'message'
-          id = undefined
-          dataLines = []
-          return
-        }
-        if (line.startsWith(':')) return
-        const colon = line.indexOf(':')
-        const field = colon < 0 ? line : line.slice(0, colon)
-        const value = colon < 0 ? '' : line.slice(colon + 1).replace(/^ /, '')
-        if (field === 'event') event = value
-        else if (field === 'data') dataLines.push(value)
-        else if (field === 'id' && !value.includes('\0')) id = value
-      }
-
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-
-        buffer += decoder.decode(value, { stream: true })
-        let newline = buffer.indexOf('\n')
-        while (newline >= 0) {
-          processLine(buffer.slice(0, newline))
-          buffer = buffer.slice(newline + 1)
-          newline = buffer.indexOf('\n')
-        }
-      }
-      buffer += decoder.decode()
-      if (buffer) processLine(buffer)
-      if (dataLines.length > 0) onMessage(dataLines.join('\n'), event, id)
+      await readSse(response.body, (data, event, id) => {
+        if (!signal.aborted) onMessage(data, event, id)
+        return signal.aborted || event === 'complete' || event === 'failed'
+      })
       if (!signal.aborted) onClose?.()
     })
     .catch((err) => {

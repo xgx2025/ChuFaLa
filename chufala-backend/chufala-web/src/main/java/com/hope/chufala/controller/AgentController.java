@@ -2,6 +2,7 @@ package com.hope.chufala.controller;
 
 import com.hope.chufala.agent.AgentService;
 import com.hope.chufala.agent.AgentTask;
+import com.hope.chufala.agent.TaskStatus;
 import com.hope.chufala.agent.tool.*;
 import com.hope.chufala.common.constant.ResultCode;
 import com.hope.chufala.common.exception.ResourceNotFoundException;
@@ -167,8 +168,26 @@ public class AgentController {
     @DeleteMapping("/plan/{taskId}")
     public Result cancelPlan(@PathVariable String taskId) {
         Claims claims = ThreadLocalUtils.get();
-        if (!planTaskStore.cancel(taskId, claims.get("userId", Long.class))) {
-            throw new ResourceNotFoundException("任务不存在或已进入保存阶段");
+        Long userId = claims.get("userId", Long.class);
+        if (planTaskStore.cancel(taskId, userId)) return Result.ok(null);
+        var task = planTaskStore.getTask(taskId);
+        if (task == null || !userId.equals(task.getUserId())) {
+            throw new ResourceNotFoundException("任务不存在");
+        }
+        // Redis 已拒绝取消。客户端保留订阅，并按任务查询已落库结果。
+        return Result.ok(task.getStatus() == TaskStatus.PROCESSING ? "SAVING" : task.getStatus().name());
+    }
+
+    /** 任务流过期后仍可凭任务编号查询本人已提交的历史，不依赖最近十条的排序。 */
+    @GetMapping("/plan/task/{taskId}")
+    public Result queryPlanByTask(@PathVariable String taskId) {
+        Claims claims = ThreadLocalUtils.get();
+        Long userId = claims.get("userId", Long.class);
+        var result = planHistoryService.findByTaskId(taskId, userId);
+        if (result != null) return Result.ok(result);
+        var task = planTaskStore.getTask(taskId);
+        if (task == null || !userId.equals(task.getUserId())) {
+            throw new ResourceNotFoundException("行程不存在");
         }
         return Result.ok(null);
     }
@@ -249,7 +268,8 @@ public class AgentController {
         if (planId != null && !planId.isEmpty()) {
             // 如果有 planId，说明是和行程规划相关的聊天
             String plan = planHistoryService.getPlanContentById(Long.valueOf(planId), userId);
-            finalMessage = "这是我的旅行行程规划内容：\n" + plan + "\n基于以上行程规划，" + message;
+            finalMessage = "本轮只参考以下选中的行程。回答费用问题时说明缺项，酒店推荐不代表预订。\n"
+                    + plan + "\n基于以上行程规划，" + message;
         }
         String modelName = chatRequest.getModel();
         //选择聊天模型

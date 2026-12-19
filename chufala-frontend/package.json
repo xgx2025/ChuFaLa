@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "vite",
+    "test": "node --test tests/agent.test.mjs",
     "build": "run-p type-check \"build-only {@}\" --",
     "preview": "vite preview",
     "build-only": "vite build",
@@ -23,6 +24,7 @@
     "element-plus": "^2.11.1",
     "gcoord": "^1.0.7",
     "markdown-it": "^14.1.0",
+    "markstream-vue": "0.0.4-beta.8",
     "p5": "^1.11.13",
     "pinia": "^3.0.3",
     "pinia-plugin-persistedstate": "^4.5.0",

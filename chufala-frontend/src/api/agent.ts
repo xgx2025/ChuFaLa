@@ -1,10 +1,21 @@
 import request from '@/utils/request'
 import { useTokenStore } from '@/stores/token'
+import type { PlanRequest } from '@/utils/plan'
 
-export const getTripPlanService =(message:any)=> { 
-    return request.post('/agent/plan',message);
+export const getTripPlanService = (plan: PlanRequest) => request.post('/agent/plan', plan)
 
-}
+export const cancelPlan = (taskId: string) =>
+  request.delete(`/agent/plan/${encodeURIComponent(taskId)}`)
+
+export const getPlanByTask = (taskId: string) =>
+  request.get(`/agent/plan/task/${encodeURIComponent(taskId)}`)
+
+export const cancelChat = (messageId: string) =>
+  request.delete(`/agent/chat/stream/${encodeURIComponent(messageId)}`)
+
+export const confirmBookingDraft = (draftId: string) =>
+  request.post(`/hotelOrders/drafts/${encodeURIComponent(draftId)}/confirm`, { confirmed: true })
+
 export const getPlanHistoryService = ()=>{
     return request.get('/agent/plan/history');
 }
