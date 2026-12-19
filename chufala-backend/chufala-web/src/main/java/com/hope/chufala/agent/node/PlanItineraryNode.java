@@ -1,13 +1,11 @@
 package com.hope.chufala.agent.node;
 
-import com.hope.chufala.agent.ModelPolicy;
 import com.hope.chufala.agent.TravelPlanState;
 import com.hope.chufala.infra.stream.PlanProgressStreamManager;
 import com.hope.chufala.model.dto.UserPlanDTO;
 import com.hope.chufala.model.vo.AttractionInfoVO;
 import com.hope.chufala.model.vo.DailyScheduleVO;
 import com.hope.chufala.model.vo.TravelItineraryVO;
-import jakarta.annotation.Resource;
 import java.io.Serial;
 import java.io.Serializable;
 import java.util.ArrayList;
@@ -20,9 +18,8 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
 import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.bsc.langgraph4j.action.NodeAction;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -34,12 +31,10 @@ import org.springframework.stereotype.Component;
  */
 @Slf4j
 @Component
+@RequiredArgsConstructor
 public class PlanItineraryNode implements NodeAction<TravelPlanState> {
-    @Resource(name = ModelPolicy.STRUCTURED_PLANNING)
-    private ChatClient chatClient;
-    @Autowired
-    private PlanProgressStreamManager planProgressStreamManager;
-
+    private final AttractionSelector selector;
+    private final PlanProgressStreamManager planProgressStreamManager;
 
     /**
      * 生成逐日行程骨架与总计划。
@@ -57,16 +52,7 @@ public class PlanItineraryNode implements NodeAction<TravelPlanState> {
         for (var a : state.candidateAttractions()) candidates.put(a.getId(), a);
         if (candidates.isEmpty()) throw new PlanConstraintException("目的地暂无开放景点");
         if (candidates.size() < userPlan.getDayNum()) throw new PlanConstraintException("开放景点不足以安排每日不重复的路线");
-        var options = candidates.values().stream().map(a -> "%s|%s|%s|%s|%s|%s".formatted(
-                a.getId(), a.getName(), a.getAddress(), a.getOpenTime(), a.getTags(), a.getPrice())).toList();
-        String prompt = """
-                为%s的%d人从%s起规划%d天，每天1至6个景点，全程不重复，按开放时间排序。
-                仅返回每天的候选ID attractionIds 和一一对应的选择理由 tips。
-                候选（ID|名称|地址|开放时间|标签|票价）%s。偏好%s，总预算%s元。
-                """.formatted(userPlan.getDestination(), userPlan.getPeople(), userPlan.getStartDate(),
-                userPlan.getDayNum(), options, userPlan.getPreferences(), userPlan.getBudget());
-        var call = chatClient.prompt().system("你是一位旅游行程规划师。").user(prompt).call();
-        var response = PlanModelUsage.read(call, PlanVo.class, state.taskId());
+        var response = selector.select(state.taskId(), userPlan, candidates.values());
         if (response == null || response.getSchedules() == null
                 || response.getSchedules().size() != userPlan.getDayNum()) {
             throw new PlanConstraintException("未能安排完整的" + userPlan.getDayNum() + "天行程");

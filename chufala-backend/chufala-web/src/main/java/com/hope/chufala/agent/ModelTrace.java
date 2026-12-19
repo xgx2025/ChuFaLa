@@ -17,7 +17,7 @@ public final class ModelTrace {
     public void observe(ChatResponse response) {
         if (response == null || response.getMetadata() == null) return;
         var meta = response.getMetadata();
-        if (meta.getModel() != null && meta.getModel().matches("[A-Za-z0-9._:/-]{1,80}")) {
+        if (meta.getModel() != null && meta.getModel().matches("[A-Za-z0-9][A-Za-z0-9._:-]{0,79}")) {
             model = meta.getModel();
         }
         var usage = meta.getUsage();
@@ -29,6 +29,10 @@ public final class ModelTrace {
 
     public void failed(Throwable cause) {
         failure = cause.getClass().getSimpleName();
+    }
+
+    public void emptyResponse() {
+        failure = "empty_response";
     }
 
     public String failure() { return failure; }

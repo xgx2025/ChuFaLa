@@ -14,6 +14,7 @@ import org.springframework.core.io.UrlResource;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.SignalType;
 
 /** 保留 Spring AI 记忆、图片和受限工具。 */
 @Slf4j
@@ -78,7 +79,7 @@ public class JavaChatEngine implements ChatEngine {
                     .doFinally(signal -> log.info("chat_model messageId={} model={} promptVersion=1 "
                                     + "inputTokens={} outputTokens={} elapsedMs={} failure={}",
                             request.messageId(), trace.model(), trace.input(), trace.output(),
-                            trace.elapsed(), signal == reactor.core.publisher.SignalType.CANCEL ? "cancelled" : trace.failure()));
+                            trace.elapsed(), signal == SignalType.CANCEL ? "cancelled" : trace.failure()));
         });
     }
 

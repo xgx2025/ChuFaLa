@@ -11,7 +11,8 @@ public class PlanReport {
     private static final Pattern EVENT = Pattern.compile(
             "(规划完成|规划中断|聊天首段输出|聊天生成完成|聊天结束) (?:taskId|messageId)=([\\w-]+), (?:elapsedMs=(\\d+)|reason=([\\w]+))");
     private static final Pattern USAGE = Pattern.compile(
-            "plan_model taskId=([\\w-]+) node=\\S+ model=(\\S+) promptVersion=2 inputTokens=(\\d+) outputTokens=(\\d+)");
+            "plan_model taskId=([\\w-]+) node=\\S+ model=(\\S+) promptVersion=\\S+ inputTokens=(\\d+|null) outputTokens=(\\d+|null)");
+    private boolean missingUsage;
     private final Map<String, Long> completed = new HashMap<>();
     private final Map<String, String> interrupted = new HashMap<>();
     private final Map<String, Long> firstToken = new HashMap<>();
@@ -33,6 +34,10 @@ public class PlanReport {
         }
         var usage = USAGE.matcher(line);
         if (usage.find()) {
+            if ("null".equals(usage.group(3)) || "null".equals(usage.group(4))) {
+                missingUsage = true;
+                return;
+            }
             input.merge(usage.group(2), Long.parseLong(usage.group(3)), Long::sum);
             output.merge(usage.group(2), Long.parseLong(usage.group(4)), Long::sum);
         }
@@ -64,7 +69,7 @@ public class PlanReport {
                 p95(report.completed), p95(report.firstToken), p95(report.chat));
         System.out.printf("规划输入 Token %s，输出 Token %s%n", report.input, report.output);
         String cost = "未知";
-        if (args.length == 4 && successes > 0 && report.input.size() == 1) {
+        if (args.length == 4 && successes > 0 && !report.missingUsage && report.input.size() == 1) {
             String model = report.input.keySet().iterator().next();
             long in = report.input.get(model);
             long out = report.output.get(model);

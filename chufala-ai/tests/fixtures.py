@@ -36,24 +36,24 @@ async def completion(request: httpx.Request, case: str) -> httpx.Response:
             days[1]["attractionIds"] = ["999"]
         case "no-tips":
             del days[0]["tips"]
-        case "format":
+        case "numeric-id":
             days[0]["attractionIds"] = [11, 12]
         case "timeout":
             raise httpx.ReadTimeout("simulated", request=request)
         case "denied":
             return httpx.Response(403, json={"error": "sensitive provider message"})
-        case "malformed" | "missing-usage":
+        case "format" | "missing-usage" | "unexpected-model":
             pass
         case _:
             raise AssertionError(case)
-    content = "not json" if case == "malformed" else json.dumps(itinerary)
+    content = "not json" if case == "format" else json.dumps(itinerary)
     return httpx.Response(
         200,
         json={
             "id": "test",
             "created": 1,
             "object": "chat.completion",
-            "model": SETTINGS.model,
+            "model": "other" if case == "unexpected-model" else SETTINGS.model,
             "choices": [
                 {
                     "index": 0,

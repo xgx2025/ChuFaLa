@@ -14,12 +14,16 @@ final class PlanModelUsage {
         var trace = new ModelTrace(ModelPolicy.STRUCTURED_PLANNING);
         try {
             var result = call.responseEntity(type);
-            if (result == null) return null;
-            trace.observe(result.response());
+            if (result != null) trace.observe(result.response());
+            if (result == null || result.entity() == null) {
+                trace.emptyResponse();
+                return null;
+            }
             return result.entity();
         } catch (RuntimeException ex) {
             trace.failed(ex);
-            throw ex;
+            // 图执行器会输出异常链，不能保留含有原始请求或响应的 SDK 异常。
+            throw new IllegalStateException("规划模型调用或解析失败");
         } finally {
             log.info("plan_model taskId={} node={} model={} promptVersion=2 inputTokens={} outputTokens={} elapsedMs={} failure={}",
                     taskId, type.getSimpleName(), trace.model(), trace.input(), trace.output(),

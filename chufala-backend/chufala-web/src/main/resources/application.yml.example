@@ -159,6 +159,14 @@ deepseek:
   url: "https://api.deepseek.com/"
   model: "deepseek-flash"
 
+# M1 仅切换选点接口，其他规划节点和聊天始终由 Java 执行
+ai:
+  planning:
+    selector: ${AI_PLANNING_SELECTOR:java}
+  internal:
+    url: ${AI_INTERNAL_URL:http://127.0.0.1:8010}
+    token: ${AI_INTERNAL_TOKEN:}
+
 logging:
   level:
     root: INFO

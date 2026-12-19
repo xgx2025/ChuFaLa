@@ -12,7 +12,6 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.ResponseEntity;
-import org.springframework.test.util.ReflectionTestUtils;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -22,9 +21,7 @@ class PlanItineraryNodeTest {
     void missingModelTipsDoNotAbortRoutePlanning() {
         ChatClient chatClient = mock(ChatClient.class, RETURNS_DEEP_STUBS);
         PlanProgressStreamManager progress = mock(PlanProgressStreamManager.class);
-        PlanItineraryNode node = new PlanItineraryNode();
-        ReflectionTestUtils.setField(node, "chatClient", chatClient);
-        ReflectionTestUtils.setField(node, "planProgressStreamManager", progress);
+        var node = new PlanItineraryNode(new JavaAttractionSelector(chatClient), progress);
 
         var modelResult = new PlanItineraryNode.PlanVo(List.of(
                 new PlanItineraryNode.PlanVo.Schedule(List.of("1", "2", "3", "4"),

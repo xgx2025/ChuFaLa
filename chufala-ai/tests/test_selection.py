@@ -24,6 +24,7 @@ def test_export():
         replace(SETTINGS, model="qwen"),
         replace(SETTINGS, model_key=""),
         replace(SETTINGS, service_token=""),
+        replace(SETTINGS, service_token="invalid token"),
     ],
 )
 def test_no_fallback(settings):
@@ -43,9 +44,10 @@ def test_no_fallback(settings):
         ("duplicate", 502, "duplicate_id"),
         ("unknown", 502, "unknown_id"),
         ("format", 502, "invalid_format"),
-        ("malformed", 502, "invalid_format"),
+        ("numeric-id", 502, "invalid_format"),
         ("timeout", 504, "model_timeout"),
         ("denied", 502, "provider_error"),
+        ("unexpected-model", 502, "unexpected_model"),
     ],
 )
 def test_model_replay(case, status, error, caplog):

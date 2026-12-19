@@ -18,6 +18,7 @@ class DeepSeek:
     def __init__(self, settings: Settings, http: httpx.AsyncClient):
         if not settings.ready:
             raise ValueError("selection model unavailable")
+        self.model = settings.model
         self.timeout = settings.timeout
         self.client = AsyncOpenAI(
             api_key=settings.model_key,
@@ -31,7 +32,7 @@ class DeepSeek:
         try:
             async with asyncio.timeout(self.timeout):
                 result = await self.client.chat.completions.create(
-                    model="deepseek-flash",
+                    model=self.model,
                     messages=[
                         {"role": "system", "content": attractions_v1.SYSTEM},
                         {"role": "user", "content": request.model_dump_json(exclude={"taskId"})},
@@ -46,6 +47,8 @@ class DeepSeek:
         if result.usage:
             usage.inputTokens = result.usage.prompt_tokens
             usage.outputTokens = result.usage.completion_tokens
+        if result.model != self.model:
+            raise SelectionFailure("unexpected_model")
         if not result.choices or result.choices[0].finish_reason != "stop":
             raise SelectionFailure("incomplete_output")
         return result.choices[0].message.content or ""

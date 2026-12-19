@@ -21,7 +21,7 @@ class Settings:
     def ready(self) -> bool:
         return bool(
             self.service_token
-            and self.service_token.isascii()
+            and all("!" <= char <= "~" for char in self.service_token)
             and self.model_key
             and self.model == "deepseek-flash"
         )
