@@ -16,13 +16,13 @@ public final class LiveEvidence {
     private final Set<Fact> verified = ConcurrentHashMap.newKeySet();
 
     public LiveEvidence(String question, boolean selectedTrip) {
-        String q = question.replaceAll("\\s+", "");
+        String q = question.toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", "");
         boolean snapshot = selectedTrip && q.matches(".*(旧行程|原行程|行程里|行程中|当时|原来|快照).*")
                 && !q.matches(".*(实时|现在|最新|今天|明天|当前).*");
-        if (!snapshot && q.matches(".*(天气|气温|预报|会下雨|降雨概率).*")) required.add(Fact.WEATHER);
-        if (!snapshot && q.matches(".*(价格|房价|票价|多少钱|实时报价).*")) required.add(Fact.PRICE);
-        if (q.matches(".*(余房|库存|剩几间|还有房|空房|余票).*")) required.add(Fact.AVAILABILITY);
-        if (q.contains("订单")) required.add(Fact.ORDER);
+        if (!snapshot && q.matches(".*(天气|气温|气象|预报|下雨|降雨|温度|weather|forecast|temperature).*")) required.add(Fact.WEATHER);
+        if (!snapshot && q.matches(".*(价格|房价|票价|多少钱|几块钱|怎么收费|实时报价|price|howmuch).*")) required.add(Fact.PRICE);
+        if (q.matches(".*(余房|库存|几间房|剩几间|还有房|空房|余票|有房吗|空余房间|售罄|availability|stock).*")) required.add(Fact.AVAILABILITY);
+        if (q.contains("订单") || q.contains("order")) required.add(Fact.ORDER);
     }
 
     public void observe(String name, String result) {

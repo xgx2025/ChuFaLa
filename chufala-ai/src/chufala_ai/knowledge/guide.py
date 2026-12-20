@@ -24,7 +24,7 @@ TOPICS = {
 LIVE = re.compile(
     "天气|气温|降雨|下雨|预报|气象|温度|价格|票价|房价|门票|收费|免费|费用|"
     "多少钱|几元|报价|优惠|折扣|订单|下单|预订|预定|支付|退款|库存|余票|空房|"
-    "剩余|有房|开放时间|营业|闭馆|实时|今日|今天|明天|现在|weather|price|stock|order",
+    "余房|剩余|有房|几间|几块|元一|元每|元起|预售|开放时间|营业|闭馆|实时|今日|今天|明天|现在|weather|price|stock|order",
     re.IGNORECASE,
 )
 LABEL = r"^[一-鿿A-Za-z0-9·]{2,40}$"
@@ -47,7 +47,9 @@ class Note(BaseModel):
     def check(self):
         if self.validFrom > self.validUntil or self.updated > self.validUntil:
             raise ValueError("invalid dates")
-        if LIVE.search(self.text):
+        if LIVE.search(self.text) or re.search(
+            r"[0-9零一二三四五六七八九十百千万两]+元", self.text
+        ):
             raise ValueError("static notes only")
         return self
 
@@ -121,7 +123,19 @@ class Guide:
             return MISSING
         candidates.sort(key=lambda n: (n.updated, -n.id), reverse=True)
         best = candidates[0]
-        if any(n.updated == best.updated and n.text != best.text for n in candidates):
+        # A partial index must not silently turn an old or disputed edition into a fact.
+        if any(
+            n.city + n.attraction == question
+            and n.topic == topic
+            and n.validFrom <= day <= n.validUntil
+            and n.updated <= day
+            and (
+                n.updated > best.updated
+                or (n.updated == best.updated and n.text != best.text)
+                or (n.city, n.attraction) != (best.city, best.attraction)
+            )
+            for n in self.notes.values()
+        ):
             return MISSING
         return best.citation()
 
@@ -131,6 +145,7 @@ class Guide:
         q = re.sub(r"[\s，,、。？！!?：:]", "", question)
         if LIVE.search(q):
             return None
+        q = re.sub(r"(?:是什么|是怎样的|有哪些|怎么样|呢)$", "", q)
         topic = next((k for k, names in TOPICS.items() if q.endswith(names)), None)
         explicit = q.startswith("查资料")
         if not topic or (not self.url and not explicit):

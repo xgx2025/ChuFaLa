@@ -38,7 +38,7 @@ async def fixed(guide: Guide, http: httpx.AsyncClient):
         "杭州 · 云舟馆 · 建筑特色　更新于 2026-01-01  \n有效期　2026-01-01 至 2035-12-31"
     )
     for q, expected in (
-        ("苏州云舟馆建筑风格", "入口设有月洞门"),
+        ("苏州云舟馆的建筑风格是什么？", "入口设有月洞门"),
         ("查资料 杭州 云舟馆 由来", "旧址为织造工坊"),
         ("杭州云舟馆参观须知", MISSING),
         ("杭州石砚园参观礼仪", MISSING),
@@ -63,6 +63,9 @@ def test_fixed_questions():
 def test_stale_unreviewed_or_conflicting_hits():
     place = "杭州云舟馆"
     rows = hits()
+    assert GUIDE.rerank(rows[:1], place, "建筑特色", DAY) == MISSING
+    assert GUIDE.rerank(rows[:1], place, "建筑特色", date(2026, 1, 1)) == MISSING
+    assert GUIDE.rerank(rows[5:6], place, "建筑特色", date(2026, 1, 2)) == MISSING
     assert GUIDE.rerank(rows[3:5], place, "建筑特色", DAY) == MISSING
     assert GUIDE.rerank(rows, place, "建筑特色", date(2036, 1, 1)) == MISSING
     assert GUIDE.rerank(rows, place, "建筑特色", date(2026, 1, 1)) == MISSING
@@ -113,6 +116,7 @@ def test_faults(value):
         {"source": "https://fake"},
         {"updated": "2036-01-01"},
         {"text": "门票价格为零。"},
+        {"text": "每位十元。"},
         {"text": "<script>"},
         {"owner": "1"},
     ],
