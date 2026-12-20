@@ -23,7 +23,16 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
 
 /** 六个 Java 节点使用同一份离线数据，覆盖从原始候选到可展示费用的转换。 */
-class HangzhouFixture {
+public class HangzhouFixture {
+    /** 仅替换候选、天气和模型输入，使用调用方的真实执行器、Redis 与历史服务。 */
+    public static void installJavaNodes(com.hope.chufala.agent.AgentService worker) throws Exception {
+        var fixture = new HangzhouFixture();
+        for (var node : fixture.nodes(new JavaAttractionSelector(fixture.model))) {
+            setField(worker, java.beans.Introspector.decapitalize(node.getClass().getSimpleName()), node);
+        }
+        setField(worker, "planningModel", "test-only");
+    }
+
     final ObjectMapper json = new ObjectMapper().findAndRegisterModules();
     final ChatClient model = mock(ChatClient.class, RETURNS_DEEP_STUBS);
 

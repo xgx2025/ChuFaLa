@@ -45,6 +45,16 @@ async def chat_provider(request: httpx.Request, scenario: str):
     calls[scenario] += 1
     body = json.loads(request.content)
     names = {item["function"]["name"] for item in body["tools"]}
+    if scenario == "订单工具已停用":
+        assert not names.intersection(
+            {"queryHotelOrderByUserIdPage", "queryHotelOrderByOrderId", "prepareHotelBooking"}
+        )
+        assert "getCityForecast" in names
+        # A provider attempting to use a disabled tool must not create a draft.
+        return tool(
+            "prepareHotelBooking",
+            {"roomTypeId": "1", "checkIn": "2030-04-01", "checkOut": "2030-04-03", "roomCount": 1},
+        )
     assert names == {
         "findAttractionByCity",
         "findHotelByAttraction",
@@ -61,6 +71,8 @@ async def chat_provider(request: httpx.Request, scenario: str):
         "getRoomAvailability",
     }
     messages = body["messages"]
+    if scenario == "规划已回退":
+        return completion("仍由内部聊天回复")
     assert "grant" not in body and "userId" not in body
     if scenario == "按我的偏好推荐景点":
         prompt = messages[-1]["content"]
@@ -195,6 +207,8 @@ def verify_chat(stopped: bool):
             "按我的偏好推荐景点": 4,
             "这次只去自然景点，不按我的偏好推荐": 1,
             "普通旅行问题": 1,
+            "规划已回退": 1,
+            "订单工具已停用": 1,
             "苏州四月一日天气": 2,
             "苏州今天天气": 1,
             "房价和库存": 2,

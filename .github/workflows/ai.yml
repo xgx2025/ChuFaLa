@@ -31,6 +31,9 @@ jobs:
         working-directory: chufala-ai
     steps:
       - uses: actions/checkout@v4
+        with:
+          # CompatibilityIT reads the schema at the migration baseline (9d26361).
+          fetch-depth: 0
       - uses: astral-sh/setup-uv@v6
         with:
           version: '0.9.26'
@@ -44,7 +47,7 @@ jobs:
           java-version: '21'
           cache: maven
       - run: uv run python tests/replay.py
-      - name: Replay six steps and recovery
+      - name: Replay recovery, independent rollback and schema compatibility
         env:
           CHUFALA_TEST_MYSQL_PORT: ${{ job.services.mysql.ports['3306'] }}
           CHUFALA_TEST_MYSQL_PASSWORD: isolated-ci
@@ -53,3 +56,5 @@ jobs:
           uv run python tests/replay.py --workflow
           uv run python tests/replay.py --chat
           CHUFALA_TEST_KNOWLEDGE_OFF=1 uv run python tests/replay.py --chat
+          cd ../chufala-backend
+          mvn -B --no-transfer-progress -Dtest=CompatibilityIT -Dsurefire.failIfNoSpecifiedTests=false test

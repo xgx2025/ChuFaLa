@@ -168,6 +168,7 @@ class ChatReplayIT {
         setField(controller,"planHistoryService",plans);
         nodes.initialize();
         var worker = new AgentService();
+        HangzhouFixture.installJavaNodes(worker);
         var progress = new PlanProgressStreamManager(tasks);
         setField(worker,"executor",nodes);
         setField(worker,"planTaskStore",tasks);
@@ -207,9 +208,13 @@ class ChatReplayIT {
     }
 
     private void engine(String name) {
+        engine(name, "");
+    }
+
+    private void engine(String name, String allowedUsers) {
         var java = new JavaChatEngine(Map.of("qwen", ChatClient.create(model)), tools);
         var engine = new PythonChatEngine(java, tools, streams, conversations, json,
-                url, "python".equals(name) ? "test-only" : "", name, 100, "");
+                url, "python".equals(name) ? "test-only" : "", name, 100, allowedUsers);
         setField(engine,"adjustments",adjustments);
         setField(controller, "chats", new ChatService(engine, new ModelPolicy(users), plans,
                 conversations, attachments, uploads, streams, preferences));
@@ -421,11 +426,19 @@ class ChatReplayIT {
         body.put("budget",2450);
         body.putObject("constraints").put("continuousStay",true).putArray("mustVisit").add("午后展馆");
         checkPlanPreferences(body);
+        // 仅回退聊天。同一账号仍可创建并读回新的 Python 高级行程。
+        engine("java");
+        when(model.stream(any(Prompt.class))).thenReturn(Flux.just(
+                new ChatResponse(List.of(new Generation(new AssistantMessage("本地回复"))))));
+        assertTrue(run("聊天回退", "complete").contains("本地回复"));
+        org.mockito.Mockito.reset(model);
         var response = mvc.perform(post("/agent/plan").contentType(MediaType.APPLICATION_JSON).content(body.toString()))
                 .andExpect(status().isOk()).andReturn().getResponse();
         taskId = json.readTree(response.getContentAsByteArray()).path("data").asText();
         var first = plans.findByTaskId(taskId,owner);
         assertNotNull(first,tasks.getReplayState(taskId).failureMessage());
+        assertEquals("python-v2", first.getPlanning().workflow());
+        engine("python", String.valueOf(owner));
         tripId = first.getPlanId();
         assertEquals("双人间",first.getDailySchedules().get(0).getRecommendHotels().get(0).getRoomType());
         Files.writeString(Path.of("target/m4-original.json"),json.writeValueAsString(first));
@@ -468,6 +481,7 @@ class ChatReplayIT {
         assertEquals(2,repeated.path("version").asInt());
         assertEquals(1,sql.queryForObject("SELECT COUNT(*) FROM plan_version",Integer.class));
         decision(stale,"confirm",1,409);
+        verifyPlanningRollback();
         engine("java");
         mvc.perform(get("/agent/plan/"+tripId)).andExpect(jsonPath("$.data.version").value(2))
                 .andExpect(jsonPath("$.data.dailySchedules[1].activities[0].id").value("16"));
@@ -484,6 +498,45 @@ class ChatReplayIT {
         assertTrue(finish(tripChat("第二天几点出发",List.of()),"complete").contains("上午参观丝绸博物馆"));
         org.mockito.Mockito.reset(model);
         engine("python");
+    }
+
+    private String replayPlan(String id, String cursor) throws Exception {
+        return mvc.perform(get("/agent/progress/" + id).header("Last-Event-ID", cursor)
+                        .accept(MediaType.TEXT_EVENT_STREAM)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+    }
+
+    private void assertRetained(String key) {
+        long seconds = redis.getExpire(key, TimeUnit.SECONDS);
+        assertTrue(seconds > 6600 && seconds <= 7200, "保留时间异常 " + seconds);
+    }
+
+    private void verifyPlanningRollback() throws Exception {
+        String original = replayPlan(taskId, "0");
+        assertTrue(original.contains("event:complete") && original.contains("id:5\n"));
+        tasks.configure("java", "java", 100, "", "test-only");
+        try {
+            var response = mvc.perform(post("/agent/plan").contentType(MediaType.APPLICATION_JSON)
+                            .content(Files.readAllBytes(Path.of("src/test/resources/m0/request.json"))))
+                    .andExpect(status().isOk()).andReturn().getResponse();
+            String next = json.readTree(response.getContentAsByteArray()).get("data").asText();
+            assertEquals("java-v1", tasks.getTask(next).getWorkflowVersion());
+            assertTrue(replayPlan(next, "0").contains("event:complete"));
+            assertEquals("java-v1", plans.findByTaskId(next, owner).getPlanning().workflow());
+            assertEquals(original.substring(original.indexOf("id:5\n")), replayPlan(taskId, "4"));
+            assertRetained("task:plan:" + taskId);
+            assertEquals("python-v2", tasks.getTask(taskId).getWorkflowVersion());
+            mvc.perform(get("/agent/plan/task/" + taskId)).andExpect(jsonPath("$.data.version").value(2));
+            assertTrue(run("规划已回退", "complete").contains("仍由内部聊天回复"));
+            setField(tools, "orderToolsEnabled", false);
+            int before = sql.queryForObject("SELECT COUNT(*) FROM hotel_booking_request", Integer.class);
+            String disabled = run("订单工具已停用", "failed");
+            assertFalse(disabled.contains("bookingDraft"));
+            assertEquals(before, sql.queryForObject("SELECT COUNT(*) FROM hotel_booking_request", Integer.class));
+        } finally {
+            setField(tools, "orderToolsEnabled", true);
+            tasks.configure("python", "java", 100, "", "test-only");
+        }
     }
 
     @Test
@@ -564,6 +617,8 @@ class ChatReplayIT {
         assertEquals(4,sql.queryForObject("SELECT COUNT(*) FROM plan_version",Integer.class));
         assertEquals(order,sql.queryForMap("SELECT * FROM hotel_order"));
         assertEquals(2,sql.queryForObject("SELECT COUNT(*) FROM room_daily_stock WHERE available_stock=39",Integer.class));
+        redis.delete("task:plan:" + taskId);
+        mvc.perform(get("/agent/plan/task/" + taskId)).andExpect(jsonPath("$.data.version").value(5));
         redis.delete("chat:events:" + reply.id());
         mvc.perform(get(reply.path()).header("Last-Event-ID","1").accept(MediaType.TEXT_EVENT_STREAM))
                 .andExpect(status().isNotFound());
@@ -614,11 +669,18 @@ class ChatReplayIT {
         }
         mvc.perform(post("/agent/chat").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"message\":\"重复\"}")).andExpect(status().isTooManyRequests());
+        engine("java");
         mvc.perform(delete(paused.path())).andExpect(status().isOk());
         assertTrue(finish(paused,"cancelled").contains("保留片段"));
+        var tail = mvc.perform(get(paused.path()).header("Last-Event-ID", "1"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertEquals(paused.events().substring(paused.events().indexOf("id:2\n")), tail);
+        assertRetained("chat:stream:" + paused.id());
+        assertRetained("chat:events:" + paused.id());
+        engine("python");
         Files.writeString(Path.of("target/m3-cancelled.sse"),paused.events());
         assertTrue(finish(submit("追问",session,List.of()),"complete").contains("追问成功"));
-        engine("java");
+        engine("python", String.valueOf(owner + 1)); // 本人未命中，回到 Java 业务消息窗口
         when(model.stream(any(Prompt.class))).thenAnswer(invocation -> {
             var prompt = invocation.<Prompt>getArgument(0);
             assertEquals(List.of("重试","已恢复","追问","追问成功","回退"),
