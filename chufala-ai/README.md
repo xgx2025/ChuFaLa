@@ -11,7 +11,9 @@ uv sync --frozen
 uv run uvicorn chufala_ai.main:app --host 127.0.0.1 --port 8010 --no-access-log
 ```
 
-也可在本目录执行 `docker build -t chufala-ai:m5 .`，运行时通过环境变量注入上述配置，只在内部网络开放 8010。跨主机使用受保护的服务网络和 TLS。勿开启 SDK 调试或请求正文日志。
+也可在本目录执行 `docker build -t chufala-ai:m6 .`，运行时通过环境变量注入上述配置，只在内部网络开放 8010。跨主机使用受保护的服务网络和 TLS。勿开启 SDK 调试或请求正文日志。
+
+新任务和新消息由 Java 独立分组。账号范围、比例与订单工具开关只配置在 Java，Python 无需用户清单。见 [M6 兼容顺序与保留窗口](../chufala-backend/M6.md)。回退期间仍需支持原有工作流、在途停止和工具结果回传。
 
 - `GET /live` 检查进程。`GET /ready` 检查本地配置和客户端初始化，不消耗模型额度，不保证上游账号可用。
 - `POST /internal/v1/plans/select-attractions` 使用 Bearer 服务凭证。参见 [OpenAPI](openapi-v1.json)、[请求](evaluations/v1/request.json) 和 [响应](evaluations/v1/response.json)。业务编号为字符串，日期为日历日，金额为整数分。缺价为 null，零价为 0。响应中的用量来自上游，未知为 null。

@@ -99,8 +99,11 @@ cp chufala-frontend/.env.example chufala-frontend/.env.development
 
 ```bash
 cd chufala-backend
-./mvnw -pl chufala-web -am spring-boot:run
+./mvnw -pl chufala-web -am package
+java -jar chufala-web/target/chufala-web-0.0.1-SNAPSHOT.jar
 ```
+
+上述本地构建可能把资源目录中的配置副本打进 JAR。制作可分发制品时请从干净源码构建，检查包内仅含模板，并在启动时通过外置配置和环境变量提供运行参数。
 
 另开终端启动前端：
 
@@ -130,7 +133,7 @@ npm run dev
 
 两条链路各自设为 `python` 后才启用分组。规划用 `AI_PLANNING_PERCENT` 和 `AI_PLANNING_USERS`，聊天用 `AI_CHAT_PERCENT` 和 `AI_CHAT_USERS`。比例是 0 至 100 的整数，默认 100。账号列表为空时不限制范围，非空时只有列表中且命中比例的用户使用 Python。仅供内部试用时，先填好逗号分隔的账号编号，比例设为 100。其余账号走完整 Java 流程，高级约束会明确提示不支持。单独选点开关仅用于 M1，分组试用时保持 `java`。
 
-两种聊天引擎共用 `AI_CHAT_ORDER_TOOLS_ENABLED`，默认开启。设为 `false` 并重启后，新回复无法使用本人订单查询和生成报价草稿的工具。已有卡片的独立确认接口仍可用。
+两种聊天引擎共用 `AI_CHAT_ORDER_TOOLS_ENABLED`，默认开启。设为 `false` 并重启后，新回复无法使用本人订单查询和生成报价草稿的工具。已有卡片的独立确认接口仍可用。参见 [M6 兼容升级、独立回退与验收范围](chufala-backend/M6.md)。
 
 ### 可选景点资料和长期偏好
 

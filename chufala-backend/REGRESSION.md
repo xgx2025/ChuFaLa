@@ -2,7 +2,7 @@
 
 ## 数据库升级
 
-新建空库使用 [完整结构](db/chufala_db.sql)。已有库请先备份，确认已具备逐日库存和 [支付状态枚举](db/migration/20261022_pay_record_status_enum.sql)，然后在启动新版本前依次执行以下增量脚本，每份只执行一次。
+新建空库使用 [完整结构](db/chufala_db.sql)。已有库请先备份，确认已具备逐日库存和 [支付状态枚举](db/migration/20261022_pay_record_status_enum.sql)，核对变更记录、字段和唯一索引后，只按顺序补缺少的增量，每份只执行一次。存在部分升级时先停止并核对，禁止盲目重跑。迁移基线 `9d26361` 的完整结构已经包含第 1 至 3 步，只需第 4 至 6 步。已完成 M5 的库无需追加 SQL。
 
 1. [行程与聊天](db/migration/20261219_agent.sql) 增加任务唯一键和消息生成状态。旧历史允许空任务编号，旧消息按已完成处理，无法追溯旧的中断状态。
 2. [预订请求](db/migration/20261219_booking.sql) 增加按用户、请求编号唯一的预订记录。升级前的旧签名报价需重新获取。
@@ -11,7 +11,7 @@
 5. [行程提案与版本](db/migration/20261220_trip.sql) 新建 `plan_proposal` 和 `plan_version`。保留原表、任务唯一键和所有订单。Java 和 Python 路径都依赖这两张表，必须在服务读取历史前完成升级。无需回填首版。
 6. [长期偏好](db/migration/20261220_preference.sql) 新建 `travel_preference`。不从历史、账号资料或对话填充。启用偏好管理前执行，保留原表和既有数据。
 
-升级时先等旧版规划任务结束。新版使用单实例 Redis 的 Lua 脚本和活动任务索引，检查点依赖 Redis 数据保留。启动所需基础设施和配置模板见 [项目说明](../README.md)。
+升级时先等旧版规划任务结束。新版使用单实例 Redis 的 Lua 脚本和活动任务索引，检查点依赖 Redis 数据保留。启动所需基础设施和配置模板见 [项目说明](../README.md)。按 [M6 演练](M6.md) 验证旧库升级、两条链路分别回退及原游标补发。兼容版本切换无需清理历史、聊天记忆、报价或 Redis。
 
 ## 行程与聊天
 
@@ -75,6 +75,8 @@ Content-Type: application/json
 | CHUFALA_TEST_REDIS_PORT | 本机独立 Redis 端口，使用两个执行器身份模拟心跳消失，核对检查点续跑、历史提交后恢复、取消与重复认领 |
 
 未设置对应端口时跳过相应集成测试。测试不读取业务数据源配置。
+
+显式运行 `mvn -B --no-transfer-progress -Dtest=CompatibilityIT -Dsurefire.failIfNoSpecifiedTests=false test` 需要上述两个独占实例以及包含 `9d26361` 的 Git 历史。测试读取基线完整结构，在两个新建的随机空库内分别演练升级和全量初始化，核对列及索引，使用配置模板启动本机 HTTP 服务。测试自行签发合成身份，支付只生成指向回环地址的表单。结束后删除本次测试库。请勿在共享 Redis 上运行，应用会启动定时任务。
 
 [M1 跨语言回放](M1.md) 另用本机端口启动 FastAPI 并显式执行 `SelectionReplayIT`。默认 Java 套件无需 Python 进程，契约测试会读取同仓库的 [v1 样例](../chufala-ai/evaluations/v1/)。
 
