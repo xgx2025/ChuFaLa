@@ -8,9 +8,11 @@ import shutil
 import socket
 from collections import Counter
 from contextvars import ContextVar
+from dataclasses import replace
 
 import httpx
 import uvicorn
+from chat_fixture import chat_provider, chat_stream, verify_chat
 from fastapi import Request
 from fixtures import M0, ROOT, SETTINGS, completion
 
@@ -22,10 +24,13 @@ steps: dict[str, list[str]] = {}
 cancelled = asyncio.Event()
 stopped = asyncio.Event()
 started = asyncio.Event()
+chat_to_cancel: set[str] = set()
+chat_stops: set[str] = set()
 
 
 async def provider(request: httpx.Request):
-    scenario = case.get()
+    if (scenario := case.get()).startswith("chat:"):
+        return await chat_provider(request, scenario[5:])
     calls[scenario] += 1
     if scenario == "cancel":
         started.set()
@@ -65,7 +70,7 @@ async def provider(request: httpx.Request):
     return await completion(request, "hangzhou" if scenario == "PlanItinerary" else scenario)
 
 
-app = create_app(SETTINGS, httpx.MockTransport(provider))
+app = create_app(replace(SETTINGS, doubao_key="mock-only"), httpx.MockTransport(provider))
 
 
 @app.middleware("http")
@@ -73,6 +78,17 @@ async def scenario_from_fixture(request: Request, call_next):
     # Only this isolated app uses synthetic IDs and budget markers to inject faults.
     if request.method == "POST":
         body = await request.json()
+        if "messageId" in body:
+            if request.url.path.endswith("/stop"):
+                chat_stops.add(body["grant"])
+            if body.get("question") == "停止":
+                chat_to_cancel.add(body["grant"])
+            if "question" in body:
+                assert "userId" not in body and "conversationId" not in body
+                case.set("chat:" + body["question"])
+                if fake := chat_stream(body):
+                    return fake
+            return await call_next(request)
         task = body["taskId"]
         if request.url.path.endswith("/stop"):
             stopped.set()
@@ -116,11 +132,11 @@ async def wait_for_model():
     return {"ready": True}
 
 
-async def run(offline: bool, workflow: bool) -> None:
-    if workflow and not all(
+async def run(offline: bool, workflow: bool, chat: bool) -> None:
+    if (workflow or chat) and not all(
         os.environ.get(k) for k in ("CHUFALA_TEST_MYSQL_PORT", "CHUFALA_TEST_REDIS_PORT")
     ):
-        raise RuntimeError("workflow replay requires isolated MySQL and Redis ports")
+        raise RuntimeError("replay requires isolated MySQL and Redis ports")
     mvn = shutil.which("mvn")
     if not mvn:
         raise RuntimeError("Maven required")
@@ -139,7 +155,11 @@ async def run(offline: bool, workflow: bool) -> None:
                 "-B",
                 "--no-transfer-progress",
                 *(["-o"] if offline else []),
-                "-Dtest=WorkflowReplayIT" if workflow else "-Dtest=SelectionReplayIT",
+                "-Dtest=ChatReplayIT"
+                if chat
+                else "-Dtest=WorkflowReplayIT"
+                if workflow
+                else "-Dtest=SelectionReplayIT",
                 "-Dsurefire.failIfNoSpecifiedTests=false",
                 "test",
                 cwd=ROOT.parent / "chufala-backend",
@@ -147,6 +167,9 @@ async def run(offline: bool, workflow: bool) -> None:
             )
             if await process.wait() != 0:
                 raise SystemExit("Java replay failed")
+            if chat:
+                verify_chat(len(chat_to_cancel) == 1 and chat_to_cancel <= chat_stops)
+                return
             if workflow:
                 assert stopped.is_set() and cancelled.is_set()
                 complete = [
@@ -186,5 +209,8 @@ if __name__ == "__main__":
     parser.add_argument(
         "--workflow", action="store_true", help="run M2 with disposable MySQL and Redis"
     )
+    parser.add_argument(
+        "--chat", action="store_true", help="run M3 with disposable MySQL and Redis"
+    )
     args = parser.parse_args()
-    asyncio.run(run(args.offline, args.workflow))
+    asyncio.run(run(args.offline, args.workflow, args.chat))

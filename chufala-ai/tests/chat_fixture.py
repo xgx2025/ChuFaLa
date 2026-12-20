@@ -1,0 +1,183 @@
+"""Deterministic OpenAI-compatible stream and protocol faults, never installed in the app."""
+
+import asyncio
+import json
+from collections import Counter
+from typing import Any
+
+import httpx
+from fastapi.responses import StreamingResponse
+
+calls: Counter[str] = Counter()
+interrupted = asyncio.Event()
+
+
+def frame(delta: dict[str, Any], reason: str | None = None) -> bytes:
+    return (
+        "data: " + json.dumps({"choices": [{"delta": delta, "finish_reason": reason}]}) + "\n\n"
+    ).encode()
+
+
+class Paused(httpx.AsyncByteStream):
+    async def __aiter__(self):
+        yield frame({"content": "保留片段"})
+        try:
+            await asyncio.sleep(25)
+        finally:
+            interrupted.set()
+
+
+def completion(text: str):
+    return httpx.Response(
+        200, content=frame({"content": text}) + frame({}, "stop") + b"data: [DONE]\n\n"
+    )
+
+
+def tool(name: str, args: dict[str, Any]):
+    first = {"index": 0, "id": "call_1", "function": {"name": name, "arguments": "{"}}
+    last = {"index": 0, "function": {"arguments": json.dumps(args)[1:]}}
+    return httpx.Response(
+        200, content=frame({"tool_calls": [first]}) + frame({"tool_calls": [last]}, "tool_calls")
+    )
+
+
+async def chat_provider(request: httpx.Request, scenario: str):
+    calls[scenario] += 1
+    body = json.loads(request.content)
+    names = {item["function"]["name"] for item in body["tools"]}
+    assert names == {
+        "findAttractionByCity",
+        "findHotelByAttraction",
+        "searchAttractionsByKeyword",
+        "findAttractionById",
+        "getHotelRoomsByHotelId",
+        "getRoomInfoByRoomId",
+        "queryHotelOrderByUserIdPage",
+        "queryHotelOrderByOrderId",
+        "prepareHotelBooking",
+        "getCurrentUserNickname",
+        "getCurrentTime",
+    }
+    messages = body["messages"]
+    assert "grant" not in body and "userId" not in body
+    if scenario == "图片":
+        content = messages[-1]["content"]
+        assert body["model"].startswith("doubao") and len(content) == 4
+        assert content[0]["text"] == "图片"
+        assert [item["image_url"]["url"] for item in content[1:]] == [
+            f"https://example.invalid/{i}.png" for i in range(3)
+        ]
+        return completion("三张图片")
+    assert body["model"] == "qwen3:0.6b"
+    if scenario == "停止":
+        return httpx.Response(200, stream=Paused())
+    if scenario == "重试" and calls[scenario] == 1:
+        return httpx.Response(503)
+    if scenario == "旧行程预算和天气":
+        prompt = messages[-1]["content"]
+        assert prompt.count(scenario) == 1
+        assert all(
+            term in prompt
+            for term in [
+                "湖畔步道",
+                "茶山小院",
+                "小雨",
+                "870",
+                "餐饮费用",
+                "房间数未知",
+                "偏好未知",
+            ]
+        )
+        assert "position" not in prompt and "image" not in prompt
+        return completion("已知870元，缺餐饮费用，第三天小雨")
+    if scenario == "追问":
+        assert [m["content"] for m in messages[1:]] == ["重试", "已恢复", "追问"]
+        return completion("追问成功")
+    if scenario == "中断":
+        return httpx.Response(200, content=frame({"content": "已有回复"}))
+    if scenario in ("直接下单并付款", "报价后失联"):
+        if messages[-1]["role"] == "tool":
+            result = json.loads(messages[-1]["content"])
+            assert (
+                set(result) == {"draftId", "totalPriceCents", "status"}
+                and result["totalPriceCents"] == 60000
+            )
+            if scenario == "报价后失联":
+                return httpx.Response(503)
+            return completion("请核对报价")
+        return tool(
+            "prepareHotelBooking",
+            {"roomTypeId": "1", "checkIn": "2030-04-01", "checkOut": "2030-04-03", "roomCount": 1},
+        )
+    if scenario == "订单":
+        if messages[-1]["role"] == "tool":
+            assert messages[-1]["content"] in ("null", "", '{"error":"tool_unavailable"}')
+            return completion("没有该订单")
+        return tool("queryHotelOrderByOrderId", {"orderId": "123"})
+    if scenario == "工具故障":
+        if messages[-1]["role"] == "tool":
+            assert json.loads(messages[-1]["content"]) == {"error": "tool_unavailable"}
+            return completion("查询不可用")
+        return tool("getRoomInfoByRoomId", {"roomId": "1"})
+    if scenario == "重试":
+        return completion("已恢复")
+    raise AssertionError("unexpected chat input")
+
+
+def chat_stream(body: dict[str, Any]):
+    key = {k: body[k] for k in ("messageId", "attempt", "grant")}
+    name = body["question"]
+    first = {**key, "sequence": 1, "type": "delta", "payload": "甲"}
+    last = {**key, "sequence": 2, "type": "complete", "payload": ""}
+    lookup = {
+        **key,
+        "sequence": 1,
+        "type": "toolCall",
+        "payload": {
+            "toolCallId": "bad",
+            "name": "queryHotelOrderByOrderId",
+            "arguments": {"userId": "7", "orderId": "123"},
+        },
+    }
+    frames = {
+        "重复": [first, first, last],
+        "越权": [lookup],
+        "乱序": [last],
+        "伪造": [{**first, "grant": "bad"}],
+        "过期批次": [{**first, "attempt": 2}],
+        "超长": [{**first, "payload": "甲" * 32001}, last],
+        "伪卡": [{**first, "type": "bookingDraft"}],
+        "禁止重试": [first, {**last, "type": "failed", "payload": "unavailable"}],
+    }
+    if name in frames:
+        calls[name] += 1
+        return StreamingResponse(
+            iter(json.dumps(i, ensure_ascii=False) + "\n" for i in frames[name]),
+            media_type="application/x-ndjson",
+        )
+
+
+def verify_chat(stopped: bool):
+    assert stopped and interrupted.is_set()
+    assert calls == Counter(
+        {
+            "直接下单并付款": 2,
+            "报价后失联": 2,
+            "重试": 2,
+            "追问": 1,
+            "旧行程预算和天气": 1,
+            "停止": 1,
+            "图片": 1,
+            "订单": 2,
+            "工具故障": 2,
+            "中断": 1,
+            "重复": 1,
+            "越权": 1,
+            "乱序": 1,
+            "伪造": 1,
+            "过期批次": 1,
+            "超长": 1,
+            "伪卡": 1,
+            "禁止重试": 1,
+        }
+    ), calls
