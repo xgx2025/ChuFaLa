@@ -62,6 +62,7 @@ public class BoundedToolCallback implements ToolCallback {
                 throw new java.util.concurrent.CancellationException();
             }
             if ("prepareHotelBooking".equals(tool)) stream.publish(messageId, "bookingDraft", output);
+            if (trusted.get("evidence") instanceof LiveEvidence evidence) evidence.observe(tool, output);
             return output;
         } finally {
             log.info("聊天工具 messageId={}, tool={}, elapsedMs={}", messageId, tool, (System.nanoTime() - start) / 1_000_000);

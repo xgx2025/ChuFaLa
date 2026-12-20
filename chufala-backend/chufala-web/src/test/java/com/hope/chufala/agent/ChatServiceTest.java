@@ -44,7 +44,7 @@ class ChatServiceTest {
     @Test
     void registeredToolsIncludeDraftButCannotConfirmOrPay() {
         var tools = new ChatTools(streams, new OrderTools(), new AttractionTools(),
-                new UserInfoTools(), new HotelInfoTools(), new TimeTools());
+                new UserInfoTools(), new HotelInfoTools(), new TimeTools(), new LiveTravelTools(null, null));
         var names = Arrays.stream(tools.forMessage("2")).map(t -> t.getToolDefinition().name()).toList();
         assertTrue(names.contains("prepareHotelBooking"));
         assertTrue(names.contains("findAttractionByCity"));
@@ -88,7 +88,7 @@ class ChatServiceTest {
     @Test
     void callbackAuthorityAndQuotaAreShared() {
         var tools = new ChatTools(streams, new OrderTools(), new AttractionTools(),
-                new UserInfoTools(), new HotelInfoTools(), new TimeTools());
+                new UserInfoTools(), new HotelInfoTools(), new TimeTools(), new LiveTravelTools(null, null));
         var callbacks = Arrays.stream(tools.forMessage("42")).collect(java.util.stream.Collectors.toMap(
                 cb -> cb.getToolDefinition().name(), cb -> cb));
         var time = callbacks.get("getCurrentTime");

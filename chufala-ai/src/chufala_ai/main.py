@@ -16,6 +16,7 @@ from chufala_ai.api.chat import Chat, ChatExecution, Event, ToolResult
 from chufala_ai.api.contracts import ErrorResponse, SelectionRequest, SelectionResponse, Usage
 from chufala_ai.assistant.chat import Session
 from chufala_ai.core.settings import Settings
+from chufala_ai.knowledge.guide import Guide
 from chufala_ai.models.deepseek import DeepSeek, SelectionFailure
 from chufala_ai.planning.proposal import Change, Proposal, propose
 from chufala_ai.planning.selection import select_attractions
@@ -34,6 +35,9 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
     async def lifespan(app: FastAPI):
         async with httpx.AsyncClient(transport=transport, trust_env=False) as http:
             app.state.http = http
+            app.state.guide = Guide.load(
+                settings.knowledge_url, settings.knowledge_catalog, settings.knowledge_token
+            )
             app.state.model = DeepSeek(settings, http) if settings.ready else None
             yield
 
@@ -221,7 +225,7 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             settings.chat_provider(payload.model)
         except ValueError:
             return JSONResponse({"error": "not_configured"}, 503)
-        session = chats[key] = Session(payload)
+        session = chats[key] = Session(payload, app.state.guide)
 
         async def lines():
             try:

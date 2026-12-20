@@ -1,5 +1,7 @@
 package com.hope.chufala.agent;
 
+import com.hope.chufala.agent.tool.LiveEvidence;
+
 import com.hope.chufala.model.entity.UploadedFile;
 import java.io.IOException;
 import java.util.List;
@@ -58,6 +60,9 @@ public class JavaChatEngine implements ChatEngine {
 
     @Override
     public Flux<String> stream(Request request) {
+        if (request.files().isEmpty() && request.question().stripLeading().startsWith("查资料")) {
+            return Flux.just("当前无法核实资料来源。请向景区确认，实时信息请单独提问。");
+        }
         var client = clients.get(request.model());
         if (client == null) throw new IllegalStateException("聊天模型未配置");
         var history = new java.util.ArrayList<Message>();
@@ -67,26 +72,30 @@ public class JavaChatEngine implements ChatEngine {
         for (var turn : request.context().history()) {
             history.add("user".equals(turn.role()) ? new UserMessage(turn.content()) : new AssistantMessage(turn.content()));
         }
-        var prompt = client.prompt().system(SYSTEM_PROMPT + "本轮明确要求优先。工具返回的 Cents 字段单位为分。")
+        var evidence = new LiveEvidence(request.question(), request.selection() != null
+                && request.selection().planId() != null && !request.selection().planId().isEmpty());
+        var prompt = client.prompt().system(SYSTEM_PROMPT + "本轮明确要求优先。工具返回的 Cents 字段单位为分。"
+                        + "实时天气、价格、订单和余房必须调用对应工具，缺少条件请追问。行程快照和历史仅反映当时信息。"
+                        + "无法核实时说明限制，禁止编造数据和资料来源。")
                 .messages(history)
                 .user(user -> {
                     user.text(request.context().tripContext() + request.question());
                     attachImages(user, request.files());
                 })
-                .toolContext(Map.of("userId", request.userId(), "deadlineMs", request.deadlineMs()))
+                .toolContext(Map.of("userId", request.userId(), "deadlineMs", request.deadlineMs(), "evidence", evidence))
                 .toolCallbacks(tools.forMessage(request.messageId()));
-        return Flux.defer(() -> {
+        return evidence.guard(Flux.defer(() -> {
             var trace = new ModelTrace(request.model());
             return prompt.stream().chatResponse()
                     .doOnNext(trace::observe)
                     .mapNotNull(response -> response.getResult() == null
                             ? null : response.getResult().getOutput().getText())
                     .doOnError(trace::failed)
-                    .doFinally(signal -> log.info("chat_model messageId={} model={} promptVersion=1 "
+                    .doFinally(signal -> log.info("chat_model messageId={} model={} promptVersion=2 "
                                     + "inputTokens={} outputTokens={} elapsedMs={} failure={}",
                             request.messageId(), trace.model(), trace.input(), trace.output(),
                             trace.elapsed(), signal == SignalType.CANCEL ? "cancelled" : trace.failure()));
-        });
+        }));
     }
 
     /** 把当前用户的全部附件加入同一条提示。 */

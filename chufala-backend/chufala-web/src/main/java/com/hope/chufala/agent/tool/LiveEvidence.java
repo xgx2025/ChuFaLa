@@ -1,0 +1,64 @@
+package com.hope.chufala.agent.tool;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.EnumSet;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import reactor.core.publisher.Flux;
+
+/** 对可识别的实时查询，在本轮对应工具成功前不发布模型的猜测。 */
+public final class LiveEvidence {
+    private enum Fact { WEATHER, PRICE, ORDER, AVAILABILITY }
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private final Set<Fact> required = EnumSet.noneOf(Fact.class);
+    private final Set<Fact> verified = ConcurrentHashMap.newKeySet();
+
+    public LiveEvidence(String question, boolean selectedTrip) {
+        String q = question.replaceAll("\\s+", "");
+        boolean snapshot = selectedTrip && q.matches(".*(旧行程|原行程|行程里|行程中|当时|原来|快照).*")
+                && !q.matches(".*(实时|现在|最新|今天|明天|当前).*");
+        if (!snapshot && q.matches(".*(天气|气温|预报|会下雨|降雨概率).*")) required.add(Fact.WEATHER);
+        if (!snapshot && q.matches(".*(价格|房价|票价|多少钱|实时报价).*")) required.add(Fact.PRICE);
+        if (q.matches(".*(余房|库存|剩几间|还有房|空房|余票).*")) required.add(Fact.AVAILABILITY);
+        if (q.contains("订单")) required.add(Fact.ORDER);
+    }
+
+    public void observe(String name, String result) {
+        if (required.isEmpty() || result == null) return;
+        try {
+            JsonNode data = JSON.readTree(result);
+            if (data == null || data.isNull() || data.has("error")) return;
+            switch (name) {
+                case "getCityForecast" -> {
+                    if (data.isArray() && !data.isEmpty()) verified.add(Fact.WEATHER);
+                }
+                case "queryHotelOrderByOrderId", "queryHotelOrderByUserIdPage" -> {
+                    if (data.hasNonNull("orderId") || !data.path("orders").isEmpty()) verified.add(Fact.ORDER);
+                }
+                case "getRoomAvailability" -> {
+                    if (data.hasNonNull("availableRooms")) verified.add(Fact.AVAILABILITY);
+                    if (data.hasNonNull("nightlyPriceCents")) verified.add(Fact.PRICE);
+                }
+                case "prepareHotelBooking" -> {
+                    if (data.hasNonNull("totalPrice")) verified.add(Fact.PRICE);
+                }
+                case "findAttractionByCity", "findAttractionById", "searchAttractionsByKeyword",
+                     "findHotelByAttraction", "getHotelRoomsByHotelId", "getRoomInfoByRoomId" -> {
+                    if (data.findValues("priceCents").stream().anyMatch(JsonNode::isNumber)) verified.add(Fact.PRICE);
+                }
+            }
+        } catch (java.io.IOException ignored) {
+            // 非结构化或空结果不能作为依据。
+        }
+    }
+
+    public Flux<String> guard(Flux<String> output) {
+        if (required.isEmpty()) return output;
+        String fallback = required.contains(Fact.ORDER) ? "没有该订单的可核实信息，请在本人订单页查看。"
+                : "暂时无法核实实时信息。请补充城市、日期或具体景点、房型后再试。";
+        return output.filter(text -> !text.isEmpty() && verified.containsAll(required))
+                .switchIfEmpty(Flux.just(fallback));
+    }
+}

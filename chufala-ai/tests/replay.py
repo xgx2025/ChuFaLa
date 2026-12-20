@@ -15,6 +15,7 @@ import uvicorn
 from chat_fixture import chat_provider, chat_stream, verify_chat
 from fastapi import Request
 from fixtures import M0, ROOT, SETTINGS, completion
+from test_knowledge import CATALOG, search
 
 from chufala_ai.main import create_app
 
@@ -29,6 +30,16 @@ chat_stops: set[str] = set()
 
 
 async def provider(request: httpx.Request):
+    if request.url.path == "/v2/vectordb/entities/search":
+        assert case.get().startswith("chat:")
+        if "石砚园" in case.get():
+            raise httpx.ReadTimeout("synthetic")
+        if port := os.getenv("CHUFALA_TEST_MILVUS_PORT"):
+            async with httpx.AsyncClient(trust_env=False) as local:
+                return await local.post(
+                    f"http://127.0.0.1:{int(port)}{request.url.path}", json=json.loads(request.content)
+                )
+        return search(request)
     if (scenario := case.get()).startswith("chat:"):
         return await chat_provider(request, scenario[5:])
     calls[scenario] += 1
@@ -70,7 +81,16 @@ async def provider(request: httpx.Request):
     return await completion(request, "hangzhou" if scenario == "PlanItinerary" else scenario)
 
 
-app = create_app(replace(SETTINGS, doubao_key="mock-only"), httpx.MockTransport(provider))
+knowledge_off = os.getenv("CHUFALA_TEST_KNOWLEDGE_OFF") == "1"
+app = create_app(
+    replace(
+        SETTINGS,
+        doubao_key="mock-only",
+        knowledge_url="" if knowledge_off else "http://index.invalid",
+        knowledge_catalog=CATALOG,
+    ),
+    httpx.MockTransport(provider),
+)
 
 
 @app.middleware("http")

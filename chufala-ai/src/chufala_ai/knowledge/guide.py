@@ -155,6 +155,6 @@ class Guide:
                 )
                 today = day or datetime.now(timezone(timedelta(hours=8))).date()
                 return self.rerank(result["data"], place, topic, today)
-        except (ValueError, KeyError, TypeError, httpx.HTTPError, TimeoutError):
+        except (ValueError, KeyError, TypeError, httpx.HTTPError, httpx.InvalidURL, TimeoutError):
             logger.warning("knowledge lookup unavailable")
             return MISSING

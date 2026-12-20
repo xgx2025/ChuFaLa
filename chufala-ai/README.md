@@ -36,6 +36,14 @@ Java 配置 `AI_CHAT_ENGINE=python` 后，沿用 `AI_INTERNAL_URL` 和 `AI_INTER
 - `/internal/v1/chat/result` 按同一身份和 `toolCallId` 交还一次工具结果。已停止、重复或无等待者返回 409。工具结构化金额以分计。旧行程摘要中的元有显式单位。
 - `/internal/v1/chat/stop` 通知停止在途处理，已关闭的执行标记保留 310 秒。上游接收后的请求可能仍会产生费用。流中断时以 Java 的生成状态为准，Python 不重做模型或工具请求。
 
+## 可选的景点资料
+
+仅用于 Python 文字聊天。默认 `AI_KNOWLEDGE_URL` 为空，不加载资料、不访问向量库。需要时配置 Milvus HTTP 根地址、`AI_KNOWLEDGE_CATALOG`（本机审核过的 UTF-8 JSON 数组路径）与可选的 `AI_KNOWLEDGE_TOKEN`。导入进程用写权限执行 `uv run python -m chufala_ai.knowledge.index`，服务进程用只读权限加载同一份清单，重启后生效。不要把令牌写进地址或提交资料副本。清空地址并重启即可关闭，不改变规划、模型就绪检查或 Java 实验接口。
+
+- 格式见[合成样例](evaluations/v1/knowledge.json)，仅供隔离复验。资料由维护者核对出处、城市、景点、主题、更新日和有效期后导入，编号唯一。只写入 `chufala_travel_guide_v1`，按编号更新，不删除历史行。撤下资料时从审核清单移除并重启，旧索引中未匹配本机版本的内容不会展示。
+- 问法示例为“查资料 杭州云舟馆建筑特色”。提供城市和景点全名，主题限历史沿革、建筑特色、参观礼仪和无障碍设施。用本地字符二元组向量检索前 20 条，按主题、地点、有效期和新版优先筛选，引用原文和出处。日期按东八区，含首尾。同日冲突、无可靠命中或查询超时均说明限制。实时查询走业务工具。
+- `tests/replay.py --chat` 默认以合成索引回放。指定 `CHUFALA_TEST_MILVUS_PORT` 时只对已导入上述样例的回环实例检索。设 `CHUFALA_TEST_KNOWLEDGE_OFF=1` 可复验关闭后的规划与聊天。
+
 ## 离线验证
 
 保留同一仓库的 [M0 合成数据](../chufala-backend/chufala-web/src/test/resources/m0/)。测试使用 HTTPX 模拟模型提供方，执行实际 SDK 和结构化校验，不需真实凭据。变更协议后执行 `uv run python -m chufala_ai.api.export` 并核对变更。

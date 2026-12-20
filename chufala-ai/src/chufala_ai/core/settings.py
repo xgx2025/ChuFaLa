@@ -12,6 +12,10 @@ class Settings:
     doubao_key: str = field(default="", repr=False)
     qwen_url: str = "http://127.0.0.1:11434/v1/chat/completions"
 
+    knowledge_url: str = ""
+    knowledge_catalog: str = ""
+    knowledge_token: str = field(default="", repr=False)
+
     def chat_provider(self, model: str) -> tuple[str, str, str]:
         if model == "qwen":
             return self.qwen_url, "qwen3:0.6b", ""
@@ -31,6 +35,9 @@ class Settings:
             os.getenv("AI_INTERNAL_TOKEN", "").strip(),
             os.getenv("DEEPSEEK_API_KEY", "").strip(),
             os.getenv("AI_SELECTION_MODEL", "").strip(),
+            knowledge_url=os.getenv("AI_KNOWLEDGE_URL", "").strip(),
+            knowledge_catalog=os.getenv("AI_KNOWLEDGE_CATALOG", "").strip(),
+            knowledge_token=os.getenv("AI_KNOWLEDGE_TOKEN", "").strip(),
             doubao_key=os.getenv("DOUBAO_API_KEY", "").strip(),
             qwen_url=os.getenv("AI_QWEN_CHAT_URL", cls.qwen_url).strip(),
         )

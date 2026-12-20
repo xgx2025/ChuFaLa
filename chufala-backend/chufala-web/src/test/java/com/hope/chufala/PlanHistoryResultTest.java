@@ -158,7 +158,7 @@ class PlanHistoryResultTest {
             return Flux.just(new ChatResponse(List.of(new Generation(message))));
         });
         var tools = new ChatTools(streams, new OrderTools(), new AttractionTools(),
-                new UserInfoTools(), new HotelInfoTools(), new TimeTools());
+                new UserInfoTools(), new HotelInfoTools(), new TimeTools(), new LiveTravelTools(null, null));
         var engine = new JavaChatEngine(Map.of("qwen", ChatClient.create(model)),
                 tools);
         setField(controller, "chats", new ChatService(engine, new ModelPolicy(null), history, conversations,

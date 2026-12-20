@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Lazy;
 
 /**
  * Milvus 向量库配置。
@@ -32,6 +33,7 @@ public class VectorStoreConfig {
      * @return Milvus 客户端
      */
     @Bean
+    @Lazy
     public MilvusServiceClient milvusClient(
             @Value("${spring.ai.vectorstore.milvus.client.host}") String host,
             @Value("${spring.ai.vectorstore.milvus.client.port}") int port) {
@@ -51,6 +53,7 @@ public class VectorStoreConfig {
      * @return 向量库
      */
     @Bean
+    @Lazy
     public VectorStore vectorStore(MilvusServiceClient milvusClient, @Qualifier("dashscopeEmbeddingModel") EmbeddingModel embeddingModel) {
         return MilvusVectorStore.builder(milvusClient, embeddingModel)
                 .collectionName("test_vector_store")

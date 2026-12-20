@@ -151,6 +151,9 @@ class ChatReplayIT {
         setField(tasks,"engine","python");
         var map = mock(MapTools.class);
         when(map.getWeather("杭州")).thenReturn(Mono.empty());
+        when(map.getWeather("苏州")).thenReturn(Mono.just("""
+                {"casts":[{"date":"2030-04-01","dayweather":"合成晴","daytemp":"20","nighttemp":"15"}]}
+                """));
         var python = new PythonPlanClient(attractions,lodging,new WeatherInquiryNode(map,json),tasks);
         setField(python,"url",url);
         setField(python,"token","test-only");
@@ -190,7 +193,8 @@ class ChatReplayIT {
         var hotels = mock(IHotelService.class);
         when(hotels.getRoomInfo(1L)).thenThrow(new IllegalStateException("private"));
         setField(hotelTools, "hotelService", hotels);
-        tools = new ChatTools(streams, orderTools, new AttractionTools(), new UserInfoTools(), hotelTools, new TimeTools());
+        tools = new ChatTools(streams, orderTools, new AttractionTools(), new UserInfoTools(), hotelTools, new TimeTools(),
+                new LiveTravelTools(new WeatherInquiryNode(map, json), rooms));
         setField(controller, "aiConversationService", conversations);
         setField(controller, "chatStreamManager", streams);
         setField(controller, "aiService", uploads);
@@ -466,6 +470,35 @@ class ChatReplayIT {
                 .andExpect(status().isNotFound());
         var saved = mvc.perform(get("/agent/chat/" + reply.session())).andReturn().getResponse();
         assertEquals("123",json.readTree(saved.getContentAsByteArray()).at("/data/1/drafts/0/orderId").asText());
+    }
+
+    @Test
+    void sourcesAndLiveLookupsAreSeparate() throws Exception {
+        if ("1".equals(System.getenv("CHUFALA_TEST_KNOWLEDGE_OFF"))) {
+            assertTrue(run("查资料 杭州云舟馆建筑特色", "complete").contains("没有找到可靠"));
+        } else {
+            verifyCitation();
+        }
+        assertTrue(run("苏州四月一日天气", "complete").contains("合成晴"));
+        assertTrue(run("苏州今天天气", "complete").contains("无法核实"));
+        assertTrue(run("房价和库存", "complete").contains("300元"));
+    }
+
+    private void verifyCitation() throws Exception {
+        var reply = submit("查资料 杭州云舟馆建筑特色", "", List.of());
+        String events = finish(reply, "complete");
+        assertTrue(events.contains("编号 6") && events.contains("船形木梁"), events);
+        var replay = mvc.perform(get(reply.path()).header("Last-Event-ID", "1"))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertEquals(events.substring(events.indexOf("id:2\n")), replay);
+        Files.writeString(Path.of("target/m5-source.sse"), events);
+        var saved = conversations.getConversationById(Long.valueOf(reply.session()), owner);
+        assertTrue(saved.get(1).getContent().contains("有效期"));
+        login(owner + 1);
+        mvc.perform(get(reply.path()).accept(MediaType.TEXT_EVENT_STREAM)).andExpect(status().isNotFound());
+        login(owner);
+        assertTrue(run("杭州石砚园参观礼仪", "complete").contains("没有找到可靠"));
+        assertTrue(run("杭州云舟馆无障碍设施", "complete").contains("没有找到可靠"));
     }
 
     @Test

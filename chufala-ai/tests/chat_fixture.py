@@ -57,9 +57,27 @@ async def chat_provider(request: httpx.Request, scenario: str):
         "prepareHotelBooking",
         "getCurrentUserNickname",
         "getCurrentTime",
+        "getCityForecast",
+        "getRoomAvailability",
     }
     messages = body["messages"]
     assert "grant" not in body and "userId" not in body
+    if scenario == "苏州今天天气":
+        return completion("未查即答的虚构天气")
+    if scenario == "苏州四月一日天气":
+        if messages[-1]["role"] == "tool":
+            assert json.loads(messages[-1]["content"])[0]["daytime"] == "合成晴"
+            return completion("苏州四月一日合成晴")
+        return tool("getCityForecast", {"city": "苏州"})
+    if scenario == "房价和库存":
+        if messages[-1]["role"] == "tool":
+            result = json.loads(messages[-1]["content"])
+            assert result["nightlyPriceCents"] == 30000 and result["availableRooms"] in (39, 40)
+            return completion("每晚300元，有可售房间")
+        return tool(
+            "getRoomAvailability",
+            {"roomTypeId": "1", "checkIn": "2030-04-01", "checkOut": "2030-04-03"},
+        )
     if scenario == "图片":
         content = messages[-1]["content"]
         assert body["model"].startswith("doubao") and len(content) == 4
@@ -164,6 +182,9 @@ def verify_chat(stopped: bool):
     assert stopped and interrupted.is_set()
     assert calls == Counter(
         {
+            "苏州四月一日天气": 2,
+            "苏州今天天气": 1,
+            "房价和库存": 2,
             "直接下单并付款": 2,
             "报价后失联": 2,
             "重试": 2,

@@ -42,10 +42,13 @@ public class WeatherInquiryNode implements NodeAction<TravelPlanState> {
     }
 
     Map<String, JsonNode> query(TravelPlanState state) {
-        var plan = state.userPlan();
+        return forecasts(state.userPlan().getDestination());
+    }
+
+    public Map<String, JsonNode> forecasts(String city) {
         var forecasts = new HashMap<String, JsonNode>();
         try {
-            String response = maps.getWeather(plan.getDestination()).block(Duration.ofSeconds(6));
+            String response = maps.getWeather(city).block(Duration.ofSeconds(6));
             if (response != null) {
                 JsonNode root = json.readTree(response);
                 for (var cast : root.findParents("date")) {
@@ -55,7 +58,7 @@ public class WeatherInquiryNode implements NodeAction<TravelPlanState> {
                 }
             }
         } catch (Exception ex) {
-            log.warn("天气查询不可用 taskId={}, reason={}", state.taskId(), ex.getClass().getSimpleName());
+            log.warn("天气查询不可用 reason={}", ex.getClass().getSimpleName());
         }
         return forecasts;
     }

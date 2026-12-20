@@ -16,8 +16,9 @@ public class ChatTools {
     private final UserInfoTools users;
     private final HotelInfoTools hotels;
     private final TimeTools time;
+    private final LiveTravelTools live;
 
     public ToolCallback[] forMessage(String messageId) {
-        return BoundedToolCallback.wrap(streams, messageId, orders, attractions, users, hotels, time);
+        return BoundedToolCallback.wrap(streams, messageId, orders, attractions, users, hotels, time, live);
     }
 }

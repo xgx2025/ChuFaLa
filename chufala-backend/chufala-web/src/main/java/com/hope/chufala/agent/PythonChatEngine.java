@@ -1,5 +1,7 @@
 package com.hope.chufala.agent;
 
+import com.hope.chufala.agent.tool.LiveEvidence;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.hope.chufala.agent.node.TripAdjustments;
 import com.hope.chufala.agent.node.PlanConstraintException;
@@ -84,12 +86,12 @@ public class PythonChatEngine implements ChatEngine {
         }
         return Flux.defer(() -> {
             var run = new Run(request);
-            return run.attempt(1).onErrorResume(error -> {
+            return run.evidence.guard(run.attempt(1).onErrorResume(error -> {
                 if (run.started || !transientError(error) || request.deadlineMs() - System.currentTimeMillis() < 1000) {
                     return Flux.error(error);
                 }
                 return run.attempt(2);
-            });
+            }));
         });
     }
 
@@ -115,6 +117,7 @@ public class PythonChatEngine implements ChatEngine {
 
     private final class Run {
         final Request request;
+        final LiveEvidence evidence;
         final Map<String, ToolCallback> callbacks = new LinkedHashMap<>();
         final Map<String, Function> functions = new LinkedHashMap<>();
         final Set<String> calls = new HashSet<>();
@@ -123,6 +126,8 @@ public class PythonChatEngine implements ChatEngine {
 
         Run(Request request) {
             this.request = request;
+            evidence = new LiveEvidence(request.question(), request.selection() != null
+                    && request.selection().planId() != null && !request.selection().planId().isEmpty());
             for (var callback : tools.forMessage(request.messageId())) {
                 var definition = callback.getToolDefinition();
                 try {
@@ -151,7 +156,7 @@ public class PythonChatEngine implements ChatEngine {
                 var body = new Payload(key.messageId(), number, key.grant(), request.model(), request.deadlineMs(),
                         request.question(), ctx.tripContext(), ctx.summary(), ctx.history(),
                         request.files().stream().map(UploadedFile::getFileUrl).toList(), functions.values());
-                log.info("chat_run messageId={} attempt={} model={} promptVersion=chat-v1", key.messageId(), number, request.model());
+                log.info("chat_run messageId={} attempt={} model={} promptVersion=chat-v2", key.messageId(), number, request.model());
                 return client.post().uri("/stream").accept(MediaType.APPLICATION_NDJSON).bodyValue(body)
                         .retrieve().bodyToFlux(JsonNode.class)
                         .publishOn(Schedulers.boundedElastic(), 8)
@@ -229,7 +234,7 @@ public class PythonChatEngine implements ChatEngine {
                 if (!args.hasNonNull(required.asText())) throw new IllegalArgumentException("缺失工具参数");
             }
             var context = new ToolContext(Map.of("userId", request.userId(), "toolCallId", id,
-                    "deadlineMs", request.deadlineMs()));
+                    "deadlineMs", request.deadlineMs(), "evidence", evidence));
             String value;
             try {
                 value = callbacks.get(name).call(args.toString(), context);
