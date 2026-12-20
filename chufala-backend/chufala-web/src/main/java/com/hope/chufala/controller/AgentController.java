@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.hope.chufala.agent.node.TripAdjustments;
 import com.hope.chufala.agent.ChatService;
 import com.hope.chufala.agent.PlanningService;
+import com.hope.chufala.agent.TravelPreferenceService;
 import com.hope.chufala.common.constant.ResultCode;
 import com.hope.chufala.common.exception.ForbiddenException;
 import com.hope.chufala.common.exception.ResourceNotFoundException;
@@ -48,6 +49,8 @@ public class AgentController {
     @Autowired
     private PlanningService planning;
     @Autowired
+    private TravelPreferenceService preferences;
+    @Autowired
     private ChatService chats;
     @Autowired
     private TripAdjustments adjustments;
@@ -86,9 +89,14 @@ public class AgentController {
      * @return 任务ID
      */
     @PostMapping("/plan")
-    public Result submitTask(@RequestBody UserPlanDTO userPlanDTO) {
+    public Result submitTask(@RequestBody UserPlanDTO userPlanDTO,
+                             @RequestHeader(value = "X-Preference-Revision", required = false) String revision) {
         try {
-            return Result.ok(planning.submit(userId(), userPlanDTO));
+            Long user = userId();
+            if (revision != null) preferences.apply(user, revision, userPlanDTO);
+            return Result.ok(planning.submit(user, userPlanDTO));
+        } catch (TravelPreferenceService.Conflict changed) {
+            return Result.fail(ResultCode.FAIL, "长期偏好已变化，请重新查看或仅使用本次选择");
         } catch (RejectedExecutionException ex) {
             return Result.fail(ResultCode.SYSTEM_BUSY);
         }

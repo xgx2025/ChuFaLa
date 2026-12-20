@@ -162,7 +162,7 @@ class PlanHistoryResultTest {
         var engine = new JavaChatEngine(Map.of("qwen", ChatClient.create(model)),
                 tools);
         setField(controller, "chats", new ChatService(engine, new ModelPolicy(null), history, conversations,
-                null, null, streams));
+                null, null, streams, null));
         var chat = new ChatRequest();
         chat.setConversationId("41");
         chat.setMessage("住哪，预算还缺什么？");

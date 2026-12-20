@@ -34,6 +34,7 @@ public class ChatService {
     private final IAttachmentService attachmentService;
     private final IAiService aiService;
     private final ChatStreamManager chatStreamManager;
+    private final TravelPreferenceService preferences;
 
     public record Session(String conversationId, String messageId, SseEmitter emitter) {}
 
@@ -77,6 +78,9 @@ public class ChatService {
                               List<String> fileIds, String message, String tripContext,
                               TripAdjustments.Selection selection) {
         List<UploadedFile> files = fileIds == null || fileIds.isEmpty() ? List.of() : aiService.getFilesByIds(fileIds, userId);
+        if (files.isEmpty() && tripContext.isEmpty() && TravelPreferenceService.requestsPreferences(message)) {
+            tripContext = preferences.recommendationContext(userId);
+        }
         ChatContext context = ChatContext.from(List.of(), tripContext);
         Long messageId;
         if (conversationId == null || conversationId.isEmpty()) {

@@ -17,7 +17,10 @@ public record ChatContext(List<Turn> history, String summary, String tripContext
                 continue;
             }
             if (question != null && "assistant".equals(row.getRole())
-                    && "COMPLETED".equals(row.getGenerationStatus())) {
+                    && "COMPLETED".equals(row.getGenerationStatus())
+                    // 重读历史仍展示原文。新轮次不能从聊天记录重新引入旧版资料或个性化回答。
+                    && !row.getContent().contains("\n\n资料来源　")
+                    && !TravelPreferenceService.requestsPreferences(question.getContent())) {
                 pairs.add(new Turn("user", clip(question.getContent(), 4000)));
                 pairs.add(new Turn("assistant", clip(row.getContent(), 2000)));
             }

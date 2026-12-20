@@ -62,6 +62,16 @@ async def chat_provider(request: httpx.Request, scenario: str):
     }
     messages = body["messages"]
     assert "grant" not in body and "userId" not in body
+    if scenario == "按我的偏好推荐景点":
+        prompt = messages[-1]["content"]
+        assert "revision" not in prompt and "历史文化" not in prompt
+        if "美食探索" in prompt:
+            return completion("推荐合成小吃街")
+        assert "未设置可用" in prompt
+        return completion("请补充本次兴趣")
+    if scenario in ("这次只去自然景点，不按我的偏好推荐", "普通旅行问题"):
+        assert messages[1:] == [{"role": "user", "content": scenario}]
+        return completion("湖畔" if "自然" in scenario else "普通回答")
     if scenario == "苏州今天天气":
         return completion("未查即答的虚构天气")
     if scenario == "苏州四月一日天气":
@@ -182,6 +192,9 @@ def verify_chat(stopped: bool):
     assert stopped and interrupted.is_set()
     assert calls == Counter(
         {
+            "按我的偏好推荐景点": 4,
+            "这次只去自然景点，不按我的偏好推荐": 1,
+            "普通旅行问题": 1,
             "苏州四月一日天气": 2,
             "苏州今天天气": 1,
             "房价和库存": 2,

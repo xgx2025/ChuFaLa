@@ -80,7 +80,7 @@ class PlanTaskRejectionTest {
         claims.put("userId", 7L);
         ThreadLocalUtils.set(claims);
         try {
-            Result result = controller.submitTask(new UserPlanDTO("杭州", 2, java.time.LocalDate.now(), 3, java.util.List.of(), 2000.0));
+            Result result = controller.submitTask(new UserPlanDTO("杭州", 2, java.time.LocalDate.now(), 3, java.util.List.of(), 2000.0), null);
             assertEquals(ResultCode.SYSTEM_BUSY.getCode(), result.getCode());
             assertNull(result.getData());
             verify(agentService).planTravel(argThat(run -> run.userId() == 7L && planTaskStore.getTask(run.id()) == null));

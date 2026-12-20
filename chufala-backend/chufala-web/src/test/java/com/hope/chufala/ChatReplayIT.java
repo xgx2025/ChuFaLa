@@ -79,6 +79,7 @@ class ChatReplayIT {
     private MockMvc mvc;
     private JdbcTemplate sql;
     private ChatTools tools;
+    private TravelPreferenceService preferences;
     private TripAdjustments adjustments;
     private final IAttractionService attractions = mock(IAttractionService.class);
     private final IHotelService lodging = mock(IHotelService.class);
@@ -99,7 +100,7 @@ class ChatReplayIT {
         sql = new JdbcTemplate(source);
         String schema = Files.readString(Path.of("../db/chufala_db.sql"));
         for (var table : List.of("room", "room_daily_stock", "hotel_order", "hotel_booking_request",
-                "hotel", "hotel_image", "plan_history", "plan_version", "plan_proposal", "ai_message", "ai_conversation", "attachment", "uploaded_file", "spring_ai_chat_memory")) {
+                "hotel", "hotel_image", "travel_preference", "plan_history", "plan_version", "plan_proposal", "ai_message", "ai_conversation", "attachment", "uploaded_file", "spring_ai_chat_memory")) {
             int start = schema.indexOf("CREATE TABLE " + (table.equals("hotel_booking_request") ? table : "`" + table + "`"));
             sql.execute(schema.substring(start, schema.indexOf(";", start)));
         }
@@ -110,10 +111,12 @@ class ChatReplayIT {
                 new ClassPathResource("com/hope/chufala/mapper/RoomMapper.xml"),
                 new ClassPathResource("com/hope/chufala/mapper/RoomDailyStockMapper.xml"));
         var session = new SqlSessionTemplate(factory.getObject());
-        for (var mapper : List.of(PlanHistoryMapper.class, AiMessageMapper.class, AiConversationMapper.class, AttachmentMapper.class,
+        for (var mapper : List.of(TravelPreferenceMapper.class, PlanHistoryMapper.class, AiMessageMapper.class, AiConversationMapper.class, AttachmentMapper.class,
                 UploadedFileMapper.class, HotelBookingRequestMapper.class, SpringAiChatMemoryMapper.class, HotelOrderMapper.class)) {
             session.getConfiguration().addMapper(mapper);
         }
+        preferences = new TravelPreferenceService(session.getMapper(TravelPreferenceMapper.class));
+        setField(controller, "preferences", preferences);
         setField(plans, "planHistoryMapper", session.getMapper(PlanHistoryMapper.class));
         setField(conversations, "trips", session.getMapper(PlanHistoryMapper.class));
         setField(conversations, "aiMessageMapper", session.getMapper(AiMessageMapper.class));
@@ -198,7 +201,7 @@ class ChatReplayIT {
         setField(controller, "aiConversationService", conversations);
         setField(controller, "chatStreamManager", streams);
         setField(controller, "aiService", uploads);
-        mvc = MockMvcBuilders.standaloneSetup(controller, orderController)
+        mvc = MockMvcBuilders.standaloneSetup(controller, orderController, new TravelPreferenceController(preferences))
                 .setMessageConverters(new StringHttpMessageConverter(StandardCharsets.UTF_8),
                         new MappingJackson2HttpMessageConverter()).build();
     }
@@ -209,7 +212,7 @@ class ChatReplayIT {
                 url, "python".equals(name) ? "test-only" : "", name, 100);
         setField(engine,"adjustments",adjustments);
         setField(controller, "chats", new ChatService(engine, new ModelPolicy(users), plans,
-                conversations, attachments, uploads, streams));
+                conversations, attachments, uploads, streams, preferences));
     }
 
     private void login(long id) {
@@ -299,6 +302,101 @@ class ChatReplayIT {
         return card.proposalId();
     }
 
+    private static final String SETTINGS = "/agent/preferences";
+
+    private JsonNode settings(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder action,
+                              Object body, int status) throws Exception {
+        if (body != null) action.contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(body));
+        var response = mvc.perform(action).andExpect(status().is(status)).andReturn().getResponse();
+        if (status == 200) assertEquals("no-store", response.getHeader("Cache-Control"));
+        return json.readTree(response.getContentAsByteArray()).path("data");
+    }
+
+    @Test
+    void explicitAuthorizationOnlyAndAccountIsolation() throws Exception {
+        assertFalse(settings(get(SETTINGS), null, 200).path("authorized").asBoolean());
+        var tags = List.of("历史文化");
+        for (var invalid : List.of(false, "true", 1)) {
+            settings(post(SETTINGS), Map.of("consent", invalid, "tags", tags), 400);
+        }
+        settings(post(SETTINGS), Map.of("tags", tags), 400);
+        settings(post(SETTINGS), Map.of("consent", true, "tags", tags, "userId", owner), 400);
+        for (var invalid : List.of(List.of(), List.of("邮箱和电话"), List.of("自然风光", "自然风光"))) {
+            settings(post(SETTINGS), Map.of("consent", true, "tags", invalid), 400);
+        }
+        assertEquals(0, sql.queryForObject("SELECT COUNT(*) FROM travel_preference", Integer.class));
+        var initial = Map.of("consent", true, "tags", tags);
+        var saved = settings(post(SETTINGS), initial, 200);
+        assertEquals(saved, settings(get(SETTINGS), null, 200));
+        settings(post(SETTINGS), initial, 409);
+        var change = Map.of("revision", saved.get("revision").textValue(), "tags", List.of("美食探索"));
+        login(owner + 1);
+        assertFalse(settings(get(SETTINGS).param("userId", Long.toString(owner)), null, 200).get("authorized").asBoolean());
+        settings(put(SETTINGS), change, 409);
+        settings(delete(SETTINGS), null, 200);
+        assertTrue(run("按我的偏好推荐景点", "complete").contains("请补充"));
+        login(owner);
+        assertEquals(saved, settings(get(SETTINGS), null, 200));
+        var edited = settings(put(SETTINGS), change, 200);
+        settings(put(SETTINGS), change, 409);
+        assertEquals("美食探索", edited.at("/tags/0").textValue());
+        var reply = submit("按我的偏好推荐景点", "", List.of());
+        assertTrue(finish(reply, "complete").contains("合成小吃街"));
+        assertEquals("按我的偏好推荐景点", conversations.getConversationById(
+                Long.valueOf(reply.session()), owner).get(0).getContent());
+        assertTrue(run("这次只去自然景点，不按我的偏好推荐", "complete").contains("湖畔"));
+        assertEquals(edited, settings(get(SETTINGS), null, 200));
+        var cleared = settings(put(SETTINGS), Map.of("revision", edited.get("revision").textValue(), "tags", List.of()), 200);
+        assertTrue(cleared.path("authorized").asBoolean());
+        assertTrue(cleared.get("tags").isEmpty());
+        assertTrue(run("按我的偏好推荐景点", "complete").contains("请补充"));
+        var restore = Map.of("revision", cleared.get("revision").textValue(), "tags", tags);
+        var latest = settings(put(SETTINGS), restore, 200);
+        engine("java");
+        doAnswer(invocation -> {
+            String text = invocation.<Prompt>getArgument(0).getUserMessage().getText();
+            assertEquals("本次可参考的兴趣标签为历史文化。本轮明确要求优先，不复述个人设置，不推断其他偏好。\n按我的偏好推荐景点", text);
+            return Flux.just(new ChatResponse(List.of(new Generation(new AssistantMessage("推荐合成展馆")))));
+        }).when(model).stream(any(Prompt.class));
+        try {
+            assertTrue(run("按我的偏好推荐景点", "complete").contains("合成展馆"));
+            assertTrue(run("查资料 杭州云舟馆建筑特色", "complete").contains("无法核实资料来源"));
+        } finally {
+            org.mockito.Mockito.reset(model);
+            engine("python");
+        }
+        settings(delete(SETTINGS), null, 200);
+        settings(delete(SETTINGS), null, 200);
+        settings(put(SETTINGS), Map.of("revision", latest.get("revision").textValue(), "tags", tags), 409);
+        assertEquals(0, sql.queryForObject("SELECT COUNT(*) FROM travel_preference", Integer.class));
+        assertTrue(finish(submit("普通旅行问题", reply.session(), List.of()), "complete").contains("普通回答"));
+        assertTrue(run("按我的偏好推荐景点", "complete").contains("请补充"));
+    }
+
+    private void checkPlanPreferences(com.fasterxml.jackson.databind.node.ObjectNode body) throws Exception {
+        var saved = settings(post(SETTINGS), Map.of("consent", true, "tags", List.of("休闲度假")), 200);
+        var version = saved.get("revision").textValue();
+        var empty = body.deepCopy();
+        empty.putArray("preferences");
+        String header = "X-Preference-Revision";
+        for (var input : List.of(empty, body)) {
+            var response = mvc.perform(post("/agent/plan").header(header, version)
+                    .contentType(MediaType.APPLICATION_JSON).content(input.toString()))
+                    .andExpect(status().isOk()).andReturn().getResponse();
+            String task = json.readTree(response.getContentAsByteArray()).get("data").asText();
+            var trip = plans.findByTaskId(task, owner);
+            assertNotNull(trip, tasks.getReplayState(task).failureMessage());
+            assertEquals(input == empty ? List.of("休闲度假") : List.of("历史文化", "自然风光"),
+                    trip.getPlanning().preferences());
+            assertEquals(List.of("午后展馆"), trip.getPlanning().constraints().mustVisit());
+        }
+        assertEquals(saved, settings(get(SETTINGS), null, 200));
+        settings(delete(SETTINGS), null, 200);
+        var stale = mvc.perform(post("/agent/plan").header(header, version).contentType(MediaType.APPLICATION_JSON)
+                .content(empty.toString())).andReturn().getResponse();
+        assertNotEquals(0, json.readTree(stale.getContentAsByteArray()).get("code").intValue());
+    }
+
     private void planAndAdjust() throws Exception {
         var fixture = Path.of("src/test/resources/m0");
         var stops = new ArrayList<>(List.of(json.treeToValue(json.readTree(Files.readString(
@@ -322,6 +420,7 @@ class ChatReplayIT {
         var body = (com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(Files.readString(fixture.resolve("request.json")));
         body.put("budget",2450);
         body.putObject("constraints").put("continuousStay",true).putArray("mustVisit").add("午后展馆");
+        checkPlanPreferences(body);
         var response = mvc.perform(post("/agent/plan").contentType(MediaType.APPLICATION_JSON).content(body.toString()))
                 .andExpect(status().isOk()).andReturn().getResponse();
         taskId = json.readTree(response.getContentAsByteArray()).path("data").asText();
@@ -494,6 +593,7 @@ class ChatReplayIT {
         Files.writeString(Path.of("target/m5-source.sse"), events);
         var saved = conversations.getConversationById(Long.valueOf(reply.session()), owner);
         assertTrue(saved.get(1).getContent().contains("有效期"));
+        assertTrue(ChatContext.from(saved, "").history().isEmpty());
         login(owner + 1);
         mvc.perform(get(reply.path()).accept(MediaType.TEXT_EVENT_STREAM)).andExpect(status().isNotFound());
         login(owner);

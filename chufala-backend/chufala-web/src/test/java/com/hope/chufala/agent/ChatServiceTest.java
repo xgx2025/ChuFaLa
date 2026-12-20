@@ -23,7 +23,7 @@ class ChatServiceTest {
     private final IAiService files = mock(IAiService.class);
     private final ChatEngine engine = mock(ChatEngine.class);
     private final ChatService chats = new ChatService(engine, policy, null, conversations,
-            mock(IAttachmentService.class), files, streams);
+            mock(IAttachmentService.class), files, streams, mock(TravelPreferenceService.class));
 
     @Test
     void planAndIntentDoNotInheritChatPermissions() {
