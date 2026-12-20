@@ -2,7 +2,25 @@ import request from '@/utils/request'
 import { useTokenStore } from '@/stores/token'
 import type { PlanRequest } from '@/utils/plan'
 
-export const getTripPlanService = (plan: PlanRequest) => request.post('/agent/plan', plan)
+export const getTripPlanService = (plan: PlanRequest, revision?: string) =>
+  request.post('/agent/plan', plan, {
+    headers: revision && !plan.preferences.length ? { 'X-Preference-Revision': revision } : {}
+  })
+
+export const travelTags = ['自然风光', '历史文化', '美食探索', '休闲度假']
+export interface TravelSettings {
+  authorized: boolean
+  tags: string[]
+  revision: string | null
+}
+
+const preferencePath = '/agent/preferences'
+export const getPreferences = () => request.get<TravelSettings>(preferencePath)
+export const authorizePreferences = (tags: string[]) =>
+  request.post<TravelSettings>(preferencePath, { consent: true, tags })
+export const updatePreferences = (revision: string, tags: string[]) =>
+  request.put<TravelSettings>(preferencePath, { revision, tags })
+export const revokePreferences = () => request.delete(preferencePath)
 
 export const cancelPlan = (taskId: string) =>
   request.delete(`/agent/plan/${encodeURIComponent(taskId)}`)

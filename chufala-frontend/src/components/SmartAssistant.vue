@@ -105,7 +105,7 @@ const isOpen = ref(false);
 const inputMessage = ref('');
 type Message = AssistantReply & { type: string, id?: string }
 const messages = ref<Message[]>([
-  { type: 'assistant', content: '您好！我是出发啦智能助手，有什么可以帮您的吗？' }
+  { type: 'assistant', content: '你好！查资料可以问“查资料 杭州雷峰塔历史”。已在行程定制中授权？试试“按我的偏好推荐景点”。' }
 ]);
 const isTyping = ref(false);
 const isStreaming = ref(false);

@@ -111,13 +111,12 @@
             </el-form-item>
             <el-form-item label="旅行偏好">
               <el-checkbox-group v-model="travelForm.preferences">
-                <el-checkbox label="自然风光">自然风光</el-checkbox>
-                <el-checkbox label="历史文化">历史文化</el-checkbox>
-                <el-checkbox label="美食探索">美食探索</el-checkbox>
-                <el-checkbox label="休闲度假">休闲度假</el-checkbox>
+                <el-checkbox v-for="tag in travelTags" :key="tag" :value="tag">{{ tag }}</el-checkbox>
               </el-checkbox-group>
             </el-form-item>
             
+            <TravelPreferences :key="userInfoStore.info.id" v-model:revision="preferenceRevision"
+              :has-current="travelForm.preferences.length > 0" :inert="isPlanning" />
             <details class="constraints" :inert="isPlanning">
               <summary>节奏、交通与必去景点</summary>
               <p>高级选项需要时间表规划。必去、避开和步行上限为硬条件，其余按偏好安排。</p>
@@ -469,7 +468,7 @@
             <div v-if="chatMessages.length === 1 && !currentSessionId" class="chat-welcome">
               <span class="chat-welcome__eyebrow">ASK YOUR TRAVEL ADVISOR</span>
               <h2>你的旅途，随时可以接着聊</h2>
-              <p>从景点、美食到住宿安排，挑一个问题开始，或在下方输入你的想法。</p>
+              <p>按兴趣找去处可发送“按我的偏好推荐景点”。查景点资料时，请写明城市、景点全名和主题，如“查资料 杭州雷峰塔历史”。</p>
               <div class="quick-actions">
                 <button
                   v-for="(item, index) in quickQuestions"
@@ -568,6 +567,7 @@ defineOptions({
   name: 'Guide'
 })
 import { ref, shallowRef, computed, onMounted, onUnmounted, nextTick, watch } from 'vue';
+import TravelPreferences from '@/components/TravelPreferences.vue';
 import TravelMotionCanvas from '@/components/TravelMotionCanvas.vue';
 import { ElMessage, ElNotification } from 'element-plus';
 import * as echarts from 'echarts';
@@ -578,7 +578,7 @@ import request from '@/utils/request';
 import dayjs from 'dayjs';
 import BudgetDetails from '@/components/BudgetDetails.vue';
 import { lastTravelDate, validatePlan } from '@/utils/plan';
-import { cancelPlan, getPlanByTask, getTripPlanService,getPlanHistoryService,getHistoricalItineraryService, sendChatStream, getChatHistoryService, getChatMessagesService, deleteConversationService, uploadChatImageService } from '@/api/agent';
+import { travelTags, cancelPlan, getPlanByTask, getTripPlanService,getPlanHistoryService,getHistoricalItineraryService, sendChatStream, getChatHistoryService, getChatMessagesService, deleteConversationService, uploadChatImageService } from '@/api/agent';
 import { useUserInfoStore } from '@/stores/userInfo';
 import { config } from '@/utils/config';
 import { useTokenStore } from '@/stores/token';
@@ -910,6 +910,10 @@ const travelForm = ref({
   budget: 5000,
 });
 
+const preferenceRevision = ref('');
+watch([() => travelForm.value.preferences, () => userInfoStore.info.id], () => {
+  preferenceRevision.value = '';
+}, { deep: true });
 const tripEnd = computed(() => lastTravelDate(travelForm.value.startDate, travelForm.value.days));
 const outsideTrip = date => {
   const value = dayjs(date).format('YYYY-MM-DD');
@@ -1081,14 +1085,14 @@ const markPlanningStageFailed = () => {
   planningConnectionState.value = 'failed';
 };
 
-const displayPlan = async (data, planId) => {
+const displayPlan = async (data, planId, restorePreferences = true) => {
   if (currentHistoryId.value !== planId) lockedIds.value = [];
   else lockedIds.value = lockedIds.value.filter(id => data.dailySchedules?.some(d => d.activities?.some(a => a.id === id)));
   currentHistoryId.value = planId;
   planVersion.value = data.version;
   planningInfo.value = data.planning;
   restoreRules(data.planning?.constraints);
-  if (data.planning?.preferences) travelForm.value.preferences = [...data.planning.preferences];
+  if (restorePreferences && data.planning?.preferences) travelForm.value.preferences = [...data.planning.preferences];
   itinerary.value = data.dailySchedules || [];
   budgetSummary.value = data.budgetSummary;
   planDestination.value = data.destination ?? planDestination.value;
@@ -1119,7 +1123,7 @@ const displayPlan = async (data, planId) => {
 
 const showPlanningResult = data => {
   finishPlanningTask();
-  void displayPlan(data, data.planId);
+  void displayPlan(data, data.planId, false);
   ElMessage.success('行程规划成功！');
   void loadHistory();
 };
@@ -1514,7 +1518,9 @@ const generateItinerary = async () => {
   lockedIds.value = [];
   itinerary.value = [];
   try {
-    const result = await getTripPlanService(userPlan);
+    const revision = preferenceRevision.value;
+    preferenceRevision.value = '';
+    const result = await getTripPlanService(userPlan, revision);
     const taskId = result.data;
     if (!taskId) throw new Error('未收到规划任务 ID');
     activePlanningTaskId.value = taskId;
@@ -1531,7 +1537,6 @@ const generateItinerary = async () => {
     }
     connectPlanningTask(taskId);
   } catch (error) {
-    console.error('启动行程规划失败', error);
     finishPlanningTask();
     planningFailure.value = error.response?.data?.message || (typeof error.code === 'number' && error.message) || '行程规划启动失败，请稍后重试。';
     ElMessage.error(planningFailure.value);
