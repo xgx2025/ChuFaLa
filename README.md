@@ -48,7 +48,7 @@ flowchart LR
 
 ```text
 .
-├── chufala-ai/                   可选的内部规划服务与 v1 契约
+├── chufala-ai/                   可选的内部规划、聊天服务与 v1 契约
 ├── chufala-frontend/             Vue 前端与可选的分享截图服务
 ├── chufala-backend/
 │   ├── chufala-common/           通用模型、工具与异常处理
@@ -110,9 +110,9 @@ npm run dev
 
 默认前端地址为 `http://localhost:8881`，`/api` 代理到后端 `http://localhost:9010`。本地 HTTPS 需要另行配置，参见[证书说明](chufala-frontend/HTTPS_CERT_GUIDE.md)。前端的分享截图服务位于 [`chufala-frontend/server`](chufala-frontend/server)，需要时单独安装依赖并运行 `node index.js`（默认端口 `3000`）。
 
-### 可选的 Python 规划服务
+### 可选的 Python 规划与聊天服务
 
-规划和聊天默认均由 Java 执行。启用 Python 前按 [内部服务说明](chufala-ai/README.md) 启动 FastAPI，检查 `GET /ready`。为 Java 配置 `AI_INTERNAL_URL`（默认 `http://127.0.0.1:8010`）及双方共用的 `AI_INTERNAL_TOKEN`。已有配置请同步 [后端模板](chufala-backend/chufala-web/src/main/resources/application.yml.example) 的规划选项和日志级别。
+规划和聊天默认均由 Java 执行。启用 Python 前按 [内部服务说明](chufala-ai/README.md) 启动 FastAPI，检查 `GET /ready`。为 Java 配置 `AI_INTERNAL_URL`（默认 `http://127.0.0.1:8010`）及双方共用的 `AI_INTERNAL_TOKEN`。已有配置请同步 [后端模板](chufala-backend/chufala-web/src/main/resources/application.yml.example) 的引擎开关、上传上限和日志级别。已有数据库先按[升级说明](chufala-backend/REGRESSION.md#数据库升级)执行聊天报价增量迁移。
 
 | AI_PLANNING_ENGINE | AI_PLANNING_SELECTOR | 新规划 |
 | --- | --- | --- |
@@ -120,7 +120,9 @@ npm run dev
 | java | python | 仅选点使用 Python，见 [M1 回放](chufala-backend/M1.md) |
 | python | 忽略 | [六节点 Python 规划](chufala-backend/M2.md)，Java 负责业务数据、保存和进度 |
 
-重启 Java 后开关对新任务生效。回退时把两个开关都设为 `java`，保留原有服务地址、凭证和 Python 进程直至在途任务结束。已创建的任务按原工作流恢复。聊天同样从 Java 入口使用，本次开关不影响聊天。
+重启 Java 后开关对新任务生效。回退时把两个开关都设为 `java`，保留原有服务地址、凭证和 Python 进程直至在途任务结束。已创建的任务按原工作流恢复。规划开关不影响聊天。
+
+聊天从 Java 的原入口使用。`AI_CHAT_ENGINE=python` 时按用户稳定分组，`AI_CHAT_PERCENT` 为 0 到 100 的整数，默认 100。使用本机 Qwen、会员 DeepSeek 或图片豆包前配置相应模型。切回 `AI_CHAT_ENGINE=java` 后新消息从已完成的会话记录继续。保留原服务直至在途请求结束。详见[聊天回放和回退说明](chufala-backend/M3.md)。
 
 ### 验证与测试
 

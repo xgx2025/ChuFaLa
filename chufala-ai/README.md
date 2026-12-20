@@ -1,6 +1,6 @@
-# 出发啦内部规划服务
+# 出发啦内部规划与聊天服务
 
-服务只面向 Java。支持 M1 单独选点与 M2 按节点推进。Java 提供候选、天气工具数据和上次已确认的状态，复核关键字段后保存检查点与历史。Python 不连接业务数据库或 Redis，不自行重试、接管或发布浏览器事件。
+服务只面向 Java。支持 M1 单独选点、M2 按节点推进和 M3 流式聊天。Java 提供候选、天气工具数据和上次已确认的状态，复核关键字段后保存检查点与历史。Python 不连接业务数据库或 Redis，不自行重试、接管或发布浏览器事件。
 
 ## 运行
 
@@ -11,13 +11,29 @@ uv sync --frozen
 uv run uvicorn chufala_ai.main:app --host 127.0.0.1 --port 8010 --no-access-log
 ```
 
-也可在本目录执行 `docker build -t chufala-ai:m2 .`，运行时通过环境变量注入上述配置，只在内部网络开放 8010。跨主机使用受保护的服务网络和 TLS。勿开启 SDK 调试或请求正文日志。
+也可在本目录执行 `docker build -t chufala-ai:m3 .`，运行时通过环境变量注入上述配置，只在内部网络开放 8010。跨主机使用受保护的服务网络和 TLS。勿开启 SDK 调试或请求正文日志。
 
 - `GET /live` 检查进程。`GET /ready` 检查本地配置和客户端初始化，不消耗模型额度，不保证上游账号可用。
 - `POST /internal/v1/plans/select-attractions` 使用 Bearer 服务凭证。参见 [OpenAPI](openapi-v1.json)、[请求](evaluations/v1/request.json) 和 [响应](evaluations/v1/response.json)。业务编号为字符串，日期为日历日，金额为整数分。缺价为 null，零价为 0。响应中的用量来自上游，未知为 null。
 - `POST /internal/v1/plans/advance` 每次执行 [一个节点](src/chufala_ai/planning/workflow.py)。请求携带 `taskId`、`attempt`、`stepId`、`workflowVersion=python-v1`、`schemaVersion=1`、绝对截止时间 `deadlineEpochMs`、行程条件和当前步骤所需的快照。响应包含同一身份、状态增量、下一步、展示阶段和模型用量。候选限 50 个景点、20 家酒店。住宿和预算复用同一批报价快照。
 - `POST /internal/v1/plans/stop` 使用相同的 Bearer 凭证，正文为 `{"taskId":"example","attempt":1}`。同批次并行请求或已停止的执行返回 409。停止信号保留 310 秒。当前以单进程运行，勿启用多个 Uvicorn worker 或在多个进程间随机分配同一批次的请求。停止在途调用属于尽力操作，Java 独立拒绝迟到结果。两端时钟需同步。
-- 内部认证失败返回 401，输入错误 422，配置缺失 503，模型拒绝或输出不合法 502，超时 504。模型只请求一次，总期限 55 秒。上游响应的模型标识必须与获准的 `deepseek-flash` 完全一致。可选提示按位置补空字符串。禁止把模型输出直接当作正式行程。
+- 规划内部认证失败返回 401，输入错误 422，配置缺失 503，模型拒绝或输出不合法 502，超时 504。模型只请求一次，总期限 55 秒。上游响应的模型标识必须与获准的 `deepseek-flash` 完全一致。可选提示按位置补空字符串。禁止把模型输出直接当作正式行程。
+
+## 聊天流
+
+Java 配置 `AI_CHAT_ENGINE=python` 后，沿用 `AI_INTERNAL_URL` 和 `AI_INTERNAL_TOKEN`。Python 聊天与规划独立，`/ready` 只检查规划配置。聊天按 Java 允许的模型调用 OpenAI 兼容流，HTTPX 不读取系统代理，缺少必需密钥时返回 503。请勿把内部端口代理到浏览器。
+
+| Java 选择 | Python 进程配置 |
+| --- | --- |
+| qwen | 默认使用本机 Ollama 的 qwen3:0.6b，`AI_QWEN_CHAT_URL` 为兼容接口完整 URL |
+| deepseek | Java 校验会员资格，Python 使用上述 DeepSeek 配置 |
+| doubao | 仅用于当前轮的已授权 HTTPS 图片，配置 `DOUBAO_API_KEY`，模型为 doubao-seed-1-6-flash-250828 |
+
+三个内部 POST 路径均要求 Bearer 服务凭证和本次执行身份。保持单进程运行，或确保同一执行的全部请求到达同一进程。执行身份包含字符串 `messageId`、批次 `attempt` 和 Java 生成的随机短期凭证 `grant`。凭证不进入模型上下文。
+
+- `/internal/v1/chat/stream` 按行发送 NDJSON。每行带执行身份、从 1 递增的 `sequence`、`type` 及 `payload`。类型限 delta、toolCall、complete、failed。收到 toolCall 后由调用方 Java 执行受限回调。模型不能发布报价卡。
+- `/internal/v1/chat/result` 按同一身份和 `toolCallId` 交还一次工具结果。已停止、重复或无等待者返回 409。工具结构化金额以分计。旧行程摘要中的元有显式单位。
+- `/internal/v1/chat/stop` 通知停止在途处理，已关闭的执行标记保留 310 秒。上游接收后的请求可能仍会产生费用。流中断时以 Java 的生成状态为准，Python 不重做模型或工具请求。
 
 ## 离线验证
 
@@ -32,4 +48,4 @@ uv run pytest
 
 使用 JDK 21 和 Maven 执行 `uv run python tests/replay.py` 做 [杭州七组跨语言回放](../chufala-backend/M1.md)。如已缓存 Maven 依赖，追加 `-o`。脚本只在本机临时端口启动 FastAPI，随后执行 Java 规划入口测试，结束时关闭服务。模拟模型只存在于测试脚本中，不接受业务请求切换模拟场景。
 
-按 [隔离测试说明](../chufala-backend/REGRESSION.md#复现) 配置专用本机 MySQL 与 Redis 后，执行 `uv run python tests/replay.py --workflow` 运行 M2 故障回放。只用可清空的专用实例，测试会扫描活动任务并在随机测试库内建表，结束后移除该库。两种回放均可加 `-o` 让 Maven 离线运行。
+按 [隔离测试说明](../chufala-backend/REGRESSION.md#复现) 配置专用本机 MySQL 与 Redis 后，执行 `uv run python tests/replay.py --workflow` 运行 M2 故障回放。只用可清空的专用实例，测试会扫描活动任务并在随机测试库内建表，结束后移除该库。执行 `uv run python tests/replay.py --chat` 做 [M3 聊天回放](../chufala-backend/M3.md)，同样需要隔离实例。各项回放均可加 `-o` 让 Maven 离线运行。

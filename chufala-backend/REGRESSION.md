@@ -7,6 +7,7 @@
 1. [行程与聊天](db/migration/20261219_agent.sql) 增加任务唯一键和消息生成状态。旧历史允许空任务编号，旧消息按已完成处理，无法追溯旧的中断状态。
 2. [预订请求](db/migration/20261219_booking.sql) 增加按用户、请求编号唯一的预订记录。升级前的旧签名报价需重新获取。
 3. [退款记录](db/migration/20261219_refund.sql) 增加认领次数、下次核对时间和处理日志。
+4. [聊天报价关联](db/migration/20261220_chat.sql) 为 `hotel_booking_request` 增加可空的消息编号、工具调用编号、公开摘要和联合唯一键。两个聊天引擎都要先升级。早期无消息关联的草稿仍可按原编号确认，无法从历史反推卡片。
 
 升级时先等旧版规划任务结束。新版使用单实例 Redis 的 Lua 脚本和活动任务索引，检查点依赖 Redis 数据保留。启动所需基础设施和配置模板见 [项目说明](../README.md)。
 
@@ -48,7 +49,7 @@ Content-Type: application/json
 {"confirmed":true}
 ```
 
-成功返回待支付订单号。重复确认返回原订单号。草稿过期、房型不可订、价格变化或库存不足时需重新报价。未完成的过期草稿定期清理，提交成功的请求保留结果并移除草稿正文。
+成功返回待支付订单号。重复确认返回原订单号。草稿过期、房型不可订、价格变化或库存不足时需重新报价。提交成功或报价过期后清理含入住资料的草稿正文。关联消息的请求保留不含签名和入住资料的展示摘要及成功订单号。`GET /agent/chat/{id}` 的助手消息可带 `drafts` 数组，每项包含原卡片字段和可选 `orderId`。
 
 `GET /hotelOrders/refunds` 查询本人待退款和已退款记录。每页最多 20 条，下一页传 `before` 为上一页末条订单号。仅在隔离沙箱中按需设置 `alipay.sandbox-refunds=true`。定时任务会处理库中所有符合条件的酒店待退款记录，间隔至少十分钟重试，最多五轮。结果不明或不匹配时保留待退款状态，超过次数需人工核查。
 
@@ -69,6 +70,8 @@ Content-Type: application/json
 [M1 跨语言回放](M1.md) 另用本机端口启动 FastAPI 并显式执行 `SelectionReplayIT`。默认 Java 套件无需 Python 进程，契约测试会读取同仓库的 [v1 样例](../chufala-ai/evaluations/v1/)。
 
 [M2 六步回放](M2.md) 需同时设置上述 MySQL 与 Redis 变量。在 `../chufala-ai/` 执行 `uv run python tests/replay.py --workflow`。由脚本提供本机模拟服务，显式执行 `WorkflowReplayIT`。默认规划无需 Python。两种引擎共用 Java 的任务归属、五个展示阶段和单实例 Redis 脚本。升级前请先停止旧执行器领取任务，旧程序无法读取新版命名检查点。
+
+[M3 聊天回放](M3.md) 使用同一组专用测试端口。在 `../chufala-ai/` 执行 `uv run python tests/replay.py --chat`。覆盖原 Java 入口、真实内部 HTTP 和模拟模型、重连、停止、工具权限、草稿与独立确认。两个聊天入口只续订原消息。Redis 事件已过期或找不到时返回 404，浏览器按本人会话取回保存的正文、状态与卡片。
 
 ## 统计日志样本
 
