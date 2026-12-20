@@ -1,0 +1,79 @@
+[
+  {
+    "id": 1,
+    "source": "合成展馆导览第六页",
+    "city": "杭州",
+    "attraction": "云舟馆",
+    "topic": "建筑特色",
+    "updated": "2025-11-01",
+    "validFrom": "2026-01-01",
+    "validUntil": "2035-12-31",
+    "text": "旧版说明中的双塔。"
+  },
+  {
+    "id": 2,
+    "source": "合成展馆导览第六页",
+    "city": "苏州",
+    "attraction": "云舟馆",
+    "topic": "建筑特色",
+    "updated": "2026-01-01",
+    "validFrom": "2026-01-01",
+    "validUntil": "2035-12-31",
+    "text": "入口设有月洞门。"
+  },
+  {
+    "id": 3,
+    "source": "合成展馆导览第六页",
+    "city": "杭州",
+    "attraction": "云舟馆",
+    "topic": "历史沿革",
+    "updated": "2026-01-01",
+    "validFrom": "2026-01-01",
+    "validUntil": "2035-12-31",
+    "text": "旧址为织造工坊。"
+  },
+  {
+    "id": 4,
+    "source": "合成展馆导览第六页",
+    "city": "杭州",
+    "attraction": "云舟馆",
+    "topic": "建筑特色",
+    "updated": "2026-01-01",
+    "validFrom": "2026-01-01",
+    "validUntil": "2026-01-02",
+    "text": "已撤展的回廊。"
+  },
+  {
+    "id": 5,
+    "source": "合成展馆导览第六页",
+    "city": "杭州",
+    "attraction": "云舟馆",
+    "topic": "建筑特色",
+    "updated": "2031-10-20",
+    "validFrom": "2032-01-01",
+    "validUntil": "2035-12-31",
+    "text": "尚未生效的说明。"
+  },
+  {
+    "id": 6,
+    "source": "合成展馆导览第六页",
+    "city": "杭州",
+    "attraction": "云舟馆",
+    "topic": "建筑特色",
+    "updated": "2026-01-01",
+    "validFrom": "2026-01-01",
+    "validUntil": "2035-12-31",
+    "text": "展厅以船形木梁连接两座内院。"
+  },
+  {
+    "id": 7,
+    "source": "合成展馆导览第六页",
+    "city": "杭州",
+    "attraction": "石砚园",
+    "topic": "参观礼仪",
+    "updated": "2026-01-01",
+    "validFrom": "2026-01-01",
+    "validUntil": "2026-02-01",
+    "text": "请沿石阶单向参观。"
+  }
+]
