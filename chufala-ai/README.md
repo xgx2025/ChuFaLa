@@ -1,6 +1,6 @@
 # 出发啦内部规划与聊天服务
 
-服务只面向 Java。支持单独选点、按节点规划、流式聊天、时间表和雨天局部调整。Java 提供候选、天气工具数据和上次已确认的状态，复核关键字段后保存检查点与历史。Python 不连接业务数据库或 Redis，不自行重试、接管或发布浏览器事件。
+服务只面向 Java。支持单独选点、按节点规划、流式聊天、时间表、雨天局部调整和可选的景点资料查询。Java 提供候选、天气工具数据和上次已确认的状态，复核关键字段后保存检查点与历史。Python 不连接业务数据库或 Redis，不自行重试、接管或发布浏览器事件。
 
 ## 运行
 
@@ -11,7 +11,7 @@ uv sync --frozen
 uv run uvicorn chufala_ai.main:app --host 127.0.0.1 --port 8010 --no-access-log
 ```
 
-也可在本目录执行 `docker build -t chufala-ai:m4 .`，运行时通过环境变量注入上述配置，只在内部网络开放 8010。跨主机使用受保护的服务网络和 TLS。勿开启 SDK 调试或请求正文日志。
+也可在本目录执行 `docker build -t chufala-ai:m5 .`，运行时通过环境变量注入上述配置，只在内部网络开放 8010。跨主机使用受保护的服务网络和 TLS。勿开启 SDK 调试或请求正文日志。
 
 - `GET /live` 检查进程。`GET /ready` 检查本地配置和客户端初始化，不消耗模型额度，不保证上游账号可用。
 - `POST /internal/v1/plans/select-attractions` 使用 Bearer 服务凭证。参见 [OpenAPI](openapi-v1.json)、[请求](evaluations/v1/request.json) 和 [响应](evaluations/v1/response.json)。业务编号为字符串，日期为日历日，金额为整数分。缺价为 null，零价为 0。响应中的用量来自上游，未知为 null。

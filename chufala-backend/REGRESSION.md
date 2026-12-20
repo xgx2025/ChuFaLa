@@ -9,6 +9,7 @@
 3. [退款记录](db/migration/20261219_refund.sql) 增加认领次数、下次核对时间和处理日志。
 4. [聊天报价关联](db/migration/20261220_chat.sql) 为 `hotel_booking_request` 增加可空的消息编号、工具调用编号、公开摘要和联合唯一键。两个聊天引擎都要先升级。早期无消息关联的草稿仍可按原编号确认，无法从历史反推卡片。
 5. [行程提案与版本](db/migration/20261220_trip.sql) 新建 `plan_proposal` 和 `plan_version`。保留原表、任务唯一键和所有订单。Java 和 Python 路径都依赖这两张表，必须在服务读取历史前完成升级。无需回填首版。
+6. [长期偏好](db/migration/20261220_preference.sql) 新建 `travel_preference`。不从历史、账号资料或对话填充。启用偏好管理前执行，保留原表和既有数据。
 
 升级时先等旧版规划任务结束。新版使用单实例 Redis 的 Lua 脚本和活动任务索引，检查点依赖 Redis 数据保留。启动所需基础设施和配置模板见 [项目说明](../README.md)。
 
@@ -37,6 +38,12 @@
 - `DELETE /agent/plan/{taskId}` 保存前取消成功时返回空数据，SSE 沿用 `failed` 并标明已取消。已开始保存时返回 `data: "SAVING"`，已结束时返回任务状态。此时应保留订阅并按原编号查询结果。断开连接本身不取消任务。
 - `DELETE /agent/chat/stream/{messageId}` 取消聊天。`complete`、`failed`、`cancelled` 是终态，保留已收到的部分文字。历史消息的 `generationStatus` 为 `GENERATING`、`COMPLETED`、`FAILED` 或 `CANCELLED`。参见[杭州样例与浏览器复现步骤](M0.md)。
 - 聊天限制 4000 字、3 张不同图片，每张不超过 5 MiB。每条回复最多调用工具 8 次，最多输出 32000 个字符。规划记录节点耗时、排队数量及模型返回的 Token 用量，按 taskId 检索。聊天按 messageId 检索首段耗时和工具调用。
+
+### 可选知识与偏好
+
+同一登录账号使用 `/agent/preferences`。GET 读取 `authorized`、`tags`、`revision`。POST 以 `{"consent":true,"tags":["历史文化"]}` 首次授权，PUT 以 `{"revision":"读取到的版本","tags":[]}` 清除标签，传非空列表可修改。DELETE 撤回并删除整行。禁止在写入参数中指定用户编号。格式错误返回 400，重复授权和过期修改返回 409，重新读取后核对。成功响应禁止缓存。
+
+`POST /agent/plan` 可带 `X-Preference-Revision`。仅当本次未选择兴趣且该版本仍属于本人时，才把已保存的标签作为这次规划输入。版本变化或标签为空会返回业务失败，需重新查看或取消使用。常规请求省略该头。两种引擎均适用，无需启用检索。聊天继续使用原接口、事件及消息恢复流程，见 [M5 隔离回放](M5.md)。
 
 ## 预订与退款
 

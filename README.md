@@ -7,7 +7,7 @@
 ## 可以体验什么
 
 - **旅行规划**按城市筛选候选，缺少预报时继续规划。默认 Java 校验开放顺序，按直线距离和 10 km/h 估算车程。可选 Python 时间表同时核对停留、交通、休息和完整开放时段。住宿按房间数和晚数估价。
-- **旅行助手**：支持流式对话、会话历史、关联已有行程提问，以及景点、订单等业务工具调用。
+- **旅行助手**支持流式对话、会话历史、关联行程提问、天气和本人订单等工具查询。可选景点资料附带来源和有效期。旅行兴趣由本人主动授权保存，可随时清除或撤回。
 - **景点与酒店**：浏览、筛选和查看详情；酒店支持按入住日期选择房型、创建订单和查询订单。
 - **沙箱支付**：酒店订单接入支付宝沙箱；支付结果以服务端异步通知为准，浏览器回跳只负责返回页面。
 
@@ -33,7 +33,9 @@ flowchart LR
     API --> MQ[RabbitMQ]
     API --> AI[模型与地图服务]
     API --> Pay[支付宝沙箱]
-    API --> Milvus[(Milvus)]
+    API -. 管理员检索实验 .-> Milvus[(Milvus)]
+    API -. 可选 .-> Python[内部 Python 服务]
+    Python -. 景点资料 .-> Milvus
     API --> OSS[阿里云 OSS]
 ```
 
@@ -41,10 +43,10 @@ flowchart LR
 | --- | --- |
 | 前端 | Vue 3、TypeScript、Vite、Pinia、Vue Router、Element Plus、ECharts |
 | 后端 | Java 17、Spring Boot 3.5、Spring AI、LangGraph4j、MyBatis-Plus |
-| 数据与消息 | MySQL、Redis、Caffeine、RabbitMQ；Milvus 用于向量检索实验接口 |
+| 数据与消息 | MySQL、Redis、Caffeine、RabbitMQ，可选 Milvus 分集合存储审核资料与检索实验数据 |
 | 外部能力 | 高德地图 MCP 接入代码、模型服务、支付宝沙箱、阿里云 OSS、SMTP |
 
-> Milvus 已有配置与检索测试接口，目前不应将它理解为完整的线上 RAG 产品链路。高德地图 MCP 接入代码目前没有用于行程规划的路程估算。
+> 景点资料默认关闭。Java 管理员实验接口与 Python 正式检索各用独立集合。行程规划的路程仍按直线距离估算。
 
 ```text
 .
@@ -59,7 +61,7 @@ flowchart LR
 
 ## 运行前须知
 
-1. 准备 **JDK 17**、**Node.js 20.19+ 或 22.12+**（见前端 `package.json`），以及 MySQL、Redis、RabbitMQ、Milvus。RabbitMQ 的酒店订单延迟交换机依赖 delayed-message 插件和 `/chufala` virtual host。
+1. 准备 **JDK 17**、**Node.js 20.19+ 或 22.12+**（见前端 `package.json`），以及 MySQL、Redis、RabbitMQ。启用景点资料或管理员检索实验时再准备 Milvus。RabbitMQ 的酒店订单延迟交换机依赖 delayed-message 插件和 `/chufala` virtual host。
 2. 使用 [完整表结构](chufala-backend/db/chufala_db.sql) 初始化一个**新建的空** `chufala_db` 数据库。该文件包含 `DROP TABLE IF EXISTS`，会删除目标库中同名表及其数据，不能直接用于升级已有业务数据库。结构文件不包含演示数据，体验景点与酒店功能还需自行导入业务数据。
 3. 准备所需第三方服务的账号和凭据。后端配置模板引用多个环境变量，缺少必需服务或密钥时，应用可能无法启动或相应功能不可用。
 4. 支付宝异步通知需要公网可访问的 `POST /alipay/notify` 地址；本地浏览器回跳不能替代异步通知。
@@ -112,7 +114,7 @@ npm run dev
 
 ### 可选的 Python 规划与聊天服务
 
-规划和聊天默认均由 Java 执行。两种引擎都需先按[升级说明](chufala-backend/REGRESSION.md#数据库升级)为已有数据库补齐聊天报价及行程版本表。启用 Python 前按 [内部服务说明](chufala-ai/README.md) 启动 FastAPI，检查 `GET /ready`。为 Java 配置 `AI_INTERNAL_URL`（默认 `http://127.0.0.1:8010`）及双方共用的 `AI_INTERNAL_TOKEN`。已有配置请同步 [后端模板](chufala-backend/chufala-web/src/main/resources/application.yml.example) 的引擎开关、上传上限和日志级别。
+规划和聊天默认均由 Java 执行。两种引擎都需先按[升级说明](chufala-backend/REGRESSION.md#数据库升级)为已有数据库补齐聊天报价、行程版本及旅行偏好表。启用 Python 前按 [内部服务说明](chufala-ai/README.md) 启动 FastAPI，检查 `GET /ready`。为 Java 配置 `AI_INTERNAL_URL`（默认 `http://127.0.0.1:8010`）及双方共用的 `AI_INTERNAL_TOKEN`。已有配置请同步 [后端模板](chufala-backend/chufala-web/src/main/resources/application.yml.example) 的引擎开关、上传上限和日志级别。
 
 | AI_PLANNING_ENGINE | AI_PLANNING_SELECTOR | 新规划 |
 | --- | --- | --- |
@@ -125,6 +127,11 @@ npm run dev
 重启 Java 后开关对新任务生效。回退时把两个开关都设为 `java`，保留原有服务地址、凭证和 Python 进程直至在途任务结束。已创建的任务按原工作流恢复。规划开关不影响聊天。
 
 聊天从 Java 的原入口使用。`AI_CHAT_ENGINE=python` 时按用户稳定分组，`AI_CHAT_PERCENT` 为 0 到 100 的整数，默认 100。使用本机 Qwen、会员 DeepSeek 或图片豆包前配置相应模型。切回 `AI_CHAT_ENGINE=java` 后新消息从已完成的会话记录继续。保留原服务直至在途请求结束。详见[聊天回放和回退说明](chufala-backend/M3.md)。
+
+### 可选景点资料和长期偏好
+
+- 旅行顾问和浮窗均可输入“查资料 杭州雷峰塔历史”。命中 Python 聊天且按[知识库说明](chufala-ai/README.md#可选的景点资料)配置审核清单和 Milvus 后，可查历史沿革、建筑特色、参观礼仪和无障碍设施。需要自行提供可靠资料。实时天气、价格、余房和本人订单使用业务工具。
+- 在行程定制页打开“长期偏好”，单独选择标签并授权。清空上方本次兴趣后可勾选“本次使用已保存标签”，也可在未关联行程的文字聊天中发送“按我的偏好推荐景点”。清除标签保留授权，撤回授权删除整条设置。已经提交的行程和会话仍保留。详见 [M5 使用及验证范围](chufala-backend/M5.md)。
 
 ### 验证与测试
 
