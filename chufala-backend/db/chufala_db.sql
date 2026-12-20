@@ -206,6 +206,10 @@ CREATE TABLE hotel_booking_request (
     order_id VARCHAR(32) NULL,
     create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (user_id, request_id),
+    message_id BIGINT NULL,
+    tool_call_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    summary_json JSON NULL,
+    UNIQUE KEY uk_chat_call (user_id, message_id, tool_call_id),
     INDEX idx_booking_expiry (expires_at, order_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 

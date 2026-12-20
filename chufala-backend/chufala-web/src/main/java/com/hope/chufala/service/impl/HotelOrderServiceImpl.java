@@ -96,6 +96,7 @@ public class HotelOrderServiceImpl implements IHotelOrderService {
 
     @Scheduled(fixedDelay = 60000)
     public void purgeExpiredDrafts() {
+        requests.clearExpiredCards(System.currentTimeMillis());
         requests.deleteExpired(System.currentTimeMillis());
     }
 
@@ -122,17 +123,37 @@ public class HotelOrderServiceImpl implements IHotelOrderService {
     @Override
     @Transactional
     public HotelBookingDraftVO createDraft(CreateHotelOrderRequest request, Long userId) {
+        return createChatDraft(request, userId, null, null);
+    }
+
+    @Override
+    @Transactional
+    public HotelBookingDraftVO createChatDraft(CreateHotelOrderRequest request, Long userId,
+                                                Long messageId, String toolCallId) {
         String payload = encode(request);
         verifyQuote(request);
         var params = priceSignatureService.parseParams(request.getRawData());
         String id = params.get("requestId");
         long expires = Long.parseLong(params.get("timestamp")) + 300_000;
-        requests.claim(userId, id, DigestUtil.sha256Hex("draft:" + payload), payload, expires);
+        String hash = DigestUtil.sha256Hex("draft:" + payload);
         Long roomId = Long.valueOf(params.get("roomId"));
-        return new HotelBookingDraftVO(id, roomMapper.selectHotelIdByRoomTypeId(roomId).toString(),
+        var card = new HotelBookingDraftVO(id, roomMapper.selectHotelIdByRoomTypeId(roomId).toString(),
                 roomId.toString(), roomMapper.selectNameById(roomId),
                 LocalDate.parse(params.get("checkIn")), LocalDate.parse(params.get("checkOut")),
                 Integer.parseInt(params.get("roomCount")), new BigDecimal(params.get("totalPrice")), expires);
+        if (messageId == null) {
+            requests.claim(userId, id, hash, payload, expires);
+            return card;
+        }
+        if (toolCallId == null || !toolCallId.matches("[a-zA-Z0-9_-]{1,96}")) {
+            throw new IllegalArgumentException("缺少工具调用编号");
+        }
+        try {
+            requests.claimCard(userId, id, hash, payload, expires, messageId, toolCallId, json.writeValueAsString(card));
+            return json.readValue(requests.lockedSummary(userId, messageId, toolCallId), HotelBookingDraftVO.class);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("报价摘要无效", ex);
+        }
     }
 
     @Override
@@ -213,6 +234,7 @@ public class HotelOrderServiceImpl implements IHotelOrderService {
     private String placeOrder(CreateHotelOrderRequest hotelOrderDTO, Long userId, String requestId) {
         verifyQuote(hotelOrderDTO);
         var params = priceSignatureService.parseParams(hotelOrderDTO.getRawData());
+        if (!requestId.equals(params.get("requestId"))) throw new InvalidSignatureException("报价编号不符");
         Long roomTypeId = Long.valueOf(params.get("roomId"));
         BigDecimal price = roomMapper.lockBookablePrice(roomTypeId);
         Long hotelId = roomMapper.selectHotelIdByRoomTypeId(roomTypeId);

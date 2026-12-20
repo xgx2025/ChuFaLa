@@ -29,8 +29,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
-import org.springframework.ai.chat.memory.MessageWindowChatMemory;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -162,14 +160,14 @@ class PlanHistoryResultTest {
         var tools = new ChatTools(streams, new OrderTools(), new AttractionTools(),
                 new UserInfoTools(), new HotelInfoTools(), new TimeTools());
         var engine = new JavaChatEngine(Map.of("qwen", ChatClient.create(model)),
-                MessageChatMemoryAdvisor.builder(MessageWindowChatMemory.builder().build()).build(), tools);
+                tools);
         setField(controller, "chats", new ChatService(engine, new ModelPolicy(null), history, conversations,
                 null, null, streams));
         var chat = new ChatRequest();
         chat.setConversationId("41");
         chat.setMessage("住哪，预算还缺什么？");
         chat.setPlanId("1");
-        assertThrows(ResourceNotFoundException.class, () -> controller.chat(chat));
+        assertEquals(404, controller.chat(chat).getStatusCode().value());
         verifyNoInteractions(streams, conversations);
         chat.setPlanId(saved.getPlanId());
         assertEquals("42", controller.chat(chat).getHeaders().getFirst("X-Message-Id"));

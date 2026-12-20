@@ -49,9 +49,10 @@ class ChatSafetyTest {
                 .thenReturn(Map.of("data", "price", "signature", "signature"));
         var summary = new HotelBookingDraftVO("draft-1", "1", "8", "双床",
                 date, date.plusDays(1), 1, BigDecimal.TEN, 1000L);
-        when(orders.createDraft(any(), eq(7L))).thenReturn(summary);
+        when(orders.createChatDraft(any(), eq(7L), eq(42L), anyString())).thenReturn(summary);
         var stream = mock(ChatStreamManager.class);
-        var callbacks = BoundedToolCallback.wrap(stream, "msg", tools);
+        when(stream.belongsTo("42", 7L)).thenReturn(true);
+        var callbacks = BoundedToolCallback.wrap(stream, "42", tools);
         var callback = Arrays.stream(callbacks)
                 .filter(t -> t.getToolDefinition().name().equals("prepareHotelBooking")).findFirst().orElseThrow();
         var data = callback.call("""
@@ -61,7 +62,7 @@ class ChatSafetyTest {
         Assertions.assertTrue(data.contains("2030-01-01"));
         Assertions.assertTrue(data.contains("2030-01-02"));
         Assertions.assertFalse(data.contains("13800000000"));
-        verify(stream).publish("msg", "bookingDraft", data);
+        verify(stream).publish("42", "bookingDraft", data);
         verify(orders, never()).createHotelOrder(any(), any());
         verify(orders, never()).confirmDraft(any(), any());
         var controller = new HotelOrderController();
@@ -86,6 +87,14 @@ class ChatSafetyTest {
         else Assertions.assertThrows(RuntimeException.class, () -> service.confirmDraft("draft", user));
         verifyNoInteractions(stock);
         verify(requests, never()).complete(any(), any(), any());
+    }
+
+    @Test
+    void chatMultipartLimitDoesNotRaiseAvatarLimit() {
+        var uploads = new com.hope.chufala.service.impl.UserServiceImpl();
+        var avatar = new org.springframework.mock.web.MockMultipartFile("file", new byte[1024 * 1024 + 1]);
+        Assertions.assertThrows(com.hope.chufala.common.exception.user.UploadFailException.class,
+                () -> uploads.uploadAvatar(avatar));
     }
 
     @Test

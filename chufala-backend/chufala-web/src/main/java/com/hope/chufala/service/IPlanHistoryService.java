@@ -50,5 +50,9 @@ public interface IPlanHistoryService {
      * @param userId 用户 ID
      * @return 规划内容摘要
      */
-    String getPlanContentById(Long id, Long userId);
+    default String getPlanContentById(Long id, Long userId) {
+        return getPlanContentById(id, userId, "");
+    }
+
+    String getPlanContentById(Long id, Long userId, String question);
 }

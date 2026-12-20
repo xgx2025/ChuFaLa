@@ -5,7 +5,7 @@
       <div>酒店编号 {{ draft.hotelId }} · {{ draft.roomCount }} 间</div>
       <div class="stay"><span>{{ draft.checkIn }} 入住</span><span>{{ draft.checkOut }} 退房</span></div>
       <b>合计 ¥{{ draft.totalPrice.toFixed(2) }}</b>
-      <p v-if="draft.orderId" role="status">待支付订单 {{ draft.orderId }}</p>
+      <p v-if="draft.orderId" role="status">已创建订单 {{ draft.orderId }}</p>
       <p v-else-if="draft.invalid">报价不可用，请重新询价</p>
       <p v-else-if="now >= draft.expiresAt && !draft.retry && !draft.submitting">报价已过期，请重新询价</p>
       <template v-else>

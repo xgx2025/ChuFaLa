@@ -15,7 +15,7 @@ const vite = await createServer({
 after(() => vite.close())
 setActivePinia(createPinia())
 const { readSse } = await vite.ssrLoadModule('/src/utils/sse.ts')
-const { streamReply, followChatStream } = await vite.ssrLoadModule('/src/utils/chatStream.ts')
+const { restoreDrafts, streamReply, followChatStream } = await vite.ssrLoadModule('/src/utils/chatStream.ts')
 const { lastTravelDate, validatePlan, budgetLabel, budgetComparison } = await vite.ssrLoadModule('/src/utils/plan.ts')
 const { useTokenStore } = await vite.ssrLoadModule('/src/stores/token.ts')
 useTokenStore().accessToken = 'offline'
@@ -102,8 +102,37 @@ test('只续订原消息，游标在消费后推进，重复增量不重复拼�
   assert.deepEqual(seen, ['ready', '1', 'delta甲', '2', 'delta乙', '3', 'complete', '4'])
 })
 
+test('历史卡片保留已确认的订单，重放不会覆盖或新增卡片', async () => {
+  const draft = JSON.parse(fixture('tools.json')).bookingDraft
+  const order = { ...draft, orderId: '9007199254740993' }
+  const reply = { drafts: restoreDrafts([JSON.stringify(draft), order, draft, {}, null]) }
+  await streamReply('1', fragmented(fixture('draft.sse')), reply, () => {}, new AbortController().signal)
+  assert.deepEqual(reply.drafts, [order])
+})
+
+test('刷新时流已失效，保留数据库部分回复', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 404 }))
+  const reply = { content: '已存片段' }
+  await assert.rejects(streamReply('1', null, reply, () => {}, new AbortController().signal), /404/)
+  assert.equal(reply.content, '已存片段')
+  assert.equal(fetch.mock.callCount(), 1)
+})
+
+test('刷新从已消费位置继续，历史快照超前时不重复拼接', async t => {
+  const seen = []
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    assert.equal(options.headers['Last-Event-ID'], '2')
+    return fragmented('id:3\nevent:delta\ndata:乙\n\nid:4\nevent:complete\ndata:""\n\n')
+  })
+  const reply = { content: '甲乙' }
+  await streamReply('1', null, reply, () => {}, new AbortController().signal,
+    { cursor: '2', characters: 1 }, position => seen.push(position))
+  assert.equal(reply.content, '甲乙')
+  assert.deepEqual(seen, [{ cursor: '3', characters: 2 }, { cursor: '4', characters: 2 }])
+})
+
 test('无权限或过期时停止重试', async () => {
-  for (const status of [401, 403, 404]) {
+  for (const status of [401, 403, 404, 410, 429, 503]) {
     await assert.rejects(followChatStream('5', new Response('', { status }), { onEvent() {} }), new RegExp(String(status)))
   }
 })

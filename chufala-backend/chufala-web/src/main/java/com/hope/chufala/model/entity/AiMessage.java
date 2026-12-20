@@ -7,6 +7,9 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
+import java.util.List;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import com.hope.chufala.model.vo.HotelBookingDraftVO;
 
 /**
  * AI 对话消息实体，对应 ai_message 表。
@@ -30,6 +33,9 @@ public class AiMessage {
     /** 消息内容 */
     private String content;
     private String generationStatus;
+    @TableField(exist = false)
+    private List<Card> drafts;
+    public record Card(@JsonUnwrapped HotelBookingDraftVO summary, String orderId) {}
     /** 创建时间 */
     private LocalDateTime createTime;
 }

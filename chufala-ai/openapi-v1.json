@@ -263,6 +263,132 @@
           }
         ]
       }
+    },
+    "/internal/v1/chat/stream": {
+      "post": {
+        "summary": "Chat Stream",
+        "operationId": "chat_stream_internal_v1_chat_stream_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Chat"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "One event per NDJSON line",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/Event",
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/internal/v1/chat/result": {
+      "post": {
+        "summary": "Chat Result",
+        "operationId": "chat_result_internal_v1_chat_result_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToolResult"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/internal/v1/chat/stop": {
+      "post": {
+        "summary": "Stop Chat",
+        "operationId": "stop_chat_internal_v1_chat_stop_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatExecution"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -710,6 +836,123 @@
         ],
         "title": "Candidates"
       },
+      "Chat": {
+        "properties": {
+          "messageId": {
+            "type": "string",
+            "pattern": "^[0-9]{1,19}$",
+            "title": "Messageid"
+          },
+          "attempt": {
+            "type": "integer",
+            "maximum": 2.0,
+            "minimum": 1.0,
+            "title": "Attempt"
+          },
+          "grant": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "title": "Grant"
+          },
+          "model": {
+            "type": "string",
+            "enum": [
+              "qwen",
+              "deepseek",
+              "doubao"
+            ],
+            "title": "Model"
+          },
+          "deadlineMs": {
+            "type": "integer",
+            "title": "Deadlinems"
+          },
+          "question": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Question"
+          },
+          "tripContext": {
+            "type": "string",
+            "maxLength": 32000,
+            "title": "Tripcontext"
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Summary"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/Turn"
+            },
+            "type": "array",
+            "maxItems": 14,
+            "title": "History"
+          },
+          "images": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "title": "Images"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/Function"
+            },
+            "type": "array",
+            "maxItems": 16,
+            "title": "Tools"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "messageId",
+          "attempt",
+          "grant",
+          "model",
+          "deadlineMs",
+          "question",
+          "tripContext",
+          "summary",
+          "history",
+          "images",
+          "tools"
+        ],
+        "title": "Chat"
+      },
+      "ChatExecution": {
+        "properties": {
+          "messageId": {
+            "type": "string",
+            "pattern": "^[0-9]{1,19}$",
+            "title": "Messageid"
+          },
+          "attempt": {
+            "type": "integer",
+            "maximum": 2.0,
+            "minimum": 1.0,
+            "title": "Attempt"
+          },
+          "grant": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "title": "Grant"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "messageId",
+          "attempt",
+          "grant"
+        ],
+        "title": "ChatExecution"
+      },
       "Distances": {
         "properties": {
           "method": {
@@ -749,6 +992,63 @@
           "error"
         ],
         "title": "ErrorResponse"
+      },
+      "Event": {
+        "properties": {
+          "messageId": {
+            "type": "string",
+            "pattern": "^[0-9]{1,19}$",
+            "title": "Messageid"
+          },
+          "attempt": {
+            "type": "integer",
+            "maximum": 2.0,
+            "minimum": 1.0,
+            "title": "Attempt"
+          },
+          "grant": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "title": "Grant"
+          },
+          "sequence": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Sequence"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "delta",
+              "toolCall",
+              "complete",
+              "failed"
+            ],
+            "title": "Type"
+          },
+          "payload": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/components/schemas/ToolCall"
+              }
+            ],
+            "title": "Payload"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "messageId",
+          "attempt",
+          "grant",
+          "sequence",
+          "type",
+          "payload"
+        ],
+        "title": "Event"
       },
       "Execution": {
         "properties": {
@@ -800,6 +1100,32 @@
           "nighttemp"
         ],
         "title": "Forecast"
+      },
+      "Function": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_]{1,64}$",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "parameters": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Parameters"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "parameters"
+        ],
+        "title": "Function"
       },
       "HTTPValidationError": {
         "properties": {
@@ -1227,6 +1553,95 @@
           "missing"
         ],
         "title": "Stays"
+      },
+      "ToolCall": {
+        "properties": {
+          "toolCallId": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{1,96}$",
+            "title": "Toolcallid"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "arguments": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Arguments"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "toolCallId",
+          "name",
+          "arguments"
+        ],
+        "title": "ToolCall"
+      },
+      "ToolResult": {
+        "properties": {
+          "messageId": {
+            "type": "string",
+            "pattern": "^[0-9]{1,19}$",
+            "title": "Messageid"
+          },
+          "attempt": {
+            "type": "integer",
+            "maximum": 2.0,
+            "minimum": 1.0,
+            "title": "Attempt"
+          },
+          "grant": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "title": "Grant"
+          },
+          "toolCallId": {
+            "type": "string",
+            "title": "Toolcallid"
+          },
+          "result": {
+            "type": "string",
+            "maxLength": 100000,
+            "title": "Result"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "messageId",
+          "attempt",
+          "grant",
+          "toolCallId",
+          "result"
+        ],
+        "title": "ToolResult"
+      },
+      "Turn": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "title": "Role"
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Content"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "role",
+          "content"
+        ],
+        "title": "Turn"
       },
       "Usage": {
         "properties": {

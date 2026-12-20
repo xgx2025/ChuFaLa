@@ -8,11 +8,13 @@ from typing import Annotated
 import httpx
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from chufala_ai.api.advance import Advance, Advanced, Execution
+from chufala_ai.api.chat import Chat, ChatExecution, Event, ToolResult
 from chufala_ai.api.contracts import ErrorResponse, SelectionRequest, SelectionResponse, Usage
+from chufala_ai.assistant.chat import Session
 from chufala_ai.core.settings import Settings
 from chufala_ai.models.deepseek import DeepSeek, SelectionFailure
 from chufala_ai.planning.selection import select_attractions
@@ -22,10 +24,15 @@ from chufala_ai.prompts import attractions_v1
 logger = logging.getLogger("uvicorn.error.selection")
 
 
+class ChatStreamResponse(StreamingResponse):
+    media_type = "application/x-ndjson"
+
+
 def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         async with httpx.AsyncClient(transport=transport, trust_env=False) as http:
+            app.state.http = http
             app.state.model = DeepSeek(settings, http) if settings.ready else None
             yield
 
@@ -95,7 +102,8 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
 
     def authorized(auth: HTTPAuthorizationCredentials | None) -> bool:
         return bool(
-            auth
+            settings.service_token
+            and auth
             and secrets.compare_digest(auth.credentials.encode(), settings.service_token.encode())
         )
 
@@ -168,6 +176,79 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
                 usage.outputTokens,
                 failure,
             )
+
+    chats: dict[tuple[str, int, str], Session] = {}
+    closed: set[tuple[str, int, str]] = set()
+
+    def end(key: tuple[str, int, str]):
+        if key not in closed:
+            closed.add(key)
+            asyncio.get_running_loop().call_later(310, closed.discard, key)
+
+    @app.post(
+        "/internal/v1/chat/stream",
+        response_class=ChatStreamResponse,
+        responses={
+            200: {
+                "model": Event,
+                "description": "One event per NDJSON line",
+                "content": {"application/x-ndjson": {"schema": {"type": "object"}}},
+            }
+        },
+    )
+    async def chat_stream(
+        payload: Chat,
+        auth: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
+    ):
+        if not authorized(auth):
+            return JSONResponse({"error": "unauthorized"}, 401)
+        key = (payload.messageId, payload.attempt, payload.grant)
+        if key in chats or key in closed or payload.deadlineMs <= time.time() * 1000:
+            return JSONResponse({"error": "inactive"}, 409)
+        try:
+            settings.chat_provider(payload.model)
+        except ValueError:
+            return JSONResponse({"error": "not_configured"}, 503)
+        session = chats[key] = Session(payload)
+
+        async def lines():
+            try:
+                async for line in session.stream(app.state.http, settings):
+                    yield line
+            finally:
+                chats.pop(key, None)
+                end(key)
+
+        return ChatStreamResponse(lines())
+
+    @app.post("/internal/v1/chat/result")
+    async def chat_result(
+        payload: ToolResult,
+        auth: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
+    ):
+        if not authorized(auth):
+            return JSONResponse({"error": "unauthorized"}, 401)
+        session = chats.get((payload.messageId, payload.attempt, payload.grant))
+        future = (
+            session.pending.get(payload.toolCallId) if session and not session.stopped else None
+        )
+        if not future or future.done():
+            return JSONResponse({"error": "inactive"}, 409)
+        future.set_result(payload.result)
+        return {"status": "accepted"}
+
+    @app.post("/internal/v1/chat/stop")
+    async def stop_chat(
+        payload: ChatExecution,
+        auth: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
+    ):
+        if not authorized(auth):
+            return JSONResponse({"error": "unauthorized"}, 401)
+        key = (payload.messageId, payload.attempt, payload.grant)
+        end(key)
+        if session := chats.get(key):
+            session.stop()
+        return {"status": "stopped"}
 
     return app
 

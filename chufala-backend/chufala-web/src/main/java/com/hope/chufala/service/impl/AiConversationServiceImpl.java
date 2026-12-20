@@ -7,6 +7,16 @@ import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.hope.chufala.common.exception.ResourceNotFoundException;
 import com.hope.chufala.mapper.AiConversationMapper;
 import com.hope.chufala.mapper.AiMessageMapper;
+import com.hope.chufala.mapper.HotelBookingRequestMapper;
+import com.hope.chufala.mapper.SpringAiChatMemoryMapper;
+import com.hope.chufala.infra.stream.ChatStreamManager;
+import com.hope.chufala.model.entity.SpringAiChatMemory;
+import com.hope.chufala.model.vo.HotelBookingDraftVO;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Collections;
 import com.hope.chufala.model.entity.AiConversation;
 import com.hope.chufala.model.entity.AiMessage;
 import com.hope.chufala.service.IAiConversationService;
@@ -33,6 +43,14 @@ public class AiConversationServiceImpl implements IAiConversationService {
     private AiConversationMapper aiConversationMapper;
     @Autowired
     private AiMessageMapper aiMessageMapper;
+    @Autowired
+    private HotelBookingRequestMapper bookings;
+    @Autowired
+    private SpringAiChatMemoryMapper memory;
+    @Autowired
+    private ObjectMapper json;
+    @Autowired
+    private ChatStreamManager streams;
 
 
     /**
@@ -140,6 +158,23 @@ public class AiConversationServiceImpl implements IAiConversationService {
         finish(messageId, content, "CANCELLED");
     }
 
+    @Override
+    public void savePartial(String messageId, String content) {
+        if (aiMessageMapper.update(null, new UpdateWrapper<AiMessage>().eq("id", Long.valueOf(messageId))
+                .eq("role", "assistant").eq("generation_status", "GENERATING").set("content", content)) != 1) {
+            throw new IllegalStateException("消息已结束");
+        }
+    }
+
+    @Override
+    public List<AiMessage> recent(Long conversationId, Long userId) {
+        requireConversationOwner(conversationId, userId);
+        var rows = aiMessageMapper.selectList(new QueryWrapper<AiMessage>().eq("conversation_id", conversationId)
+                .orderByDesc("create_time", "id").last("LIMIT 48"));
+        Collections.reverse(rows);
+        return rows;
+    }
+
     private void finish(String messageId, String content, String status) {
         var change = new UpdateWrapper<AiMessage>().eq("id", Long.valueOf(messageId))
                 .eq("role", "assistant").eq("generation_status", "GENERATING")
@@ -149,8 +184,14 @@ public class AiConversationServiceImpl implements IAiConversationService {
 
     @Scheduled(fixedDelay = 60000)
     public void expireInterruptedMessages() {
-        aiMessageMapper.update(null, new UpdateWrapper<AiMessage>().eq("generation_status", "GENERATING")
-                .lt("create_time", LocalDateTime.now().minusMinutes(6)).set("generation_status", "FAILED"));
+        for (var message : aiMessageMapper.selectList(new QueryWrapper<AiMessage>()
+                .eq("generation_status", "GENERATING").lt("create_time", LocalDateTime.now().minusMinutes(6))
+                .last("LIMIT 100"))) {
+            if (aiMessageMapper.update(null, new UpdateWrapper<AiMessage>().eq("id", message.getId())
+                    .eq("generation_status", "GENERATING").set("generation_status", "FAILED")) == 1) {
+                streams.interrupted(message.getId().toString());
+            }
+        }
     }
 
 
@@ -175,11 +216,19 @@ public class AiConversationServiceImpl implements IAiConversationService {
      * @param userId 用户 ID
      */
     @Override
+    @Transactional
     public void deleteConversationById(Long id, Long userId) {
         UpdateWrapper<AiConversation> updateWrapper = new UpdateWrapper<>();
         updateWrapper.eq("id", id).eq("user_id", userId).eq("is_deleted", 0).set("is_deleted", 1);
         if (aiConversationMapper.update(null, updateWrapper) != 1) {
             throw new ResourceNotFoundException("会话不存在");
+        }
+        memory.delete(new QueryWrapper<SpringAiChatMemory>()
+                .eq("conversation_id", id.toString()));
+        for (var row : aiMessageMapper.selectList(new QueryWrapper<AiMessage>()
+                .select("id").eq("conversation_id", id).eq("role", "assistant")
+                .gt("create_time", LocalDateTime.now().minusHours(3)))) {
+            streams.forget(row.getId().toString());
         }
     }
 
@@ -195,8 +244,22 @@ public class AiConversationServiceImpl implements IAiConversationService {
         requireConversationOwner(id, userId);
         QueryWrapper<AiMessage> queryWrapper = new QueryWrapper<>();
         queryWrapper.eq("conversation_id", id);
-        queryWrapper.orderByAsc("create_time");
-        return aiMessageMapper.selectList(queryWrapper);
+        queryWrapper.orderByAsc("create_time", "id");
+        var messages = aiMessageMapper.selectList(queryWrapper);
+        var index = new HashMap<Long, AiMessage>();
+        for (var message : messages) index.put(message.getId(), message);
+        for (var card : bookings.cards(userId, id)) {
+            var message = index.get(card.messageId());
+            if (message == null) continue;
+            try {
+                var draft = json.readValue(card.summary(), HotelBookingDraftVO.class);
+                if (message.getDrafts() == null) message.setDrafts(new ArrayList<>());
+                message.getDrafts().add(new AiMessage.Card(draft, card.orderId()));
+            } catch (JsonProcessingException ex) {
+                throw new IllegalStateException("报价摘要无效", ex);
+            }
+        }
+        return messages;
     }
 
     /**

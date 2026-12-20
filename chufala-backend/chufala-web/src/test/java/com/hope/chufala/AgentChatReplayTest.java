@@ -1,6 +1,5 @@
 package com.hope.chufala;
 
-import com.hope.chufala.common.exception.ResourceNotFoundException;
 import com.hope.chufala.common.util.ThreadLocalUtils;
 import com.hope.chufala.controller.AgentController;
 import com.hope.chufala.infra.stream.ChatStreamManager;
@@ -11,7 +10,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.*;
 
 class AgentChatReplayTest {
@@ -27,7 +26,7 @@ class AgentChatReplayTest {
         claims.put("userId", 7L);
         ThreadLocalUtils.set(claims);
         try {
-            assertSame(emitter, controller.subscribeChat("42", "3"));
+            assertSame(emitter, controller.subscribeChat("42", "3").getBody());
             verify(streams).subscribe("42", "3");
         } finally {
             ThreadLocalUtils.remove();
@@ -43,8 +42,7 @@ class AgentChatReplayTest {
         claims.put("userId", 8L);
         ThreadLocalUtils.set(claims);
         try {
-            assertThrows(ResourceNotFoundException.class,
-                    () -> controller.subscribeChat("42", "3"));
+            assertEquals(404, controller.subscribeChat("42", "3").getStatusCode().value());
             verify(streams, never()).subscribe(anyString(), any());
         } finally {
             ThreadLocalUtils.remove();

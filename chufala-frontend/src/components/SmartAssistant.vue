@@ -71,7 +71,7 @@ import DOMPurify from 'dompurify';
 import { getChatMessagesService, sendChatStream } from '@/api/agent';
 import ReplyDetails from '@/components/ReplyDetails.vue';
 import { useChatReply } from '@/utils/useChatReply';
-import type { AssistantReply } from '@/utils/chatStream';
+import { restoreDrafts, type AssistantReply } from '@/utils/chatStream';
 
 const md = new MarkdownIt({
   html: true,
@@ -154,8 +154,9 @@ const processMessage = async (text: string) => {
     isTyping.value = false;
     isStreaming.value = true;
     await consume({ conversationId: nextConversationId, messageId }, reply, response);
-  } catch {
-    messages.value[index]!.content = '抱歉，遇到了一些问题，请稍后再试。';
+  } catch (error) {
+    messages.value[index]!.content = error instanceof Error && /HTTP (429|503)/.test(error.message)
+      ? '服务繁忙，请稍后重试' : '暂时无法回复，请稍后再试。';
     messages.value[index]!.generationStatus = 'FAILED';
   } finally {
     isTyping.value = false;
@@ -171,7 +172,8 @@ onMounted(async () => {
     const result = await getChatMessagesService(saved.conversationId);
     conversationId.value = saved.conversationId;
     messages.value = result.data.map((msg: Message & { role: string }) => ({
-      type: msg.role, content: msg.content || '', id: msg.id, generationStatus: msg.generationStatus
+      type: msg.role, content: msg.content || '', id: msg.id, generationStatus: msg.generationStatus,
+      drafts: restoreDrafts(msg.drafts)
     }));
     const reply = messages.value.find(msg => msg.id === saved.messageId);
     if (reply && saved.messageId) {

@@ -51,6 +51,10 @@ public interface IAiConversationService {
      */
     void updateAssistantMessageContent(String messageId, String content, boolean isComplete);
 
+    void savePartial(String messageId, String content);
+
+    List<AiMessage> recent(Long conversationId, Long userId);
+
     void cancelAssistantMessage(String messageId, String content);
 
     /**

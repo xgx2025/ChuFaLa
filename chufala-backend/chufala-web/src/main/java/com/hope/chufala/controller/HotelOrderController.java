@@ -50,7 +50,12 @@ public class HotelOrderController {
         return Result.ok(orderId);
     }
 
-    public record Confirmation(boolean confirmed) {}
+    public record Confirmation(boolean confirmed) {
+        @com.fasterxml.jackson.annotation.JsonCreator(mode = com.fasterxml.jackson.annotation.JsonCreator.Mode.DELEGATING)
+        public static Confirmation from(com.fasterxml.jackson.databind.JsonNode body) {
+            return new Confirmation(body.path("confirmed").isBoolean() && body.get("confirmed").booleanValue());
+        }
+    }
 
     @PostMapping("/drafts/{draftId}/confirm")
     public Result confirmDraft(@PathVariable String draftId, @RequestBody Confirmation confirmation) {

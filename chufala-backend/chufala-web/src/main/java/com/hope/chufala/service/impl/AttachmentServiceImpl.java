@@ -1,6 +1,6 @@
 package com.hope.chufala.service.impl;
 
-import cn.hutool.core.lang.Snowflake;
+import cn.hutool.core.util.IdUtil;
 import com.hope.chufala.model.entity.Attachment;
 import com.hope.chufala.model.entity.UploadedFile;
 import com.hope.chufala.mapper.AttachmentMapper;
@@ -28,9 +28,8 @@ public class AttachmentServiceImpl implements IAttachmentService {
      */
     @Override
     public void saveAttachmentInfo(Long messageId, UploadedFile file) {
-        Snowflake snowflake = new Snowflake(1, 1);
         Attachment attachment = new Attachment();
-        attachment.setId(snowflake.nextId());
+        attachment.setId(IdUtil.getSnowflake().nextId());
         attachment.setMessageId(messageId);
         attachment.setFileName(file.getFileName());
         attachment.setFileType(file.getFileType());

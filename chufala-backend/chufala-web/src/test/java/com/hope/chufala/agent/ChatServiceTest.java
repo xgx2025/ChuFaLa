@@ -37,8 +37,8 @@ class ChatServiceTest {
         assertEquals("deepseek", policy.chat(7L, "deepseek", false));
         assertEquals("doubao", policy.chat(7L, "deepseek", true));
         assertThrows(IllegalArgumentException.class, () -> policy.chat(7L, "zhipu", false));
-        assertThrows(IllegalStateException.class, () -> new JavaChatEngine(Map.of(), null, null)
-                .stream(new ChatEngine.Request(7L, "1", "2", "qwen", "test", List.of())));
+        assertThrows(IllegalStateException.class, () -> new JavaChatEngine(Map.of(), null)
+                .stream(new ChatEngine.Request(7L, "1", "2", "qwen", "test", List.of(), ChatContext.from(List.of(), ""), 0)));
     }
 
     @Test
@@ -50,6 +50,94 @@ class ChatServiceTest {
         assertTrue(names.contains("findAttractionByCity"));
         assertTrue(names.contains("getHotelRoomsByHotelId"));
         assertTrue(names.stream().noneMatch(name -> name.matches("(?i).*(confirm|pay|refund|createOrder|stock).*")));
+    }
+
+    @Test
+    void onlyCompletePairsEnterWindowAndBoundedSummary() {
+        var rows = new java.util.ArrayList<com.hope.chufala.model.entity.AiMessage>();
+        for (int index = 0; index < 24; index++) {
+            var item = new com.hope.chufala.model.entity.AiMessage();
+            item.setRole(index % 2 == 0 ? "user" : "assistant");
+            item.setContent("row-" + index + ".");
+            item.setGenerationStatus(index == 19 ? "FAILED" : index == 21 ? "CANCELLED"
+                    : index == 23 ? "GENERATING" : "COMPLETED");
+            rows.add(item);
+        }
+        var context = ChatContext.from(rows, "旧行程");
+        assertEquals(14, context.history().size());
+        assertEquals("row-4.", context.history().get(0).content());
+        assertEquals("row-17.", context.history().get(13).content());
+        assertTrue(context.summary().contains("row-3."));
+        assertFalse(context.summary().contains("row-4."));
+        assertEquals("旧行程", context.tripContext());
+    }
+
+    @Test
+    void invalidInputNeverStartsGeneration() {
+        var chat = new ChatRequest();
+        chat.setMessage("字".repeat(4001));
+        assertThrows(IllegalArgumentException.class, () -> chats.chat(7L, chat));
+        chat.setMessage("图片");
+        for (var ids : List.of(List.of("1", "1"), List.of("1","2","3","4"), List.of("x"))) {
+            chat.setFileIds(ids);
+            assertThrows(IllegalArgumentException.class, () -> chats.chat(7L, chat));
+        }
+        verifyNoInteractions(conversations, files, streams, engine);
+    }
+
+    @Test
+    void callbackAuthorityAndQuotaAreShared() {
+        var tools = new ChatTools(streams, new OrderTools(), new AttractionTools(),
+                new UserInfoTools(), new HotelInfoTools(), new TimeTools());
+        var callbacks = Arrays.stream(tools.forMessage("42")).collect(java.util.stream.Collectors.toMap(
+                cb -> cb.getToolDefinition().name(), cb -> cb));
+        var time = callbacks.get("getCurrentTime");
+        var auth = new org.springframework.ai.chat.model.ToolContext(Map.of("userId", 7L));
+        assertThrows(RuntimeException.class, () -> time.call("{}"));
+        assertThrows(IllegalStateException.class, () -> time.call("{}", auth));
+        when(streams.belongsTo("42", 7L)).thenReturn(true);
+        assertThrows(IllegalStateException.class, () -> time.call("{}",
+                new org.springframework.ai.chat.model.ToolContext(Map.of("userId", 7L, "deadlineMs", 1L))));
+        for (int i = 0; i < 8; i++) assertNotNull(time.call("{}", auth));
+        assertThrows(IllegalStateException.class, () -> callbacks.get("prepareHotelBooking").call("{}", auth));
+        verify(streams, never()).publish(any(), any(), any());
+    }
+
+    @Test
+    void idleAndOverallTimeoutCancelTheSource() {
+        var shortWait = java.time.Duration.ofMillis(100);
+        var longWait = java.time.Duration.ofSeconds(3);
+        for (boolean idle : List.of(true, false)) {
+            var cancelled = new java.util.concurrent.atomic.AtomicBoolean();
+            var source = idle ? Flux.<String>never()
+                    : Flux.interval(java.time.Duration.ofMillis(10)).map(i -> "x");
+            var failure = assertThrows(RuntimeException.class, () -> ChatService.limited(
+                    source.doOnCancel(() -> cancelled.set(true)),
+                    idle ? shortWait : longWait, idle ? longWait : shortWait).blockLast(longWait));
+            assertInstanceOf(java.util.concurrent.TimeoutException.class, reactor.core.Exceptions.unwrap(failure));
+            assertTrue(cancelled.get());
+        }
+    }
+
+    @Test
+    void explicitCancellationStopsTheModelBeforePublishingTerminal() {
+        var chat = request();
+        var stopped = new java.util.concurrent.atomic.AtomicBoolean();
+        when(engine.stream(any())).thenReturn(Flux.<String>never().doOnCancel(() -> stopped.set(true)));
+        when(streams.isCancelled("2")).thenReturn(true);
+        chats.chat(7L, chat);
+        verify(streams, timeout(5000)).publish(eq("2"), eq("cancelled"), anyString());
+        assertTrue(stopped.get());
+        verify(conversations).cancelAssistantMessage("2", "");
+    }
+
+    @Test
+    void overlongReplyCannotComplete() {
+        var chat = request();
+        when(engine.stream(any())).thenReturn(Flux.just("字".repeat(32001)));
+        chats.chat(7L, chat);
+        verify(streams, timeout(5000)).publish(eq("2"), eq("failed"), anyString());
+        verify(streams, never()).publish(eq("2"), eq("complete"), anyString());
     }
 
     private ChatRequest request() {
@@ -69,7 +157,8 @@ class ChatServiceTest {
         var image = new UploadedFile();
         when(files.getFilesByIds(List.of("5"), 7L)).thenReturn(List.of(image));
         assertTrue(chats.chat(7L, chat).isPresent());
-        verify(engine).stream(new ChatEngine.Request(7L, "1", "2", "doubao", "看图", List.of(image)));
+        verify(engine).stream(argThat(req -> req.userId() == 7L && "doubao".equals(req.model())
+                && req.question().equals("看图") && req.files().equals(List.of(image))));
         verify(streams, timeout(5000)).release(eq(7L), anyString());
         var order = inOrder(streams, conversations);
         order.verify(streams).publish("2", "delta", "回答");

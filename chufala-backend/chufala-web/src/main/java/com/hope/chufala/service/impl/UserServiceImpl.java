@@ -200,6 +200,8 @@ public class UserServiceImpl implements IUserService {
             if(avatar == null){
                 throw new UploadFailException("头像不能为空");
             }
+            // 聊天附件需要放宽 Servlet 的共享上限，头像仍沿用原默认 1 MiB。
+            if (avatar.getSize() > 1024 * 1024) throw new UploadFailException("头像不能超过 1 MiB");
             url = aliOSSUtils.upload(avatar);
             if(url == null){
                 throw new UploadFailException("头像上传失败");

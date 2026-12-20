@@ -10,6 +10,10 @@ server:
   port: 9010
 
 spring:
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 16MB
   mvc:
     async:
       request-timeout: 240000 # 全局异步请求超时（毫秒，0 表示永不超时）
@@ -159,8 +163,11 @@ deepseek:
   url: "https://api.deepseek.com/"
   model: "deepseek-flash"
 
-# engine=python 启用六步规划。engine=java 时 selector 仅控制选点。聊天维持 Java。
+# 两个引擎独立开关，默认 Java。
 ai:
+  chat:
+    engine: ${AI_CHAT_ENGINE:java}
+    percent: ${AI_CHAT_PERCENT:100}
   planning:
     engine: ${AI_PLANNING_ENGINE:java}
     selector: ${AI_PLANNING_SELECTOR:java}

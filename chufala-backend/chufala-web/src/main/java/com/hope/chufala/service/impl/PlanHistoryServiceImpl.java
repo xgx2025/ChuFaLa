@@ -135,19 +135,38 @@ public class PlanHistoryServiceImpl implements IPlanHistoryService {
      * @return 规划内容摘要
      */
     @Override
-    public String getPlanContentById(Long id, Long userId) {
+    public String getPlanContentById(Long id, Long userId, String question) {
         var history = requireHistory(id, userId);
         var result = resultOf(history);
+        boolean details = question.isEmpty() || question.matches("(?s).*(开放|几点|时间|开门|关门|地址|在哪|位置|怎么走).*");
+        boolean prices = question.isEmpty() || question.matches("(?s).*(费用|预算|票|钱|价格|花费|多少|超支).*");
         var text = new StringBuilder().append(history.getDestination()).append("，")
                 .append(history.getStartDate()).append(" 出发，同行 ").append(history.getPeople())
                 .append(" 人，预算 ").append(history.getBudget()).append(" 元\n");
-        if (history.getPlanContent() != null) text.append(history.getPlanContent()).append('\n');
+        if (history.getPlanContent() != null && (result.getDailySchedules() == null
+                || result.getDailySchedules().stream().allMatch(d -> d.getActivities() == null || d.getActivities().isEmpty()))) {
+            text.append(history.getPlanContent()).append('\n');
+        }
+        text.append("偏好未知。");
+        if (result.getRoomCount() == null) text.append("房间数未知。\n");
         if (result.getRoomCount() != null) {
             text.append("住宿 ").append(result.getRoomCount()).append(" 间，")
                     .append(result.getCheckIn()).append(" 至 ").append(result.getCheckOut()).append('\n');
         }
         if (result.getDailySchedules() != null) {
             for (var day : result.getDailySchedules()) {
+                text.append("第").append(day.getDay()).append("天 天气 ")
+                        .append(day.getWeather() == null ? "未知" : day.getWeather());
+                if (day.getTemperature() != null) text.append(" ").append(day.getTemperature());
+                if (day.getActivities() != null) {
+                    for (var activity : day.getActivities()) {
+                        text.append(" ").append(activity.getName());
+                        if (details && activity.getAddress() != null) text.append(" 地址 ").append(activity.getAddress());
+                        if (details && activity.getOpenTime() != null) text.append(" 开放 ").append(activity.getOpenTime());
+                        if (prices && activity.getPrice() != null) text.append(" 票价 ").append(activity.getPrice()).append("元");
+                    }
+                }
+                text.append('\n');
                 if (day.getRecommendHotels() == null || day.getRecommendHotels().isEmpty()) continue;
                 text.append("第").append(day.getDay()).append("晚推荐酒店（首选在前，尚未预订）");
                 for (var hotel : day.getRecommendHotels()) {
@@ -160,7 +179,7 @@ public class PlanHistoryServiceImpl implements IPlanHistoryService {
         var summary = result.getBudgetSummary();
         if (summary != null) {
             text.append("已知费用小计 ").append(summary.getTotal()).append(" 元\n");
-            if (summary.getBreakdown() != null) {
+            if (prices && summary.getBreakdown() != null) {
                 for (var item : summary.getBreakdown()) {
                     text.append(item.getCategory()).append(" ").append(item.getAmount()).append(" 元\n");
                 }

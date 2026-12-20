@@ -18,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.Signal;
 import reactor.core.scheduler.Schedulers;
 
 /** 管理单次对话的权限、消息和流生命周期。 */
@@ -49,18 +50,18 @@ public class ChatService {
                 || planId != null && !planId.isEmpty() && !planId.matches("[0-9]{1,19}")) {
             throw new IllegalArgumentException("会话或行程编号无效");
         }
-        String finalMessage = message;
+        String tripContext = "";
         if (planId != null && !planId.isEmpty()) {
             // 如果有 planId，说明是和行程规划相关的聊天
-            String plan = planHistoryService.getPlanContentById(Long.valueOf(planId), userId);
-            finalMessage = "本轮只参考以下选中的行程。回答费用问题时说明缺项，酒店推荐不代表预订。\n"
-                    + plan + "\n基于以上行程规划，" + message;
+            String plan = planHistoryService.getPlanContentById(Long.valueOf(planId), userId, message);
+            tripContext = "本轮只参考以下选中的行程。回答费用问题时说明缺项，酒店推荐不代表预订。\n"
+                    + plan + "\n未保存的偏好和房间数按未知处理，必要时追问。本轮问题：";
         }
         String model = policy.chat(userId, chatRequest.getModel(), fileIds != null && !fileIds.isEmpty());
         String token = UUID.randomUUID().toString();
         if (!chatStreamManager.acquire(userId, token)) return Optional.empty();
         try {
-            return Optional.of(startChat(userId, token, model, conversationId, fileIds, message, finalMessage));
+            return Optional.of(startChat(userId, token, model, conversationId, fileIds, message, tripContext));
         } catch (RuntimeException ex) {
             chatStreamManager.release(userId, token);
             throw ex;
@@ -68,8 +69,9 @@ public class ChatService {
     }
 
     private Session startChat(Long userId, String token, String model, String conversationId,
-                              List<String> fileIds, String message, String finalMessage) {
+                              List<String> fileIds, String message, String tripContext) {
         List<UploadedFile> files = fileIds == null || fileIds.isEmpty() ? List.of() : aiService.getFilesByIds(fileIds, userId);
+        ChatContext context = ChatContext.from(List.of(), tripContext);
         Long messageId;
         if (conversationId == null || conversationId.isEmpty()) {
             //创建会话，并保存第一条用户消息
@@ -78,7 +80,7 @@ public class ChatService {
             messageId = result.get("messageId");
         } else {
             //已有会话ID，直接保存用户消息
-            aiConversationService.requireConversationOwner(Long.valueOf(conversationId), userId);
+            context = ChatContext.from(aiConversationService.recent(Long.valueOf(conversationId), userId), tripContext);
             messageId = aiConversationService.saveMessage(conversationId, "user", message);
         }
 
@@ -88,7 +90,7 @@ public class ChatService {
         Flux<String> output;
         try {
             output = engine.stream(new ChatEngine.Request(userId, conversationId, assistantMessageId,
-                    model, finalMessage, files));
+                    model, message, files, context, System.currentTimeMillis() + 300_000));
             chatStreamManager.create(assistantMessageId, userId, conversationId);
             emitter = chatStreamManager.subscribe(assistantMessageId, null);
         } catch (RuntimeException ex) {
@@ -99,24 +101,48 @@ public class ChatService {
         return new Session(conversationId, assistantMessageId, emitter);
     }
 
+    private static List<Signal<String>> combine(List<Signal<String>> signals) {
+        var result = new java.util.ArrayList<Signal<String>>(2);
+        var batch = new StringBuilder();
+        for (var signal : signals) {
+            if (signal.isOnNext()) batch.append(signal.get());
+        }
+        if (!batch.isEmpty()) result.add(Signal.next(batch.toString()));
+        var last = signals.get(signals.size() - 1);
+        if (!last.isOnNext()) result.add(last);
+        return result;
+    }
+
+    static Flux<String> limited(Flux<String> output, Duration idle, Duration total) {
+        return interruptOn(output.timeout(idle), Mono.delay(total).map(tick -> new TimeoutException()));
+    }
+
+    // takeUntilOther cancels upstream on a value. Sending an error on the other
+    // publisher can terminate the subscriber while leaving the model running.
+    private static Flux<String> interruptOn(Flux<String> output, Mono<Throwable> stop) {
+        return Flux.defer(() -> {
+            var reason = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+            return output.takeUntilOther(stop.onErrorResume(Mono::just).doOnNext(reason::set))
+                    .concatWith(Mono.defer(() -> reason.get() == null ? Mono.empty() : Mono.error(reason.get())));
+        });
+    }
+
     private void publish(Long userId, String token, String assistantMessageId, Flux<String> output) {
         StringBuilder contentBuilder = new StringBuilder();
         long startedAt = System.currentTimeMillis();
         AtomicBoolean firstOutput = new AtomicBoolean(true);
-        var stop = Flux.interval(Duration.ofSeconds(1)).publishOn(Schedulers.boundedElastic())
+        Mono<Throwable> stop = Flux.interval(Duration.ofSeconds(1)).publishOn(Schedulers.boundedElastic())
                 .filter(tick -> chatStreamManager.isCancelled(assistantMessageId))
-                .next().flatMap(tick -> Mono.error(new CancellationException()));
-        output
-                .timeout(Duration.ofSeconds(60))
-                .takeUntilOther(stop)
-                .takeUntilOther(Mono.delay(Duration.ofMinutes(5))
-                        .flatMap(tick -> Mono.error(new TimeoutException())))
+                .next().map(tick -> new CancellationException());
+        interruptOn(limited(output, Duration.ofSeconds(60), Duration.ofMinutes(5)), stop)
+                // Materialize errors so an immediate failure cannot drop the last buffered delta.
+                .materialize()
                 .bufferTimeout(32, Duration.ofMillis(80))
-                .map(chunks -> String.join("", chunks))
-                .filter(content -> !content.isEmpty())
+                .concatMapIterable(ChatService::combine)
                 .subscribeOn(Schedulers.boundedElastic())
                 // bufferTimeout emits on a timer worker. Redis and MySQL are blocking I/O.
                 .publishOn(Schedulers.boundedElastic())
+                .<String>dematerialize()
                 .doOnNext(content -> {
                     if (contentBuilder.length() + content.length() > 32000) throw new IllegalStateException("回复超长");
                     if (firstOutput.compareAndSet(true, false)) {
@@ -124,6 +150,7 @@ public class ChatService {
                                 assistantMessageId, System.currentTimeMillis() - startedAt);
                     }
                     contentBuilder.append(content);
+                    aiConversationService.savePartial(assistantMessageId, contentBuilder.toString());
                     chatStreamManager.publish(assistantMessageId, "delta", content);
                 })
                 .doFinally(signal -> chatStreamManager.release(userId, token))

@@ -27,6 +27,11 @@ export interface AssistantReply {
   notice?: string
 }
 
+export interface ChatPosition {
+  cursor: string
+  characters: number
+}
+
 export interface ChatStreamHandlers {
   onEvent: (event: ChatStreamEvent, data: string) => void
   onCursor?: (id: string) => void
@@ -49,6 +54,20 @@ export function parseDraft(raw: string): BookingDraft | undefined {
         !Number.isSafeInteger(expiresAt)) return
     return { draftId, hotelId, roomTypeId, roomType, checkIn, checkOut, roomCount, totalPrice, expiresAt }
   } catch { return }
+}
+
+/** 历史消息可带已确认的订单号。只信任接口返回的摘要，正文没有生成卡片的权限。 */
+export function restoreDrafts(rows: unknown): BookingDraft[] {
+  const cards = new Map<string, BookingDraft>()
+  if (Array.isArray(rows)) {
+    for (const row of rows) {
+      const draft = parseDraft(typeof row === 'string' ? row : JSON.stringify(row))
+      if (!draft) continue
+      if (typeof row?.orderId === 'string' && /^\d+$/.test(row.orderId)) draft.orderId = row.orderId
+      if (draft.orderId || !cards.has(draft.draftId)) cards.set(draft.draftId, draft)
+    }
+  }
+  return [...cards.values()]
 }
 
 export async function followChatStream(
@@ -92,7 +111,7 @@ export async function followChatStream(
       if (terminal) return
     } catch (error) {
       if (signal?.aborted) return
-      if (response && [401, 403, 404, 429].includes(response.status)) throw error
+      if (response && [400, 401, 403, 404, 410, 429, 503].includes(response.status)) throw error
     }
     response = null
     retries = previous === cursor ? retries + 1 : 0
@@ -104,21 +123,27 @@ export async function followChatStream(
 /** 两个入口使用相同的终态和草稿处理。只合并文字刷新，不延迟确认卡和终态。 */
 export async function streamReply(
   messageId: string, response: Response | null, reply: AssistantReply,
-  scroll: () => void, signal: AbortSignal
+  scroll: () => void, signal: AbortSignal,
+  position?: ChatPosition, remember?: (next: ChatPosition) => void
 ) {
-  let text = ''
+  const savedText = response ? '' : reply.content
+  // Java persists the text before publishing a delta. Reuse only the prefix consumed by this tab.
+  const resume = position && /^\d+$/.test(position.cursor) && Number.isSafeInteger(position.characters)
+    && position.characters >= 0 && position.characters <= (savedText?.length ?? 0) ? position : undefined
+  let text = resume ? savedText.slice(0, resume.characters) : ''
   let timer: ReturnType<typeof setTimeout> | undefined
   const flush = () => {
     clearTimeout(timer)
     timer = undefined
     if (signal.aborted) return
-    reply.content = text
+    reply.content = savedText?.startsWith(text) ? savedText : text
     scroll()
   }
   reply.generationStatus = 'GENERATING'
   try {
     await followChatStream(messageId, response, {
       signal,
+      onCursor(cursor) { remember?.({ cursor, characters: text.length }) },
       onEvent(event, data) {
         if (event === 'ready') return
         if (event === 'delta') {
@@ -139,7 +164,7 @@ export async function streamReply(
         }
         flush()
       }
-    })
+    }, resume?.cursor)
   } finally {
     flush()
   }

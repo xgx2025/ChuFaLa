@@ -141,6 +141,10 @@ public class AgentController {
                     .header("X-Conversation-Id", reply.conversationId())
                     .header("X-Message-Id", reply.messageId())
                     .body(reply.emitter());
+        } catch (ResourceNotFoundException ex) {
+            return ResponseEntity.notFound().build();
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().build();
         } catch (ForbiddenException ex) {
             return ResponseEntity.status(403).build();
         }
@@ -157,13 +161,13 @@ public class AgentController {
     }
 
     @GetMapping(value = "/chat/stream/{messageId}", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter subscribeChat(@PathVariable String messageId,
+    public ResponseEntity<SseEmitter> subscribeChat(@PathVariable String messageId,
                                     @RequestHeader(value = "Last-Event-ID", required = false) String lastEventId) {
         Long userId = userId();
         if (!messageId.matches("[0-9]{1,19}") || !chatStreamManager.belongsTo(messageId, userId)) {
-            throw new ResourceNotFoundException("聊天流不存在");
+            return ResponseEntity.notFound().build();
         }
-        return chatStreamManager.subscribe(messageId, lastEventId);
+        return ResponseEntity.ok(chatStreamManager.subscribe(messageId, lastEventId));
     }
 
     /**

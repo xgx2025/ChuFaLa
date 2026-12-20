@@ -18,6 +18,8 @@ import javax.annotation.Nullable;
  * @author 谢光湘
  */
 public interface IHotelOrderService {
+    HotelBookingDraftVO createChatDraft(CreateHotelOrderRequest request, Long userId, Long messageId, String toolCallId);
+
     HotelBookingDraftVO createDraft(CreateHotelOrderRequest request, Long userId);
 
     String confirmDraft(String draftId, Long userId);

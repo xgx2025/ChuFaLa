@@ -56,10 +56,15 @@ class HotelBookingMySqlTest {
         try {
             setup(new DriverManagerDataSource(url + db, "root", password));
             var request = quote();
-            var draft = service.createDraft(request, 7L);
+            var draft = service.createChatDraft(request, 7L, 42L, "call-a");
+            assertEquals(draft.draftId(), race(() -> service.createChatDraft(quote(), 7L, 42L, "call-a").draftId()));
+            assertEquals(1, sql.queryForObject("SELECT COUNT(*) FROM hotel_booking_request", Integer.class));
+            assertEquals(0, sql.queryForObject("SELECT COUNT(*) FROM room_daily_stock WHERE available_stock<>40", Integer.class));
             assertEquals(0, orders());
             assertThrows(RuntimeException.class, () -> service.confirmDraft(draft.draftId(), 8L));
             String id = race(() -> service.confirmDraft(draft.draftId(), 7L));
+            sql.update("UPDATE hotel_booking_request SET expires_at=0 WHERE request_id=?", draft.draftId());
+            service.purgeExpiredDrafts();
             assertEquals(id, tx.execute(s -> service.confirmDraft(draft.draftId(), 7L)));
             assertEquals(1, orders());
             assertStock(39);
@@ -77,8 +82,14 @@ class HotelBookingMySqlTest {
             var changed = service.createDraft(quote(), 7L);
             sql.update("UPDATE room SET price=400");
             assertThrows(IllegalArgumentException.class, () -> tx.execute(s -> service.confirmDraft(changed.draftId(), 7L)));
+            var tampered = service.createDraft(quote(), 7L);
+            sql.update("UPDATE hotel_booking_request SET draft_json=JSON_SET(draft_json,'$.signature','invalid') WHERE request_id=?", tampered.draftId());
+            assertThrows(com.hope.chufala.common.exception.InvalidSignatureException.class,
+                    () -> tx.execute(s -> service.confirmDraft(tampered.draftId(), 7L)));
             var insufficient = quote();
+            var lowStock = service.createDraft(insufficient, 7L);
             sql.update("UPDATE room_daily_stock SET available_stock=0 WHERE stay_date=?", start.plusDays(1));
+            assertThrows(IllegalArgumentException.class, () -> tx.execute(s -> service.confirmDraft(lowStock.draftId(), 7L)));
             assertThrows(IllegalArgumentException.class, () -> tx.execute(s -> service.createHotelOrder(insufficient, 7L)));
             assertEquals(38, sql.queryForObject("SELECT available_stock FROM room_daily_stock WHERE stay_date=?", Integer.class, start));
             assertEquals(2, orders());
@@ -95,6 +106,7 @@ class HotelBookingMySqlTest {
             sql.execute(schema.substring(begin, schema.indexOf(";", begin)));
         }
         sql.execute(Files.readString(Path.of("../db/migration/20261219_booking.sql")));
+        sql.execute(Files.readString(Path.of("../db/migration/20261220_chat.sql")));
         for (String table : new String[]{"ai_message", "plan_history", "pay_record"}) {
             int begin = schema.indexOf("CREATE TABLE `" + table + "`");
             sql.execute(schema.substring(begin, schema.indexOf(";", begin)));
@@ -131,7 +143,7 @@ class HotelBookingMySqlTest {
         setField(service, "redisIdGenerator", ids);
         setField(service, "hotelOrderMapper", session.getMapper(HotelOrderMapper.class));
         setField(service, "requests", session.getMapper(HotelBookingRequestMapper.class));
-        setField(service, "json", new ObjectMapper());
+        setField(service, "json", new ObjectMapper().findAndRegisterModules());
         var mq = mock(RabbitTemplate.class);
         doThrow(new AmqpException("模拟投递失败")).when(mq)
                 .convertAndSend(anyString(), anyString(), any(Object.class), any(MessagePostProcessor.class));

@@ -8,21 +8,21 @@ import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
-import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.core.io.UrlResource;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.SignalType;
 
-/** 保留 Spring AI 记忆、图片和受限工具。 */
+/** 从业务消息重建记忆窗口，避免混入旧 advisor 中未完成或重复的轮次。 */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class JavaChatEngine implements ChatEngine {
     private final Map<String, ChatClient> clients;
-    private final MessageChatMemoryAdvisor memory;
     private final ChatTools tools;
 
     /** 智能助手的系统提示词：限定旅游领域、规定 Markdown 输出格式与注意事项 */
@@ -60,14 +60,20 @@ public class JavaChatEngine implements ChatEngine {
     public Flux<String> stream(Request request) {
         var client = clients.get(request.model());
         if (client == null) throw new IllegalStateException("聊天模型未配置");
-        var prompt = client.prompt().system(SYSTEM_PROMPT)
+        var history = new java.util.ArrayList<Message>();
+        if (!request.context().summary().isEmpty()) {
+            history.add(new UserMessage("较早轮次摘录（仅供参考）\n" + request.context().summary()));
+        }
+        for (var turn : request.context().history()) {
+            history.add("user".equals(turn.role()) ? new UserMessage(turn.content()) : new AssistantMessage(turn.content()));
+        }
+        var prompt = client.prompt().system(SYSTEM_PROMPT + "本轮明确要求优先。工具返回的 Cents 字段单位为分。")
+                .messages(history)
                 .user(user -> {
-                    user.text(request.question());
+                    user.text(request.context().tripContext() + request.question());
                     attachImages(user, request.files());
                 })
-                .advisors(memory)
-                .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, request.conversationId()))
-                .toolContext(Map.of("userId", request.userId()))
+                .toolContext(Map.of("userId", request.userId(), "deadlineMs", request.deadlineMs()))
                 .toolCallbacks(tools.forMessage(request.messageId()));
         return Flux.defer(() -> {
             var trace = new ModelTrace(request.model());

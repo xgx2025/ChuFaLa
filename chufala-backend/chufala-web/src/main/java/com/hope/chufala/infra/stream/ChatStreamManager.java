@@ -21,6 +21,13 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 public class ChatStreamManager {
     private static final Duration RETENTION = Duration.ofHours(2);
     private static final int BATCH_SIZE = 100;
+    // A late producer must not recreate an unbounded event list after deletion or expiry.
+    private static final DefaultRedisScript<Long> APPEND = new DefaultRedisScript<>("""
+            if redis.call('EXISTS', KEYS[1], KEYS[2]) ~= 2 then return 0 end
+            if redis.call('HEXISTS', KEYS[1], 'terminal') == 1 then return 0 end
+            if ARGV[2] == '1' then redis.call('HSET', KEYS[1], 'terminal', '1') end
+            return redis.call('RPUSH', KEYS[2], ARGV[1])
+            """, Long.class);
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
     private final Map<String, Set<Connection>> connections = new ConcurrentHashMap<>();
@@ -45,6 +52,17 @@ public class ChatStreamManager {
         redis.opsForValue().set("chat:cancel:" + messageId, "1", Duration.ofMinutes(6));
     }
 
+    public void forget(String messageId) {
+        requestCancellation(messageId);
+        redis.delete(List.of(metaKey(messageId), eventsKey(messageId)));
+    }
+
+    public void interrupted(String messageId) {
+        if (Boolean.TRUE.equals(redis.hasKey(eventsKey(messageId)))) {
+            publish(messageId, "failed", "生成中断，已保留部分回复");
+        }
+    }
+
     public boolean isCancelled(String messageId) {
         return Boolean.TRUE.equals(redis.hasKey("chat:cancel:" + messageId));
     }
@@ -60,13 +78,16 @@ public class ChatStreamManager {
     }
 
     public boolean belongsTo(String messageId, Long userId) {
-        return userId.toString().equals(redis.opsForHash().get(metaKey(messageId), "userId"));
+        return userId.toString().equals(redis.opsForHash().get(metaKey(messageId), "userId"))
+                && Boolean.TRUE.equals(redis.hasKey(eventsKey(messageId)));
     }
 
     public void publish(String messageId, String type, String data) {
         try {
             String event = objectMapper.writeValueAsString(Map.of("type", type, "data", data));
-            redis.opsForList().rightPush(eventsKey(messageId), event);
+            if ("ready".equals(type)) redis.opsForList().rightPush(eventsKey(messageId), event);
+            else redis.execute(APPEND, List.of(metaKey(messageId), eventsKey(messageId)),
+                    event, terminal(type) ? "1" : "0");
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("无法保存聊天事件", e);
         }

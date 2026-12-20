@@ -26,7 +26,8 @@ class ChatStreamManagerTest {
         manager.publish("42", "delta", "hello");
 
         var event = ArgumentCaptor.forClass(String.class);
-        verify(events).rightPush(eq("chat:events:42"), event.capture());
+        verify(redis).execute(any(org.springframework.data.redis.core.script.RedisScript.class),
+                eq(List.of("chat:stream:42","chat:events:42")), event.capture(), eq("0"));
         var json = new ObjectMapper().readTree(event.getValue());
         assertTrue("delta".equals(json.path("type").asText()));
         assertTrue("hello".equals(json.path("data").asText()));

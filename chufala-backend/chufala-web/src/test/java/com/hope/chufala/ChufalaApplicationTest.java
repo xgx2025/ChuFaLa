@@ -171,7 +171,7 @@ public class ChufalaApplicationTest {
 
     @Test
     void testAttractionTool(){
-        String result = attractionTools.searchAttractionsByKeyword("七十二");
+        var result = attractionTools.searchAttractionsByKeyword("七十二");
         System.out.println("工具调用结果："+result);
     }
 

@@ -563,6 +563,7 @@ import { config } from '@/utils/config';
 import { useTokenStore } from '@/stores/token';
 import { authSse, SseHttpError } from '@/utils/authSse';
 import ReplyDetails from '@/components/ReplyDetails.vue';
+import { restoreDrafts } from '@/utils/chatStream';
 import { useChatReply } from '@/utils/useChatReply';
 import MarkdownRender from 'markstream-vue';
 import 'markstream-vue/index.css';
@@ -654,6 +655,7 @@ const loadSession = async (session) => {
         role: msg.role === 'user' ? 'user' : 'ai',
         content: msg.content || '',
         generationStatus: msg.generationStatus,
+        drafts: restoreDrafts(msg.drafts),
         time: new Date(msg.createTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       }));
       scrollChat();
@@ -718,18 +720,18 @@ const handleFileSelect = async (uploadFile) => {
   const file = uploadFile.raw;
   if (!file) return;
   
-  if (!file.type.startsWith('image/')) {
-    ElMessage.error('只能上传图片文件！');
+  if (!['image/jpeg', 'image/png', 'image/gif'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+    ElMessage.error('请选择不超过 5 MiB 的 JPEG、PNG 或 GIF 图片');
     return;
   }
-  
+
   if (uploadImages.value.length >= 3) {
     ElMessage.warning('最多只能上传 3 张图片');
     return;
   }
 
   const imageItem = {
-    id: Date.now(),
+    id: uploadFile.uid,
     url: URL.createObjectURL(file),
     loading: true
   };
@@ -741,7 +743,7 @@ const handleFileSelect = async (uploadFile) => {
 
   try {
     const response = await uploadChatImageService(formData);
-    console.log('Upload response:', response);
+    if (!response.data?.[0]) throw new Error('图片上传未返回编号');
   
       // 我们将 ID 存储起来，图片预览继续使用本地的 blob URL
       // 注意：必须修改数组中的响应式对象，而不是原始的 imageItem 对象，否则视图不会更新
@@ -755,7 +757,7 @@ const handleFileSelect = async (uploadFile) => {
       }
       ElMessage.success('图片上传成功');
   } catch (error) {
-    console.error(error);
+    URL.revokeObjectURL(imageItem.url);
     ElMessage.error('图片上传失败');
     const index = uploadImages.value.findIndex(item => item.id === imageItem.id);
     if (index !== -1) uploadImages.value.splice(index, 1);
@@ -763,6 +765,7 @@ const handleFileSelect = async (uploadFile) => {
 };
 
 const removeImage = (index) => {
+  URL.revokeObjectURL(uploadImages.value[index].url);
   uploadImages.value.splice(index, 1);
 };
 const chatMessages = ref([
@@ -807,6 +810,10 @@ const resumeChatTask = async () => {
 const sendMessage = async (text) => {
   const content = text || chatInput.value;
   if (!content.trim() || isGenerating.value) return;
+  if (uploadImages.value.some(img => !img.fileId)) {
+    ElMessage.warning('请等待图片上传完成');
+    return;
+  }
   isGenerating.value = true;
   chatMessages.value.push({
     id: Date.now(), role: 'user', content,
@@ -841,6 +848,7 @@ const sendMessage = async (text) => {
         time: new Date().toLocaleDateString()
       });
     }
+    uploadImages.value.forEach(img => URL.revokeObjectURL(img.url));
     uploadImages.value = [];
     await consume({ messageId, conversationId }, aiMessage, response);
     isGenerating.value = false;
@@ -849,7 +857,7 @@ const sendMessage = async (text) => {
     aiMessage.generationStatus = 'FAILED';
     aiMessage.content = error.message === 'VIP_REQUIRED'
       ? '非VIP用户不可使用 DeepSeek 模型，请升级为VIP用户后重试。'
-      : '网络异常，请稍后再试';
+      : /HTTP (429|503)/.test(error.message) ? '服务繁忙，请稍后重试' : '网络异常，请稍后再试';
     isGenerating.value = false;
   }
 };

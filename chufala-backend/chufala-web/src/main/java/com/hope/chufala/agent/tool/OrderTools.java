@@ -8,7 +8,6 @@ import com.hope.chufala.security.ToolUserContext;
 import com.hope.chufala.service.IHotelOrderService;
 import com.hope.chufala.service.IRoomService;
 import com.hope.chufala.service.IUserService;
-import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import org.springframework.ai.chat.model.ToolContext;
@@ -28,10 +27,10 @@ public class OrderTools {
     private IUserService userService;
 
     public record OrderSummary(String orderId, String status, String room, LocalDate checkIn,
-                               LocalDate checkOut, Integer count, BigDecimal amount) {
+                               LocalDate checkOut, Integer count, Long amountCents) {
         static OrderSummary from(HotelOrder order) {
             return new OrderSummary(order.getOrderId().toString(), order.getOrderStatus(), order.getRoomType(),
-                    order.getCheckIn(), order.getCheckOut(), order.getRoomCount(), order.getActualPrice());
+                    order.getCheckIn(), order.getCheckOut(), order.getRoomCount(), order.getActualPrice() == null ? null : order.getActualPrice().movePointRight(2).longValueExact());
         }
     }
 
@@ -47,21 +46,23 @@ public class OrderTools {
     }
 
     @Tool(description = "查询本人酒店订单摘要")
-    public OrderSummary queryHotelOrderByOrderId(Long orderId, ToolContext context) {
-        var order = hotelOrderService.getByOrderIdAndUserId(orderId, ToolUserContext.getUserId(context));
+    public OrderSummary queryHotelOrderByOrderId(String orderId, ToolContext context) {
+        var order = hotelOrderService.getByOrderIdAndUserId(Long.valueOf(orderId), ToolUserContext.getUserId(context));
         return order == null ? null : OrderSummary.from(order);
     }
 
     @Tool(description = "使用当前登录用户资料生成酒店报价草稿，不会创建订单，退房日不计费")
     public HotelBookingDraftVO prepareHotelBooking(
-            LocalDate checkIn, LocalDate checkOut, int roomCount, Long roomTypeId,
+            LocalDate checkIn, LocalDate checkOut, int roomCount, String roomTypeId,
             @ToolParam(required = false, description = "预计到店时间，如14:00") String arrivalTime,
             ToolContext context) {
         Long userId = ToolUserContext.getUserId(context);
         User user = userService.getUserById(userId);
-        var quote = roomService.calculateRoomTotalPrice(roomTypeId, checkIn, checkOut, roomCount);
+        var quote = roomService.calculateRoomTotalPrice(Long.valueOf(roomTypeId), checkIn, checkOut, roomCount);
         var request = new CreateHotelOrderRequest(quote.get("data"), quote.get("signature"),
                 user.getUsername(), user.getPhone(), user.getEmail(), arrivalTime, null);
-        return hotelOrderService.createDraft(request, userId);
+        return hotelOrderService.createChatDraft(request, userId,
+                Long.valueOf((String) context.getContext().get("messageId")),
+                (String) context.getContext().get("toolCallId"));
     }
 }

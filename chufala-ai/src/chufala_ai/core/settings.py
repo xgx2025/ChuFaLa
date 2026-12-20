@@ -9,12 +9,30 @@ class Settings:
     model: str
     timeout: float = 55.0
 
+    doubao_key: str = field(default="", repr=False)
+    qwen_url: str = "http://127.0.0.1:11434/v1/chat/completions"
+
+    def chat_provider(self, model: str) -> tuple[str, str, str]:
+        if model == "qwen":
+            return self.qwen_url, "qwen3:0.6b", ""
+        if model == "doubao" and self.doubao_key:
+            return (
+                "https://ark.cn-beijing.volces.com/api/v3/chat/completions",
+                "doubao-seed-1-6-flash-250828",
+                self.doubao_key,
+            )
+        if model == "deepseek" and self.ready:
+            return "https://api.deepseek.com/v1/chat/completions", self.model, self.model_key
+        raise ValueError("model not configured")
+
     @classmethod
     def from_env(cls) -> "Settings":
         return cls(
             os.getenv("AI_INTERNAL_TOKEN", "").strip(),
             os.getenv("DEEPSEEK_API_KEY", "").strip(),
             os.getenv("AI_SELECTION_MODEL", "").strip(),
+            doubao_key=os.getenv("DOUBAO_API_KEY", "").strip(),
+            qwen_url=os.getenv("AI_QWEN_CHAT_URL", cls.qwen_url).strip(),
         )
 
     @property

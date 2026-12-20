@@ -45,13 +45,22 @@ public class BoundedToolCallback implements ToolCallback {
 
     @Override
     public String call(String input, ToolContext context) {
-        if (remaining.decrementAndGet() < 0 || stream.isCancelled(messageId)) {
+        Long userId = com.hope.chufala.security.ToolUserContext.getUserId(context);
+        if (!stream.belongsTo(messageId, userId)) throw new IllegalStateException("消息已失效");
+        var trusted = new java.util.HashMap<>(context.getContext());
+        trusted.put("messageId", messageId);
+        trusted.putIfAbsent("toolCallId", java.util.UUID.randomUUID().toString());
+        long deadline = (long) trusted.getOrDefault("deadlineMs", Long.MAX_VALUE);
+        if (System.currentTimeMillis() >= deadline || remaining.decrementAndGet() < 0 || stream.isCancelled(messageId)) {
             throw new IllegalStateException("已取消或超过工具调用次数");
         }
         long start = System.nanoTime();
         String tool = getToolDefinition().name();
         try {
-            String output = delegate.call(input, context);
+            String output = delegate.call(input, new ToolContext(trusted));
+            if (stream.isCancelled(messageId) || System.currentTimeMillis() >= deadline) {
+                throw new java.util.concurrent.CancellationException();
+            }
             if ("prepareHotelBooking".equals(tool)) stream.publish(messageId, "bookingDraft", output);
             return output;
         } finally {
