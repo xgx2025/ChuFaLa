@@ -6,7 +6,7 @@
 
 ## 可以体验什么
 
-- **旅行规划**按城市筛选候选，校验每日路线和开放时段，通过高德地图 MCP 查询逐日预报。预报缺失时继续规划。相邻景点间的耗时按直线距离和 10 km/h 估算，住宿按房间数和晚数估价。
+- **旅行规划**按城市筛选候选，缺少预报时继续规划。默认 Java 校验开放顺序，按直线距离和 10 km/h 估算车程。可选 Python 时间表同时核对停留、交通、休息和完整开放时段。住宿按房间数和晚数估价。
 - **旅行助手**：支持流式对话、会话历史、关联已有行程提问，以及景点、订单等业务工具调用。
 - **景点与酒店**：浏览、筛选和查看详情；酒店支持按入住日期选择房型、创建订单和查询订单。
 - **沙箱支付**：酒店订单接入支付宝沙箱；支付结果以服务端异步通知为准，浏览器回跳只负责返回页面。
@@ -112,13 +112,15 @@ npm run dev
 
 ### 可选的 Python 规划与聊天服务
 
-规划和聊天默认均由 Java 执行。启用 Python 前按 [内部服务说明](chufala-ai/README.md) 启动 FastAPI，检查 `GET /ready`。为 Java 配置 `AI_INTERNAL_URL`（默认 `http://127.0.0.1:8010`）及双方共用的 `AI_INTERNAL_TOKEN`。已有配置请同步 [后端模板](chufala-backend/chufala-web/src/main/resources/application.yml.example) 的引擎开关、上传上限和日志级别。已有数据库先按[升级说明](chufala-backend/REGRESSION.md#数据库升级)执行聊天报价增量迁移。
+规划和聊天默认均由 Java 执行。两种引擎都需先按[升级说明](chufala-backend/REGRESSION.md#数据库升级)为已有数据库补齐聊天报价及行程版本表。启用 Python 前按 [内部服务说明](chufala-ai/README.md) 启动 FastAPI，检查 `GET /ready`。为 Java 配置 `AI_INTERNAL_URL`（默认 `http://127.0.0.1:8010`）及双方共用的 `AI_INTERNAL_TOKEN`。已有配置请同步 [后端模板](chufala-backend/chufala-web/src/main/resources/application.yml.example) 的引擎开关、上传上限和日志级别。
 
 | AI_PLANNING_ENGINE | AI_PLANNING_SELECTOR | 新规划 |
 | --- | --- | --- |
 | java | java | 全程 Java，默认无需 Python |
 | java | python | 仅选点使用 Python，见 [M1 回放](chufala-backend/M1.md) |
-| python | 忽略 | [六节点 Python 规划](chufala-backend/M2.md)，Java 负责业务数据、保存和进度 |
+| python | 忽略 | [可执行时间表](chufala-backend/M4.md)，Java 负责业务数据、复核、保存和进度 |
+
+在规划页生成时间表后，可从旅行顾问或勾选引用行程的浮窗助手提出“第二天下雨，只换上午的室外景点”。这项调整需要该用户命中 Python 聊天。核对时间、路程、住宿和费用后，点击“确认调整”才会保存新版。撤销会另存一个版本。调整行程不会修改酒店订单。
 
 重启 Java 后开关对新任务生效。回退时把两个开关都设为 `java`，保留原有服务地址、凭证和 Python 进程直至在途任务结束。已创建的任务按原工作流恢复。规划开关不影响聊天。
 
