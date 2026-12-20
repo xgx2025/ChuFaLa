@@ -86,6 +86,18 @@ class ChatServiceTest {
     }
 
     @Test
+    void orderToolSwitchRemovesBothQueriesAndQuotesFromSharedRegistry() {
+        var tools = new ChatTools(streams, new OrderTools(), new AttractionTools(),
+                new UserInfoTools(), new HotelInfoTools(), new TimeTools(), new LiveTravelTools(null, null));
+        org.springframework.test.util.ReflectionTestUtils.setField(tools, "orderToolsEnabled", false);
+        var names = Arrays.stream(tools.forMessage("42")).map(c -> c.getToolDefinition().name()).toList();
+        assertTrue(names.contains("getCityForecast"));
+        assertFalse(names.contains("prepareHotelBooking"));
+        assertFalse(names.contains("queryHotelOrderByOrderId"));
+        assertFalse(names.contains("queryHotelOrderByUserIdPage"));
+    }
+
+    @Test
     void callbackAuthorityAndQuotaAreShared() {
         var tools = new ChatTools(streams, new OrderTools(), new AttractionTools(),
                 new UserInfoTools(), new HotelInfoTools(), new TimeTools(), new LiveTravelTools(null, null));

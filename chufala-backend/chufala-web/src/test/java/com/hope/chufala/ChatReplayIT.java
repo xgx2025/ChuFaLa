@@ -151,7 +151,7 @@ class ChatReplayIT {
         setField(orders, "rabbitTemplate", mock(RabbitTemplate.class));
         var tx = new TransactionInterceptor(new DataSourceTransactionManager(source), new AnnotationTransactionAttributeSource());
         tasks = new RedisPlanTaskStore(redis,json);
-        setField(tasks,"engine","python");
+        tasks.configure("python", "java", 100, "", "test-only");
         var map = mock(MapTools.class);
         when(map.getWeather("杭州")).thenReturn(Mono.empty());
         when(map.getWeather("苏州")).thenReturn(Mono.just("""
@@ -209,7 +209,7 @@ class ChatReplayIT {
     private void engine(String name) {
         var java = new JavaChatEngine(Map.of("qwen", ChatClient.create(model)), tools);
         var engine = new PythonChatEngine(java, tools, streams, conversations, json,
-                url, "python".equals(name) ? "test-only" : "", name, 100);
+                url, "python".equals(name) ? "test-only" : "", name, 100, "");
         setField(engine,"adjustments",adjustments);
         setField(controller, "chats", new ChatService(engine, new ModelPolicy(users), plans,
                 conversations, attachments, uploads, streams, preferences));

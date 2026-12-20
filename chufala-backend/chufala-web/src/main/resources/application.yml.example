@@ -163,13 +163,18 @@ deepseek:
   url: "https://api.deepseek.com/"
   model: "deepseek-flash"
 
-# 两个引擎独立开关，默认 Java。
+# 两个引擎独立开关，默认 Java。python 下比例与账号范围同时生效。
+# users 留空不限制账号。仅内部试用时设为逗号分隔的账号编号，比例设为 100。
 ai:
   chat:
     engine: ${AI_CHAT_ENGINE:java}
     percent: ${AI_CHAT_PERCENT:100}
+    users: "${AI_CHAT_USERS:}"
+    order-tools-enabled: ${AI_CHAT_ORDER_TOOLS_ENABLED:true}
   planning:
     engine: ${AI_PLANNING_ENGINE:java}
+    percent: ${AI_PLANNING_PERCENT:100}
+    users: "${AI_PLANNING_USERS:}"
     selector: ${AI_PLANNING_SELECTOR:java}
   internal:
     url: ${AI_INTERNAL_URL:http://127.0.0.1:8010}

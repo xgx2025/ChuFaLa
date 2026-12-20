@@ -28,6 +28,39 @@ import static org.springframework.test.util.ReflectionTestUtils.setField;
 @EnabledIfEnvironmentVariable(named = "CHUFALA_TEST_REDIS_PORT", matches = "[0-9]+")
 class PlanRecoveryRedisTest {
     @Test
+    void rolloutPinsOnlyMatchingPlansAndNeverLeaksIntoLegacySelector() {
+        var factory = new LettuceConnectionFactory("127.0.0.1", Integer.parseInt(System.getenv("CHUFALA_TEST_REDIS_PORT")));
+        factory.afterPropertiesSet();
+        var redis = new StringRedisTemplate(factory);
+        var mapper = new ObjectMapper().findAndRegisterModules();
+        var store = new RedisPlanTaskStore(redis, mapper);
+        var next = new RedisPlanTaskStore(redis, mapper);
+        var plan = new UserPlanDTO("杭州", 2, LocalDate.now(), 2, List.of(), 2000.0);
+        var submitted = new java.util.HashMap<Long, String>();
+        try {
+            store.configure("python", "python", 5, "1,5", "test-only");
+            for (long user : List.of(1L, 2L, 5L)) submitted.put(user, store.submitTask(user, plan));
+            assertEquals("python-v2", next.getTask(submitted.get(1L)).getWorkflowVersion());
+            for (long user : List.of(2L, 5L)) {
+                var miss = next.getTask(submitted.get(user));
+                assertEquals("java", miss.getEngine());
+                assertEquals("java-v1", miss.getWorkflowVersion());
+            }
+            submitted.put(101L, next.submitTask(101L, plan));
+            assertEquals("java-v1", store.getTask(submitted.get(101L)).getWorkflowVersion());
+            next.configure("java", "python", 100, "", "test-only");
+            submitted.put(201L, next.submitTask(201L, plan));
+            assertEquals("java-select-v1", store.getTask(submitted.get(201L)).getWorkflowVersion());
+            assertEquals("python", next.getTask(submitted.get(1L)).getEngine());
+        } finally {
+            submitted.forEach((user, id) -> store.cancel(id, user));
+            next.stopHeartbeat();
+            store.stopHeartbeat();
+            factory.destroy();
+        }
+    }
+
+    @Test
     void resumeAfterWorkerLossAndReconcileCommittedResult() throws Exception {
         var factory = new LettuceConnectionFactory("127.0.0.1", Integer.parseInt(System.getenv("CHUFALA_TEST_REDIS_PORT")));
         factory.afterPropertiesSet();

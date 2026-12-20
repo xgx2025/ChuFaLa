@@ -93,7 +93,7 @@ class WorkflowReplayIT extends HangzhouFixture {
         connection.afterPropertiesSet();
         redis = new StringRedisTemplate(connection);
         tasks = spy(new RedisPlanTaskStore(redis, json));
-        setField(tasks, "engine", "python");
+        tasks.configure("python", "java", 100, "", "test-only");
         pool.initialize();
         worker = worker(tasks);
         var dispatcher = new TravelPlanningEngine() {

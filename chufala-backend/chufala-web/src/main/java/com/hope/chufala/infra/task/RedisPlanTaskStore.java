@@ -3,6 +3,7 @@ package com.hope.chufala.infra.task;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hope.chufala.agent.AgentTask;
+import com.hope.chufala.agent.EngineRollout;
 import com.hope.chufala.agent.PlanExecution;
 import com.hope.chufala.agent.PlanStep;
 import com.hope.chufala.agent.TaskStatus;
@@ -20,6 +21,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -28,6 +31,7 @@ import org.springframework.stereotype.Component;
 
 /** Redis 中的行程规划任务。每个任务占用一个带过期时间的 Hash。 */
 @Component
+@Slf4j
 public class RedisPlanTaskStore {
 
     private static final String KEY_PREFIX = "task:plan:";
@@ -157,10 +161,20 @@ public class RedisPlanTaskStore {
     private final ObjectMapper objectMapper;
     private final String workerId = UUID.randomUUID().toString();
 
-    @Value("${ai.planning.engine:java}")
-    private String engine = "java";
-    @Value("${ai.planning.selector:java}")
-    private String selector = "java";
+    private EngineRollout rollout = new EngineRollout("java", 0, "", "");
+    private boolean pythonSelector;
+
+    @Autowired
+    public void configure(@Value("${ai.planning.engine:java}") String engine,
+                          @Value("${ai.planning.selector:java}") String selector,
+                          @Value("${ai.planning.percent:100}") int percent,
+                          @Value("${ai.planning.users:}") String users,
+                          @Value("${ai.internal.token:}") String token) {
+        rollout = new EngineRollout(engine, percent, users, token);
+        // M1 仅在显式 Java 模式下生效。整图灰度未命中的账号必须全程走 Java。
+        pythonSelector = "java".equals(engine) && "python".equals(selector);
+        log.info("planning_config engine={} {} pythonSelector={}", engine, rollout, pythonSelector);
+    }
 
     public RedisPlanTaskStore(StringRedisTemplate redisTemplate, ObjectMapper objectMapper) {
         this.redisTemplate = redisTemplate;
@@ -168,12 +182,10 @@ public class RedisPlanTaskStore {
     }
 
     public String submitTask(Long userId, UserPlanDTO userPlan) {
-        String workflow = switch (engine) {
-            case "java" -> "python".equals(selector) ? "java-select-v1" : "java-v1";
-            case "python" -> "python-v2";
-            default -> throw new IllegalArgumentException("未知规划引擎");
-        };
-        if ("java".equals(engine) && !userPlan.rules().equals(com.hope.chufala.model.dto.TripConstraints.DEFAULT))
+        boolean python = rollout.python(userId);
+        String engine = python ? "python" : "java";
+        String workflow = python ? "python-v2" : pythonSelector ? "java-select-v1" : "java-v1";
+        if (!python && !userPlan.rules().equals(com.hope.chufala.model.dto.TripConstraints.DEFAULT))
             throw new IllegalArgumentException("当前使用基础规划，暂不支持高级约束。请清空高级选项或稍后再试");
         heartbeat();
         String taskId = UUID.randomUUID().toString();
@@ -184,6 +196,7 @@ public class RedisPlanTaskStore {
         if (!Long.valueOf(1).equals(created)) {
             throw new IllegalStateException("创建行程规划任务失败");
         }
+        log.info("planning_route taskId={} engine={} workflow={}", taskId, engine, workflow);
         return taskId;
     }
 

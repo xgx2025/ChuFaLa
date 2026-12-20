@@ -41,7 +41,7 @@ public class PythonChatEngine implements ChatEngine {
     private final IAiConversationService conversations;
     private final ObjectMapper json;
     private final WebClient client;
-    private final int percent;
+    private final EngineRollout rollout;
     @Autowired
     private TripAdjustments adjustments;
 
@@ -50,17 +50,15 @@ public class PythonChatEngine implements ChatEngine {
                             @Value("${ai.internal.url:http://127.0.0.1:8010}") String url,
                             @Value("${ai.internal.token:}") String token,
                             @Value("${ai.chat.engine:java}") String engine,
-                            @Value("${ai.chat.percent:100}") int percent) {
+                            @Value("${ai.chat.percent:100}") int percent,
+                            @Value("${ai.chat.users:}") String users) {
         this.java = java;
         this.tools = tools;
         this.streams = streams;
         this.conversations = conversations;
         this.json = json;
-        if (!Set.of("java", "python").contains(engine) || percent < 0 || percent > 100) {
-            throw new IllegalArgumentException("聊天引擎或百分比配置错误");
-        }
-        this.percent = "python".equals(engine) ? percent : 0;
-        if (this.percent > 0 && !token.matches("[!-~]+")) throw new IllegalArgumentException("缺少内部凭证");
+        rollout = new EngineRollout(engine, percent, users, token);
+        log.info("chat_config engine={} {}", engine, rollout);
         this.client = WebClient.builder().baseUrl(url + "/internal/v1/chat")
                 .clientConnector(new JdkClientHttpConnector(HttpClient.newBuilder()
                         .version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(5)).build()))
@@ -69,7 +67,10 @@ public class PythonChatEngine implements ChatEngine {
 
     @Override
     public Flux<String> stream(Request request) {
-        if (Math.floorMod(Long.hashCode(request.userId()), 100) >= percent) return java.stream(request);
+        boolean python = rollout.python(request.userId());
+        log.info("chat_route messageId={} engine={} model={}", request.messageId(),
+                python ? "python" : "java", request.model());
+        if (!python) return java.stream(request);
         // Explicit, narrowly scoped command. Arbitrary model text cannot publish a proposal.
         if (request.files().isEmpty() && request.question().matches(
                 "(?s).*第[二2]天(?:会|有|可能|预计|要)?(?:下|有)?(?:小|大|暴|中)?雨[，, 。]*只(?:换|改|替换|更换)(?:掉)?上午(?:的)?(?:室外|户外)(?:的)?景点[。！!？? ]*")) {
