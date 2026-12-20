@@ -23,12 +23,23 @@ class Execution(Contract):
 
 
 class StepKey(Execution):
-    workflowVersion: Literal["python-v1"]
+    workflowVersion: Literal["python-v1", "python-v2"]
     schemaVersion: Literal[1]
     stepId: Step
 
 
+class Constraints(Contract):
+    pace: Literal["标准", "轻松", "紧凑"] = "标准"
+    group: Literal["普通", "亲子", "长者"] = "普通"
+    transport: Literal["公交", "步行", "驾车"] = "公交"
+    maxWalkKm: float | None = Field(default=None, gt=0, le=100)
+    mustVisit: list[Text] = Field(default_factory=list, max_length=12)
+    avoid: list[Text] = Field(default_factory=list, max_length=12)
+    continuousStay: bool = False
+
+
 class Plan(Contract):
+    constraints: Constraints = Field(default_factory=Constraints)
     destination: Text = Field(max_length=50)
     startDate: date
     dayNum: int = Field(ge=1, le=14)
@@ -62,6 +73,9 @@ class Plan(Contract):
 
 
 class Attraction(Contract):
+    rating: str | None = None
+    duration: int = Field(default=60, ge=1, le=720)
+    setting: Literal["indoor", "outdoor", "unknown"] = "unknown"
     id: Id
     name: str | None
     address: str | None
@@ -72,6 +86,7 @@ class Attraction(Contract):
 
 
 class Hotel(Contract):
+    position: list[float] | None = Field(default=None, min_length=2, max_length=2)
     id: Id
     name: str | None
     priceCents: Cents | None
@@ -86,6 +101,7 @@ class Forecast(Contract):
 
 
 class State(Contract):
+    estimates: dict[str, Cents] = Field(default_factory=dict)
     attractions: list[Attraction]
     hotels: list[Hotel]
     routes: list[list[Id]]
@@ -144,6 +160,11 @@ class Routes(Contract):
     schedules: list[Schedule]
 
 
+class TimedRoutes(Routes):
+    repairs: list[int]
+    conflictDay: int | None = None
+
+
 class WeatherDay(Contract):
     date: str
     weather: str
@@ -164,6 +185,10 @@ class Leg(Contract):
 class Distances(Contract):
     method: Literal["haversine-10kmh"]
     legs: list[list[Leg]]
+
+
+class Times(Contract):
+    starts: list[list[int]]
 
 
 class Stays(Contract):
@@ -190,5 +215,5 @@ class Budget(Contract):
 class Advanced(StepKey):
     nextStep: Step | Literal["Save"]
     stage: Literal["candidates", "routes", "logistics", "stays", "budget"]
-    state: Candidates | Routes | Weather | Distances | Stays | Budget
+    state: Candidates | TimedRoutes | Routes | Weather | Times | Distances | Stays | Budget
     usage: Usage | None

@@ -111,7 +111,7 @@ public class PlanItineraryNode implements NodeAction<TravelPlanState> {
         return Map.of(TravelPlanState.MASTER_PLAN, summary.toString(), TravelPlanState.ITINERARY_SKELETON, itinerary);
     }
 
-    private static final Pattern HOURS = Pattern.compile(
+    static final Pattern HOURS = Pattern.compile(
             "(?<![0-9])([01]?[0-9]|2[0-3]):([0-5][0-9]) *[-~至—] *([01]?[0-9]|2[0-3]|24):([0-5][0-9])");
 
     // 只验证按顺序能否找到开放时段，不推断未知的游览时长或节假日安排。

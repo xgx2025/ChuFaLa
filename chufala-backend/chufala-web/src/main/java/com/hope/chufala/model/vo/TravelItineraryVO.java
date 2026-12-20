@@ -1,5 +1,7 @@
 package com.hope.chufala.model.vo;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.hope.chufala.model.dto.TripConstraints;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
@@ -33,6 +35,14 @@ public class TravelItineraryVO implements Serializable {
     private Integer roomCount;
     private String checkIn;
     private String checkOut;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private PlanningInfo planning;
+
+    public record PlanningInfo(String workflow, String model, String prompt, List<String> preferences,
+                               TripConstraints constraints, List<Integer> repairs, List<String> notes,
+                               List<Range> ranges) implements Serializable {}
+    public record Range(String category, int low, int high, String source) implements Serializable {}
 
     public TravelItineraryVO(List<DailyScheduleVO> dailySchedules, BudgetSummaryVO budgetSummary) {
         this.dailySchedules = dailySchedules;

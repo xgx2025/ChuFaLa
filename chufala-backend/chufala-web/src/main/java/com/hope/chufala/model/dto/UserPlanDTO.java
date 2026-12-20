@@ -37,10 +37,15 @@ public class UserPlanDTO implements Serializable {
     private Integer roomCount = 1;
     private LocalDate checkIn;
     private LocalDate checkOut;
+    private TripConstraints constraints;
+
+    public TripConstraints rules() {
+        return constraints == null ? TripConstraints.DEFAULT : constraints;
+    }
 
     public UserPlanDTO(String destination, Integer people, LocalDate startDate, Integer dayNum,
                        List<String> preferences, Double budget) {
-        this(destination, people, startDate, dayNum, preferences, budget, 1, null, null);
+        this(destination, people, startDate, dayNum, preferences, budget, 1, null, null, null);
     }
 
     public void validate() {

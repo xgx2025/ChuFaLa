@@ -164,6 +164,8 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
                 "RecommendHotel": "hotels-v1",
                 "CalculateBudget": "budget-v1",
             }.get(payload.stepId, "none")
+            if payload.workflowVersion == "python-v2" and payload.stepId != "PlanItinerary":
+                prompt = "none"
             logger.info(
                 "taskId=%s attempt=%d step=%s elapsedMs=%d model=%s promptVersion=%s "
                 "inputTokens=%s outputTokens=%s failure=%s",

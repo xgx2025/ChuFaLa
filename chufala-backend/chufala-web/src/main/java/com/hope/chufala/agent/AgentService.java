@@ -126,7 +126,7 @@ public class AgentService implements TravelPlanningEngine {
     private void validateVersion(AgentTask task) {
         boolean supported = switch (task.getEngine()) {
             case "java" -> List.of("java-legacy", "java-v1", "java-select-v1").contains(task.getWorkflowVersion());
-            case "python" -> "python-v1".equals(task.getWorkflowVersion());
+            case "python" -> List.of("python-v1","python-v2").contains(task.getWorkflowVersion());
             default -> false;
         };
         if (!supported || task.getSchemaVersion() != 1 || task.isSaving() != "Save".equals(task.getStep())) {
@@ -148,10 +148,12 @@ public class AgentService implements TravelPlanningEngine {
 
     private TravelPlanState restore(AgentTask task) {
         var initial = new HashMap<String, Object>();
+        initial.put("workflowVersion", task.getWorkflowVersion());
         initial.put(TravelPlanState.TASK_ID, task.getTaskId());
         initial.put(TravelPlanState.USER_PLAN, task.getUserPlan());
         var saved = planTaskStore.restore(task);
         if (saved != null) {
+            if (saved.outlook() != null) initial.put("outlook", saved.outlook());
             initial.put(TravelPlanState.MASTER_PLAN, saved.summary());
             initial.put(TravelPlanState.CANDIDATE_ATTRACTIONS, saved.attractions());
             initial.put(TravelPlanState.CANDIDATE_HOTELS, saved.hotels());

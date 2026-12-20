@@ -170,9 +170,11 @@ public class RedisPlanTaskStore {
     public String submitTask(Long userId, UserPlanDTO userPlan) {
         String workflow = switch (engine) {
             case "java" -> "python".equals(selector) ? "java-select-v1" : "java-v1";
-            case "python" -> "python-v1";
+            case "python" -> "python-v2";
             default -> throw new IllegalArgumentException("未知规划引擎");
         };
+        if ("java".equals(engine) && !userPlan.rules().equals(com.hope.chufala.model.dto.TripConstraints.DEFAULT))
+            throw new IllegalArgumentException("当前使用基础规划，暂不支持高级约束。请清空高级选项或稍后再试");
         heartbeat();
         String taskId = UUID.randomUUID().toString();
         Long created = redisTemplate.execute(CREATE_SCRIPT, List.of(key(taskId)), taskId,
@@ -371,14 +373,15 @@ public class RedisPlanTaskStore {
                                     List<HotelInfoVO> hotels, TravelItineraryVO itinerary) {}
 
     public record Checkpoint(String workflowVersion, int schemaVersion, String nextStep, String summary,
-                             List<AttractionInfoVO> attractions, List<HotelInfoVO> hotels, TravelItineraryVO itinerary) {}
+                             List<AttractionInfoVO> attractions, List<HotelInfoVO> hotels, TravelItineraryVO itinerary,
+                             TravelPlanState.Outlook outlook) {}
 
     public void checkpoint(PlanExecution run, AgentTask task, TravelPlanState state) {
         var step = PlanStep.valueOf(run.step());
         var next = step.next().name();
         var progress = step.progress(state);
         var snapshot = new Checkpoint(task.getWorkflowVersion(), task.getSchemaVersion(), next,
-                state.masterPlan(), state.candidateAttractions(), state.candidateHotels(), state.itinerarySkeleton());
+                state.masterPlan(), state.candidateAttractions(), state.candidateHotels(), state.itinerarySkeleton(), state.outlook());
         stage(run, step == PlanStep.WeatherInquiry ? "RUNNING" : "COMPLETED",
                 progress.message(), progress.summary(), progress.weather() == null ? "" : toJson(progress.weather()),
                 toJson(snapshot), next);
@@ -412,7 +415,7 @@ public class RedisPlanTaskStore {
         if ("java-legacy".equals(task.getWorkflowVersion()) && fromJson(payload, Map.class).containsKey("next")) {
             var old = fromJson(payload, LegacyCheckpoint.class);
             saved = new Checkpoint("java-legacy", 1, PlanStep.legacy(old.next()).name(),
-                    old.summary(), old.attractions(), old.hotels(), old.itinerary());
+                    old.summary(), old.attractions(), old.hotels(), old.itinerary(), null);
         } else {
             saved = fromJson(payload, Checkpoint.class);
         }

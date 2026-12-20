@@ -55,6 +55,12 @@ public class AttractionInfoVO implements Serializable{
     /** 驾车耗时描述 */
     private String drivingTime;
 
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private Visit visit;
+
+    public record Visit(String start, String end, int minutes, String source, String setting,
+                        Integer transitMinutes, int restMinutes) implements Serializable {}
+
 
     /**
      * 用另一个景点 VO 的展示字段覆盖当前对象（不含 id、距离、驾车耗时等上下文信息）。

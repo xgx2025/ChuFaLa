@@ -408,7 +408,10 @@
           },
           "workflowVersion": {
             "type": "string",
-            "const": "python-v1",
+            "enum": [
+              "python-v1",
+              "python-v2"
+            ],
             "title": "Workflowversion"
           },
           "schemaVersion": {
@@ -468,7 +471,10 @@
           },
           "workflowVersion": {
             "type": "string",
-            "const": "python-v1",
+            "enum": [
+              "python-v1",
+              "python-v2"
+            ],
             "title": "Workflowversion"
           },
           "schemaVersion": {
@@ -525,10 +531,16 @@
                 "$ref": "#/components/schemas/Candidates"
               },
               {
+                "$ref": "#/components/schemas/TimedRoutes"
+              },
+              {
                 "$ref": "#/components/schemas/Routes"
               },
               {
                 "$ref": "#/components/schemas/Weather"
+              },
+              {
+                "$ref": "#/components/schemas/Times"
               },
               {
                 "$ref": "#/components/schemas/Distances"
@@ -590,6 +602,34 @@
       },
       "Attraction": {
         "properties": {
+          "rating": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
+          },
+          "duration": {
+            "type": "integer",
+            "maximum": 720.0,
+            "minimum": 1.0,
+            "title": "Duration",
+            "default": 60
+          },
+          "setting": {
+            "type": "string",
+            "enum": [
+              "indoor",
+              "outdoor",
+              "unknown"
+            ],
+            "title": "Setting",
+            "default": "unknown"
+          },
           "id": {
             "type": "string",
             "pattern": "^[0-9]{1,19}$",
@@ -953,6 +993,79 @@
         ],
         "title": "ChatExecution"
       },
+      "Constraints": {
+        "properties": {
+          "pace": {
+            "type": "string",
+            "enum": [
+              "标准",
+              "轻松",
+              "紧凑"
+            ],
+            "title": "Pace",
+            "default": "标准"
+          },
+          "group": {
+            "type": "string",
+            "enum": [
+              "普通",
+              "亲子",
+              "长者"
+            ],
+            "title": "Group",
+            "default": "普通"
+          },
+          "transport": {
+            "type": "string",
+            "enum": [
+              "公交",
+              "步行",
+              "驾车"
+            ],
+            "title": "Transport",
+            "default": "公交"
+          },
+          "maxWalkKm": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxwalkkm"
+          },
+          "mustVisit": {
+            "items": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "type": "array",
+            "maxItems": 12,
+            "title": "Mustvisit"
+          },
+          "avoid": {
+            "items": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "type": "array",
+            "maxItems": 12,
+            "title": "Avoid"
+          },
+          "continuousStay": {
+            "type": "boolean",
+            "title": "Continuousstay",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Constraints"
+      },
       "Distances": {
         "properties": {
           "method": {
@@ -1142,6 +1255,22 @@
       },
       "Hotel": {
         "properties": {
+          "position": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array",
+                "maxItems": 2,
+                "minItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
           "id": {
             "type": "string",
             "pattern": "^[0-9]{1,19}$",
@@ -1220,6 +1349,9 @@
       },
       "Plan": {
         "properties": {
+          "constraints": {
+            "$ref": "#/components/schemas/Constraints"
+          },
           "destination": {
             "type": "string",
             "maxLength": 50,
@@ -1461,6 +1593,14 @@
       },
       "State": {
         "properties": {
+          "estimates": {
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0.0
+            },
+            "type": "object",
+            "title": "Estimates"
+          },
           "attractions": {
             "items": {
               "$ref": "#/components/schemas/Attraction"
@@ -1553,6 +1693,62 @@
           "missing"
         ],
         "title": "Stays"
+      },
+      "TimedRoutes": {
+        "properties": {
+          "schedules": {
+            "items": {
+              "$ref": "#/components/schemas/Schedule"
+            },
+            "type": "array",
+            "title": "Schedules"
+          },
+          "repairs": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Repairs"
+          },
+          "conflictDay": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conflictday"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schedules",
+          "repairs"
+        ],
+        "title": "TimedRoutes"
+      },
+      "Times": {
+        "properties": {
+          "starts": {
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Starts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "starts"
+        ],
+        "title": "Times"
       },
       "ToolCall": {
         "properties": {

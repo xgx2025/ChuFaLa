@@ -89,6 +89,8 @@ public interface HotelMapper extends BaseMapper<Hotel> {
      * @param city 城市名称
      * @return 酒店信息列表
      */
+    List<HotelInfoVO> findTripRooms(@Param("plan") com.hope.chufala.model.dto.UserPlanDTO plan);
+
     List<HotelInfoVO> findHotelSimpleByCity(String city);
 
     /**

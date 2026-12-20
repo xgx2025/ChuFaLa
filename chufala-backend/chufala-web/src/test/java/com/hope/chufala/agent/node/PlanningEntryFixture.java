@@ -115,7 +115,7 @@ abstract class PlanningEntryFixture extends HangzhouFixture {
             PlanExecution run = call.getArgument(0);
             TravelPlanState state = call.getArgument(2);
             saved.set(new RedisPlanTaskStore.Checkpoint(task.get().getWorkflowVersion(), 1, run.next().step(),
-                    state.masterPlan(), state.candidateAttractions(), state.candidateHotels(), state.itinerarySkeleton()));
+                    state.masterPlan(), state.candidateAttractions(), state.candidateHotels(), state.itinerarySkeleton(), state.outlook()));
             return null;
         }).when(tasks).checkpoint(any(), any(), any());
         when(tasks.restore(any())).thenAnswer(call -> saved.get());

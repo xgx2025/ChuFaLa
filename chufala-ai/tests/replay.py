@@ -186,13 +186,14 @@ async def run(offline: bool, workflow: bool, chat: bool) -> None:
                         complete,
                         complete,
                         complete,
+                        complete,
                         complete[:2] + complete[1:],
                         complete[:2],
                         complete[:2],
                     ]
                 ), steps
                 assert calls == Counter(
-                    PlanItinerary=6, RecommendHotel=4, CalculateBudget=5, cancel=1
+                    PlanItinerary=7, RecommendHotel=4, CalculateBudget=5, cancel=1
                 ), calls
                 return
             assert calls == Counter(

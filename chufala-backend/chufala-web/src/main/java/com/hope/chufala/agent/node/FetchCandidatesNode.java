@@ -48,6 +48,11 @@ public class FetchCandidatesNode implements NodeAction<TravelPlanState> {
 
     static Map<String, Object> filter(List<AttractionInfoVO> attractions, List<HotelInfoVO> hotels,
                                       List<String> preferences) {
+        return filter(attractions, hotels, preferences, List.of());
+    }
+
+    static Map<String, Object> filter(List<AttractionInfoVO> attractions, List<HotelInfoVO> hotels,
+                                      List<String> preferences, List<String> mustVisit) {
         attractions = attractions.stream()
                 .filter(a -> a.getId() != null && a.getName() != null && !a.getName().isBlank())
                 .filter(a -> {
@@ -60,6 +65,7 @@ public class FetchCandidatesNode implements NodeAction<TravelPlanState> {
                 })
                 .sorted(Comparator.comparingLong((AttractionInfoVO a) ->
                         preferences.stream().filter(p -> matches(p, a.getName() + a.getTags())).count()).reversed())
+                .sorted(Comparator.comparing(a -> !mustVisit.contains(a.getName())))
                 .limit(50).toList();
         for (var attraction : attractions) {
             if (attraction.getLongitude() != null && attraction.getLatitude() != null) {

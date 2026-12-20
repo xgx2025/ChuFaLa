@@ -98,6 +98,25 @@
     <select id="findHotelByCity" resultType="com.hope.chufala.model.vo.HotelInfoVO">
         <include refid="cityCandidates"/>
     </select>
+    <!-- 仅查询，同一房型需覆盖整个入住区间。缺失逐晚记录按基础库存估算。 -->
+    <select id="findTripRooms" resultType="com.hope.chufala.model.vo.HotelInfoVO">
+        SELECT h.id,h.name,h.longitude,h.latitude,h.overall_rating AS rating,
+               r.name AS roomType,r.price,
+               (SELECT MIN(i.image) FROM hotel_image i WHERE i.hotel_id=h.id AND i.sort_order=1) AS image
+        FROM hotel h JOIN room r ON r.id = (
+            SELECT t.id FROM room t WHERE t.hotel_id=h.id AND t.status=1
+              AND t.people * #{plan.roomCount} >= #{plan.people}
+              AND NOT EXISTS (SELECT 1 FROM room_daily_stock s WHERE s.room_type_id=t.id
+                  AND s.stay_date >= #{plan.checkIn} AND s.stay_date &lt; #{plan.checkOut}
+                  AND s.available_stock &lt; #{plan.roomCount})
+              AND (t.stock >= #{plan.roomCount} OR
+                  (SELECT COUNT(*) FROM room_daily_stock s WHERE s.room_type_id=t.id
+                  AND s.stay_date >= #{plan.checkIn} AND s.stay_date &lt; #{plan.checkOut})
+                  = DATEDIFF(#{plan.checkOut}, #{plan.checkIn}))
+            ORDER BY t.price,t.id LIMIT 1)
+        WHERE h.city=#{plan.destination}
+        ORDER BY h.overall_rating DESC,r.price,h.id LIMIT 40
+    </select>
     <select id="findHotelSimpleByCity" resultType="com.hope.chufala.model.vo.HotelInfoVO">
         <include refid="cityCandidates"/>
     </select>

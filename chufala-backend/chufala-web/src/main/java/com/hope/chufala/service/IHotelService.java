@@ -73,6 +73,8 @@ public interface IHotelService {
      * @param city 城市名称
      * @return 酒店信息列表
      */
+    List<HotelInfoVO> findTripRooms(com.hope.chufala.model.dto.UserPlanDTO plan);
+
     List<HotelInfoVO> findHotelSimpleByCity(String city);
 
     /**

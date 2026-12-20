@@ -242,6 +242,11 @@ public class HotelServiceImpl implements IHotelService {
      * @return 酒店信息列表
      */
     @Override
+    public List<HotelInfoVO> findTripRooms(com.hope.chufala.model.dto.UserPlanDTO plan) {
+        return hotelMapper.findTripRooms(plan);
+    }
+
+    @Override
     public List<HotelInfoVO> findHotelSimpleByCity(String city){
         if (city == null || city.isBlank()) throw new IllegalArgumentException("目的地不能为空");
         return hotelMapper.findHotelSimpleByCity(city.strip());

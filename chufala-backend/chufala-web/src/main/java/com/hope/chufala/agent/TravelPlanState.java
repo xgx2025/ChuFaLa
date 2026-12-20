@@ -23,6 +23,12 @@ import java.util.Map;
  * @author 谢光湘
  */
 public class TravelPlanState extends AgentState {
+    public record Forecast(String date, String dayweather, String daytemp, String nighttemp) {}
+    public record Outlook(String queriedAt, List<Forecast> forecasts) {}
+
+    public Outlook outlook() { return this.<Outlook>value("outlook").orElse(null); }
+    public String workflow() { return this.<String>value("workflowVersion").orElse("python-v1"); }
+
     /** 任务 ID */
     public static final String TASK_ID = "taskId";
     //用户输入

@@ -139,8 +139,33 @@ class WorkflowReplayIT extends HangzhouFixture {
                 .content(body.toString())).andExpect(status().isOk()).andReturn().getResponse();
         var run = queue.remove();
         assertEquals(run.id(), json.readTree(response.getContentAsByteArray()).path("data").asText());
-        assertEquals("python-v1", tasks.getTask(run.id()).getWorkflowVersion());
+        assertEquals("python-v2", tasks.getTask(run.id()).getWorkflowVersion());
+        // Recreate an in-flight M2 task before dispatch, including v1 weather timing.
+        redis.opsForHash().put("task:plan:" + run.id(), "workflowVersion", "python-v1");
         return run;
+    }
+
+    @Test
+    void timedPlanThroughEntry() throws Exception {
+        var rooms = hotels.findHotelSimpleByCity("杭州");
+        when(hotels.findTripRooms(any())).thenReturn(rooms);
+        var response = mvc.perform(post("/agent/plan").contentType(MediaType.APPLICATION_JSON)
+                .content(read("request").toString())).andExpect(status().isOk()).andReturn().getResponse();
+        String id = json.readTree(response.getContentAsByteArray()).path("data").asText();
+        worker.planTravel(queue.remove());
+        var plan = database.findByTaskId(id,user);
+        assertNotNull(plan, tasks.getReplayState(id).failureMessage());
+        assertEquals("python-v2", plan.getPlanning().workflow());
+        assertEquals(3, plan.getPlanning().repairs().size());
+        assertEquals(2, plan.getPlanning().ranges().size());
+        assertTrue(plan.getPlanning().notes().stream().anyMatch(n -> n.contains("缺少坐标")));
+        var stops = plan.getDailySchedules().get(0).getActivities();
+        assertEquals("09:00",stops.get(0).getVisit().start());
+        assertEquals("10:16",stops.get(1).getVisit().start());
+        assertEquals(1575.0,plan.getBudgetSummary().getTotal());
+        assertEquals(2,plan.getBudgetSummary().getRoomNights());
+        verify(maps,times(1)).getWeather("杭州");
+        Files.writeString(Path.of("target/m4-plan.sse"), stream(id,0));
     }
 
     private String stream(String id, int cursor) throws Exception {
