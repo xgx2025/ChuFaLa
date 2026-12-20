@@ -87,6 +87,20 @@ public class PythonPlanClient {
                 .POST(HttpRequest.BodyPublishers.ofByteArray(JSON.writeValueAsBytes(data))).build();
     }
 
+    public record Change(String planId, int baseVersion, int day, String window, List<Attraction> route,
+                         Map<String, Integer> starts, List<String> locked, List<String> used,
+                         List<Attraction> candidates, TripConstraints rules) {}
+    public record Proposal(String planId, int baseVersion, int day, String window, List<String> ids, String reason) {}
+
+    public Proposal propose(Change change) throws IOException, InterruptedException {
+        var response = http.send(post("propose", change, 10000), HttpResponse.BodyHandlers.ofByteArray());
+        if (response.statusCode() != 200) throw new IOException("调整服务暂不可用");
+        var proposal = JSON.readValue(response.body(), Proposal.class);
+        require(change.planId().equals(proposal.planId()) && change.baseVersion() == proposal.baseVersion()
+                && change.day() == proposal.day() && change.window().equals(proposal.window()));
+        return proposal;
+    }
+
     public void stop(PlanExecution run) {
         try {
             var request = post("stop", new Key(run.id(), run.attempt()), 2000);
@@ -116,7 +130,7 @@ public class PythonPlanClient {
     private static List<AttractionInfoVO> eligible(List<AttractionInfoVO> all, UserPlanDTO plan) {
         var rules = plan.rules();
         var result = all.stream().filter(a -> a.getName() != null && !rules.avoid().contains(a.getName()))
-                .sorted(java.util.Comparator.comparing(a -> !rules.mustVisit().contains(a.getName()))).toList();
+                .toList();
         for (var name : rules.mustVisit()) {
             if (result.stream().filter(a -> name.equals(a.getName())).count() != 1)
                 throw new PlanConstraintException("请核对必去景点全名和城市：" + name + " 未找到或有重名");
@@ -181,7 +195,9 @@ public class PythonPlanClient {
                 if (timed) {
                     var order = JSON.treeToValue(delta, Ordered.class);
                     if (order.conflictDay() != null) throw new PlanConstraintException("第" + order.conflictDay()
-                            + "天开放时段、停留、坐标或交通约束冲突。已保留必去要求，请核实坐标、换站或改日");
+                            + "天开放时段、停留、坐标或交通约束冲突。"
+                            + (plan.rules().mustVisit().isEmpty() ? "" : "必去项 " + String.join("、", plan.rules().mustVisit()) + " 已保留。")
+                            + "请核实坐标、换站或改日");
                     require(order.repairs().size() == plan.getDayNum() && order.repairs().stream().allMatch(n -> n >= 0 && n <= 2));
                     var assembled = PlanItineraryNode.assemble(state, (id, p, candidates) -> new PlanItineraryNode.PlanVo(order.schedules()));
                     var trip = (TravelItineraryVO) assembled.get(TravelPlanState.ITINERARY_SKELETON);

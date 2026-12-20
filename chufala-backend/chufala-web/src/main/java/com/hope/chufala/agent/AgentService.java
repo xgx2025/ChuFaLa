@@ -49,6 +49,8 @@ public class AgentService implements TravelPlanningEngine {
 
     @Autowired
     private PythonPlanClient python;
+    @org.springframework.beans.factory.annotation.Value("${deepseek.model:deepseek}")
+    private String planningModel;
 
     private final Map<PlanExecution, Future<?>> inFlight = new ConcurrentHashMap<>();
 
@@ -138,6 +140,14 @@ public class AgentService implements TravelPlanningEngine {
         var result = planHistoryService.findByTaskId(run.id(), run.userId());
         if (result == null) {
             var frozen = planTaskStore.frozen(run, task);
+            if ("java-v1".equals(task.getWorkflowVersion()) || "java-select-v1".equals(task.getWorkflowVersion())) {
+                var plan = task.getUserPlan();
+                boolean selector = "java-select-v1".equals(task.getWorkflowVersion());
+                frozen.itinerary().setPlanning(new com.hope.chufala.model.vo.TravelItineraryVO.PlanningInfo(
+                        task.getWorkflowVersion(), selector ? "deepseek-flash / " + planningModel : planningModel,
+                        selector ? "attractions-v1 / java-v2" : "java-v2", plan.getPreferences(), plan.rules(),
+                        List.of(), List.of("基础规划仅校验开放顺序，未核实完整停留时段。站间按直线距离和 10 km/h 估算，住宿按酒店基础价估算，预订前需重新报价"), List.of()));
+            }
             result = planHistoryService.addHistory(run.id(), run.userId(), LocalDateTime.now(),
                     task.getUserPlan(), frozen.summary(), frozen.itinerary());
         }

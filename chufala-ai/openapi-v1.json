@@ -130,6 +130,49 @@
         ]
       }
     },
+    "/internal/v1/plans/propose": {
+      "post": {
+        "summary": "Propose Change",
+        "operationId": "propose_change_internal_v1_plans_propose_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Change"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Proposal"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/internal/v1/plans/stop": {
       "post": {
         "summary": "Stop",
@@ -876,6 +919,90 @@
         ],
         "title": "Candidates"
       },
+      "Change": {
+        "properties": {
+          "planId": {
+            "type": "string",
+            "pattern": "^[0-9]{1,19}$",
+            "title": "Planid"
+          },
+          "baseVersion": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Baseversion"
+          },
+          "day": {
+            "type": "integer",
+            "const": 2,
+            "title": "Day"
+          },
+          "window": {
+            "type": "string",
+            "const": "rain-morning-outdoor",
+            "title": "Window"
+          },
+          "route": {
+            "items": {
+              "$ref": "#/components/schemas/Attraction"
+            },
+            "type": "array",
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Route"
+          },
+          "starts": {
+            "patternProperties": {
+              "^[0-9]{1,19}$": {
+                "type": "integer"
+              }
+            },
+            "type": "object",
+            "title": "Starts"
+          },
+          "locked": {
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9]{1,19}$"
+            },
+            "type": "array",
+            "title": "Locked"
+          },
+          "used": {
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9]{1,19}$"
+            },
+            "type": "array",
+            "title": "Used"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/Attraction"
+            },
+            "type": "array",
+            "maxItems": 80,
+            "title": "Candidates"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/Constraints"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "planId",
+          "baseVersion",
+          "day",
+          "window",
+          "route",
+          "starts",
+          "locked",
+          "used",
+          "candidates",
+          "rules"
+        ],
+        "title": "Change"
+      },
       "Chat": {
         "properties": {
           "messageId": {
@@ -1422,6 +1549,59 @@
           "checkOut"
         ],
         "title": "Plan"
+      },
+      "Proposal": {
+        "properties": {
+          "planId": {
+            "type": "string",
+            "pattern": "^[0-9]{1,19}$",
+            "title": "Planid"
+          },
+          "baseVersion": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Baseversion"
+          },
+          "day": {
+            "type": "integer",
+            "const": 2,
+            "title": "Day"
+          },
+          "window": {
+            "type": "string",
+            "const": "rain-morning-outdoor",
+            "title": "Window"
+          },
+          "ids": {
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9]{1,19}$"
+            },
+            "type": "array",
+            "title": "Ids"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "locked",
+              "unchanged",
+              "conflict"
+            ],
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "planId",
+          "baseVersion",
+          "day",
+          "window",
+          "ids",
+          "reason"
+        ],
+        "title": "Proposal"
       },
       "Routes": {
         "properties": {

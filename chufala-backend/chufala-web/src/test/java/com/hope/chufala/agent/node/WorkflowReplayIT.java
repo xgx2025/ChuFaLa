@@ -77,6 +77,8 @@ class WorkflowReplayIT extends HangzhouFixture {
         String schema = Files.readString(Path.of("../db/chufala_db.sql"));
         int start = schema.indexOf("CREATE TABLE `plan_history`");
         new JdbcTemplate(source).execute(schema.substring(start, schema.indexOf(";", start)));
+        for (var ddl : Files.readString(Path.of("../db/migration/20261220_trip.sql")).split(";"))
+            if (!ddl.isBlank()) new JdbcTemplate(source).execute(ddl);
         var factory = new MybatisSqlSessionFactoryBean();
         factory.setDataSource(source);
         var session = new SqlSessionTemplate(factory.getObject());
@@ -145,6 +147,39 @@ class WorkflowReplayIT extends HangzhouFixture {
         return run;
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true,false})
+    void singleDayHasNoRoomAndCannotDoubleBook(boolean conflict) throws Exception {
+        var places = List.of(json.treeToValue(read("candidates").get("attractions"),AttractionInfoVO[].class));
+        places.get(0).setOpenTime("09:00-10:00");
+        places.get(1).setOpenTime(conflict ? "09:00-10:00" : "09:00-11:30 13:00-17:00");
+        places.get(1).setPosition(new Double[]{120.201,30.25});
+        when(attractions.queryAttractionByCity("杭州")).thenReturn(places);
+        when(maps.getWeather("杭州")).thenReturn(Mono.empty());
+        var request = (ObjectNode)read("request");
+        request.put("dayNum",1).put("checkOut","2030-04-01");
+        request.putObject("constraints").putArray("mustVisit").add("湖畔步道").add("南岸展馆");
+        mvc.perform(post("/agent/plan").contentType(MediaType.APPLICATION_JSON).content(request.toString()))
+                .andExpect(status().isOk());
+        var run = queue.remove();
+        worker.planTravel(run);
+        verify(hotels,never()).findTripRooms(any());
+        var events = stream(run.id(),0);
+        var saved = database.findByTaskId(run.id(),user);
+        if (conflict) {
+            assertTrue(events.contains("event:failed") && events.contains("冲突") && events.contains("改日"),events);
+            assertNull(saved);
+            return;
+        }
+        assertNotNull(saved,events);
+        var day = saved.getDailySchedules().get(0);
+        assertEquals("暂无预报",day.getWeather());
+        assertNull(day.getRecommendHotels());
+        assertEquals(0,saved.getBudgetSummary().getRoomNights());
+        assertEquals(30,day.getActivities().get(0).getVisit().transitMinutes());
+        assertEquals("13:00",day.getActivities().get(1).getVisit().start());
+    }
+
     @Test
     void timedPlanThroughEntry() throws Exception {
         var rooms = hotels.findHotelSimpleByCity("杭州");
@@ -190,6 +225,7 @@ class WorkflowReplayIT extends HangzhouFixture {
         mvc.perform(get("/agent/plan/{id}", saved.getPlanId())).andExpect(jsonPath("$.data.planId").value(saved.getPlanId()));
         var expected = Files.readAllLines(Path.of("src/test/resources/m0/plan.sse")).stream()
                 .filter(line -> line.startsWith("data:")).reduce((a,b) -> b).orElseThrow().substring(5);
+        assertEquals(1, actual.remove("version").asInt());
         actual.put("planId", "9007199254740993");
         actual.get("dailySchedules").forEach(day -> ((ObjectNode) day).put("weatherQueriedAt", "2030-03-31T01:00:00Z"));
         assertEquals(json.readTree(expected), actual);

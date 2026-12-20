@@ -13,6 +13,8 @@ class TripTimingTest {
     void requireCompleteWindowIncludingTransitRestAndLunchClosure() {
         var a = new AttractionInfoVO();
         var b = new AttractionInfoVO();
+        a.setName("A");
+        b.setName("B");
         a.setId("1");
         b.setId("2");
         a.setPosition(new Double[]{120d,30d});

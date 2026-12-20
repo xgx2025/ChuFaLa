@@ -26,6 +26,8 @@ public class TravelItineraryVO implements Serializable {
 
     /** 由历史行补齐，雪花 ID 始终按字符串传输。 */
     private String planId;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Integer version;
     private String destination;
     private String startDate;
     private Integer dayNum;

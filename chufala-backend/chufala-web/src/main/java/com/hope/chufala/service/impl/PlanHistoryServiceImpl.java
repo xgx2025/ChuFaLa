@@ -80,6 +80,16 @@ public class PlanHistoryServiceImpl implements IPlanHistoryService {
     // 以数据库行的身份和请求字段为准，兼容没有 planId 和 task_id 的历史 JSON。
     private TravelItineraryVO resultOf(PlanHistory history) {
         var result = history.getPlanResult();
+        var latest = planHistoryMapper.latest(history.getId());
+        if (latest != null) {
+            try {
+                result = com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler.getObjectMapper()
+                        .readValue(latest.planResult(), TravelItineraryVO.class);
+            } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+                throw new IllegalStateException("无法读取行程版本", e);
+            }
+        }
+        result.setVersion(latest == null ? 1 : latest.versionNo());
         result.setPlanId(history.getId().toString());
         result.setDestination(history.getDestination());
         if (history.getStartDate() != null) result.setStartDate(history.getStartDate().toString());
@@ -147,7 +157,19 @@ public class PlanHistoryServiceImpl implements IPlanHistoryService {
                 || result.getDailySchedules().stream().allMatch(d -> d.getActivities() == null || d.getActivities().isEmpty()))) {
             text.append(history.getPlanContent()).append('\n');
         }
-        text.append("偏好未知。");
+        text.append("行程版本 ").append(result.getVersion()).append("。");
+        if (result.getPlanning() == null) text.append("偏好未知。");
+        else {
+            var rules = result.getPlanning().constraints();
+            text.append("偏好 ").append(result.getPlanning().preferences()).append("。");
+            if ("python-v2".equals(result.getPlanning().workflow())) {
+                text.append("必去 ").append(rules.mustVisit()).append("，避开 ").append(rules.avoid())
+                        .append("，交通 ").append(rules.transport()).append("，节奏 ").append(rules.pace())
+                        .append("，同行 ").append(rules.group()).append("。");
+                if (rules.maxWalkKm() != null) text.append("每日站间步行最多 ").append(rules.maxWalkKm()).append(" 公里。");
+                if (rules.continuousStay()) text.append("尽量连住。");
+            }
+        }
         if (result.getRoomCount() == null) text.append("房间数未知。\n");
         if (result.getRoomCount() != null) {
             text.append("住宿 ").append(result.getRoomCount()).append(" 间，")
@@ -161,6 +183,8 @@ public class PlanHistoryServiceImpl implements IPlanHistoryService {
                 if (day.getActivities() != null) {
                     for (var activity : day.getActivities()) {
                         text.append(" ").append(activity.getName());
+                        if (activity.getVisit() != null) text.append(" ").append(activity.getVisit().start())
+                                .append("–").append(activity.getVisit().end());
                         if (details && activity.getAddress() != null) text.append(" 地址 ").append(activity.getAddress());
                         if (details && activity.getOpenTime() != null) text.append(" 开放 ").append(activity.getOpenTime());
                         if (prices && activity.getPrice() != null) text.append(" 票价 ").append(activity.getPrice()).append("元");

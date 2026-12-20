@@ -142,7 +142,10 @@ abstract class PlanningEntryFixture extends HangzhouFixture {
                     ((ObjectNode) day).put("weatherQueriedAt", "2030-03-31T01:00:00Z"));
             if (missingTips) expected.at("/dailySchedules/0/activities").forEach(activity ->
                     ((ObjectNode) activity).put("tip", ""));
-            assertEquals(expected, actual);
+            var planning = ((ObjectNode) actual).remove("planning");
+            assertEquals(read("request").get("preferences"),planning.get("preferences"));
+            assertFalse(planning.path("prompt").asText().isBlank());
+            assertEquals(((ObjectNode) expected).put("version",1), actual);
         }
     }
 }

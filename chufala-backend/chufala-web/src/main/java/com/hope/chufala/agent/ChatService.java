@@ -1,6 +1,7 @@
 package com.hope.chufala.agent;
 
 import com.hope.chufala.infra.stream.ChatStreamManager;
+import com.hope.chufala.agent.node.TripAdjustments;
 import com.hope.chufala.model.dto.ChatRequest;
 import com.hope.chufala.model.entity.UploadedFile;
 import com.hope.chufala.service.*;
@@ -50,6 +51,10 @@ public class ChatService {
                 || planId != null && !planId.isEmpty() && !planId.matches("[0-9]{1,19}")) {
             throw new IllegalArgumentException("会话或行程编号无效");
         }
+        var locked = chatRequest.getLockedIds();
+        if (locked != null && (locked.size() > 84 || locked.stream().anyMatch(i -> i == null || !i.matches("[0-9]{1,19}"))))
+            throw new IllegalArgumentException("请核对锁定景点");
+        var selection = new TripAdjustments.Selection(planId, chatRequest.getBaseVersion(), locked);
         String tripContext = "";
         if (planId != null && !planId.isEmpty()) {
             // 如果有 planId，说明是和行程规划相关的聊天
@@ -61,7 +66,7 @@ public class ChatService {
         String token = UUID.randomUUID().toString();
         if (!chatStreamManager.acquire(userId, token)) return Optional.empty();
         try {
-            return Optional.of(startChat(userId, token, model, conversationId, fileIds, message, tripContext));
+            return Optional.of(startChat(userId, token, model, conversationId, fileIds, message, tripContext, selection));
         } catch (RuntimeException ex) {
             chatStreamManager.release(userId, token);
             throw ex;
@@ -69,7 +74,8 @@ public class ChatService {
     }
 
     private Session startChat(Long userId, String token, String model, String conversationId,
-                              List<String> fileIds, String message, String tripContext) {
+                              List<String> fileIds, String message, String tripContext,
+                              TripAdjustments.Selection selection) {
         List<UploadedFile> files = fileIds == null || fileIds.isEmpty() ? List.of() : aiService.getFilesByIds(fileIds, userId);
         ChatContext context = ChatContext.from(List.of(), tripContext);
         Long messageId;
@@ -90,7 +96,7 @@ public class ChatService {
         Flux<String> output;
         try {
             output = engine.stream(new ChatEngine.Request(userId, conversationId, assistantMessageId,
-                    model, message, files, context, System.currentTimeMillis() + 300_000));
+                    model, message, files, context, System.currentTimeMillis() + 300_000, selection));
             chatStreamManager.create(assistantMessageId, userId, conversationId);
             emitter = chatStreamManager.subscribe(assistantMessageId, null);
         } catch (RuntimeException ex) {

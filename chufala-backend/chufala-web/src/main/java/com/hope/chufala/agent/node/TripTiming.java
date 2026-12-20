@@ -17,12 +17,16 @@ public final class TripTiming {
     private static final Pattern DURATION = Pattern.compile("建议(?:游玩|游览|停留)\\s*[:：]?\\s*(\\d{1,3})\\s*(分钟|小时)");
 
     static int duration(AttractionInfoVO stop) {
+        return suggestedMinutes(stop).orElse(60);
+    }
+
+    private static OptionalInt suggestedMinutes(AttractionInfoVO stop) {
         var match = DURATION.matcher(Objects.toString(stop.getDescription(), ""));
         if (match.find()) {
             int minutes = Integer.parseInt(match.group(1)) * ("小时".equals(match.group(2)) ? 60 : 1);
-            if (minutes > 0 && minutes <= 720) return minutes;
+            if (minutes > 0 && minutes <= 720) return OptionalInt.of(minutes);
         }
-        return 60;
+        return OptionalInt.empty();
     }
 
     public static String setting(AttractionInfoVO stop) {
@@ -91,7 +95,7 @@ public final class TripTiming {
                 }
             }
             stop.setVisit(new AttractionInfoVO.Visit(clock(visit), clock(visit + length), length,
-                    length == 60 ? "按60分钟估算" : "景点介绍建议", setting(stop), travel, rest));
+                    suggestedMinutes(stop).isEmpty() ? "默认估算" : "景点介绍建议", setting(stop), travel, rest));
             arrival = visit + length + (travel == null ? 0 : travel) + rest;
         }
     }
@@ -122,7 +126,7 @@ public final class TripTiming {
         var notes = new ArrayList<String>();
         notes.add("09:00 起排，站间按直线距离和" + rules.transport() + " " + rules.speed() + " km/h 估算，另留"
                 + rules.restMinutes() + "分钟休息。开放时段以景点资料为准，节假日、实际路况和园内步行待核实");
-        notes.add("交通和餐饮取区间中值。住宿按入住区间房型估算，逐晚库存缺失时参考基础库存，预订前需重新报价");
+        notes.add("室内外根据景点名称和标签推断。交通和餐饮取区间中值。住宿按入住区间房型估算，逐晚库存缺失时参考基础库存，预订前需重新报价");
         for (var day : trip.getDailySchedules()) {
             String label = "第" + day.getDay() + "天";
             if (day.getTemperature() == null) notes.add(label + "暂无预报，出发前请核实");

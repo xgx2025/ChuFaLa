@@ -23,6 +23,8 @@ public class ChatRequest {
     private String model;
     /** 关联的行程规划 ID */
     private String planId;
+    private Integer baseVersion;
+    private List<String> lockedIds;
     /** 附件文件 ID 列表 */
     private List<String> fileIds;
 }

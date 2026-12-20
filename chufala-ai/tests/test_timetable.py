@@ -85,6 +85,42 @@ def test_local_repair_obeys_deadline():
         arrange(req, SEED)
 
 
+@pytest.mark.parametrize(
+    "city,people", [("杭州", 2), ("成都", 3), ("上海", 1), ("大理", 4), ("西安", 2)]
+)
+@pytest.mark.parametrize("group,mode", [("亲子", "公交"), ("长者", "驾车"), ("普通", "步行")])
+@pytest.mark.parametrize("case", ["direct", "reorder", "replace", "infeasible"])
+def test_frozen_routes(city, people, group, mode, case):
+    # Fixed two-stop windows. The final check computes arrivals independently
+    # of the planner, including the walking time of the longer replacement leg.
+    hours = {
+        "direct": [NARROW, "全天"],
+        "reorder": ["全天", NARROW],
+        "replace": [NARROW, NARROW, "全天"],
+        "infeasible": [NARROW, NARROW],
+    }[case]
+    req = sample(
+        hours, group=group, transport=mode, mustVisit=["0", "1"] if case == "infeasible" else ["0"]
+    )
+    req.plan.destination = city
+    req.plan.people = people
+    req.plan.roomCount = 1
+    result = arrange(req, SEED)
+    if case == "infeasible":
+        assert result.conflictDay == 1 and not result.schedules
+        return
+    assert result.repairs == [{"direct": 0, "reorder": 1, "replace": 2}[case]]
+    ids = result.schedules[0].attractionIds
+    assert "0" in ids and len(set(ids)) == 2
+    row = [req.state.attractions[int(i)] for i in ids]
+    assert row[0].openTime == NARROW and row[1].openTime == "全天"
+    starts = schedule(row, req.plan.constraints)
+    assert starts is not None and starts[0] == 540
+    travel = {"公交": (30, 59), "驾车": (15, 30), "步行": (74, 148)}[mode][case == "replace"]
+    assert starts[1] == 600 + travel + (10 if group == "普通" else 20)
+    assert starts[1] + row[1].duration <= 1440
+
+
 def test_local_repair_preserves_other_dates():
     data = payload()
     req = Advance.model_validate(data)

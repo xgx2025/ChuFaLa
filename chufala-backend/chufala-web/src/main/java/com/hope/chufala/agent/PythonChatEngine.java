@@ -1,6 +1,9 @@
 package com.hope.chufala.agent;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.hope.chufala.agent.node.TripAdjustments;
+import com.hope.chufala.agent.node.PlanConstraintException;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hope.chufala.infra.stream.ChatStreamManager;
 import com.hope.chufala.model.entity.UploadedFile;
@@ -37,6 +40,8 @@ public class PythonChatEngine implements ChatEngine {
     private final ObjectMapper json;
     private final WebClient client;
     private final int percent;
+    @Autowired
+    private TripAdjustments adjustments;
 
     public PythonChatEngine(JavaChatEngine java, ChatTools tools, ChatStreamManager streams,
                             IAiConversationService conversations, ObjectMapper json,
@@ -63,6 +68,20 @@ public class PythonChatEngine implements ChatEngine {
     @Override
     public Flux<String> stream(Request request) {
         if (Math.floorMod(Long.hashCode(request.userId()), 100) >= percent) return java.stream(request);
+        // Explicit, narrowly scoped command. Arbitrary model text cannot publish a proposal.
+        if (request.files().isEmpty() && request.question().matches(
+                "(?s).*第[二2]天(?:会|有|可能|预计|要)?(?:下|有)?(?:小|大|暴|中)?雨[，, 。]*只(?:换|改|替换|更换)(?:掉)?上午(?:的)?(?:室外|户外)(?:的)?景点[。！!？? ]*")) {
+            return Mono.fromCallable(() -> {
+                try {
+                    var card = adjustments.propose(request.userId(),Long.parseLong(request.messageId()),request.selection());
+                    if (streams.isCancelled(request.messageId())) throw new CancellationException();
+                    streams.publish(request.messageId(),"tripProposal",json.writeValueAsString(card));
+                    return "我按你说的雨天情况拟了第二天上午的替换方案。请核对差异，确认前不会改变行程。";
+                } catch (PlanConstraintException reason) {
+                    return reason.getMessage();
+                }
+            }).subscribeOn(Schedulers.boundedElastic()).flux();
+        }
         return Flux.defer(() -> {
             var run = new Run(request);
             return run.attempt(1).onErrorResume(error -> {

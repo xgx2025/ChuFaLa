@@ -8,6 +8,8 @@ import com.hope.chufala.common.exception.ResourceNotFoundException;
 import com.hope.chufala.mapper.AiConversationMapper;
 import com.hope.chufala.mapper.AiMessageMapper;
 import com.hope.chufala.mapper.HotelBookingRequestMapper;
+import com.hope.chufala.mapper.PlanHistoryMapper;
+import com.hope.chufala.model.vo.TripProposal;
 import com.hope.chufala.mapper.SpringAiChatMemoryMapper;
 import com.hope.chufala.infra.stream.ChatStreamManager;
 import com.hope.chufala.model.entity.SpringAiChatMemory;
@@ -45,6 +47,8 @@ public class AiConversationServiceImpl implements IAiConversationService {
     private AiMessageMapper aiMessageMapper;
     @Autowired
     private HotelBookingRequestMapper bookings;
+    @Autowired
+    private PlanHistoryMapper trips;
     @Autowired
     private SpringAiChatMemoryMapper memory;
     @Autowired
@@ -248,6 +252,10 @@ public class AiConversationServiceImpl implements IAiConversationService {
         var messages = aiMessageMapper.selectList(queryWrapper);
         var index = new HashMap<Long, AiMessage>();
         for (var message : messages) index.put(message.getId(), message);
+        for (var row : trips.proposals(id, userId)) {
+            var message = index.get(row.messageId());
+            if (message != null) message.setProposal(TripProposal.from(row, json));
+        }
         for (var card : bookings.cards(userId, id)) {
             var message = index.get(card.messageId());
             if (message == null) continue;

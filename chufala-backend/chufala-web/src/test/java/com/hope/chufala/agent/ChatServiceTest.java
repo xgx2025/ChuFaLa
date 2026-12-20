@@ -38,7 +38,7 @@ class ChatServiceTest {
         assertEquals("doubao", policy.chat(7L, "deepseek", true));
         assertThrows(IllegalArgumentException.class, () -> policy.chat(7L, "zhipu", false));
         assertThrows(IllegalStateException.class, () -> new JavaChatEngine(Map.of(), null)
-                .stream(new ChatEngine.Request(7L, "1", "2", "qwen", "test", List.of(), ChatContext.from(List.of(), ""), 0)));
+                .stream(new ChatEngine.Request(7L, "1", "2", "qwen", "test", List.of(), ChatContext.from(List.of(), ""), 0, null)));
     }
 
     @Test

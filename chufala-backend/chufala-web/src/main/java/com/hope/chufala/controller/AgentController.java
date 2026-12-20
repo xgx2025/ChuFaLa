@@ -1,5 +1,7 @@
 package com.hope.chufala.controller;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.hope.chufala.agent.node.TripAdjustments;
 import com.hope.chufala.agent.ChatService;
 import com.hope.chufala.agent.PlanningService;
 import com.hope.chufala.common.constant.ResultCode;
@@ -47,6 +49,22 @@ public class AgentController {
     private PlanningService planning;
     @Autowired
     private ChatService chats;
+    @Autowired
+    private TripAdjustments adjustments;
+
+    @PostMapping("/plan/{planId}/proposals/{proposalId}/{action:confirm|reject|undo}")
+    public ResponseEntity<Result> decide(@PathVariable Long planId, @PathVariable String proposalId,
+                                         @PathVariable String action, @RequestBody JsonNode body) {
+        try {
+            return ResponseEntity.ok(Result.ok(adjustments.decide(userId(),planId,proposalId,action,body)));
+        } catch (TripAdjustments.Conflict changed) {
+            return ResponseEntity.status(409).body(Result.fail(ResultCode.FAIL, "行程或提案已更新，请重新比较"));
+        } catch (IllegalArgumentException invalid) {
+            return ResponseEntity.badRequest().build();
+        } catch (ResourceNotFoundException missing) {
+            return ResponseEntity.notFound().build();
+        }
+    }
     @Autowired
     private IPlanHistoryService planHistoryService;
     @Autowired

@@ -35,6 +35,8 @@ public class AiMessage {
     private String generationStatus;
     @TableField(exist = false)
     private List<Card> drafts;
+    @TableField(exist = false)
+    private com.hope.chufala.model.vo.TripProposal proposal;
     public record Card(@JsonUnwrapped HotelBookingDraftVO summary, String orderId) {}
     /** 创建时间 */
     private LocalDateTime createTime;

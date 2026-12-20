@@ -35,7 +35,8 @@ class HangzhouReplayTest extends HangzhouFixture {
             assertNotNull(stream);
             String data = new String(stream.readAllBytes(), StandardCharsets.UTF_8).lines()
                     .filter(line -> line.startsWith("data:")).reduce((a, b) -> b).orElseThrow().substring(5);
-            assertEquals(json.readTree(data), json.readTree(json.writeValueAsBytes(saved)));
+            var original = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(data);
+            assertEquals(original.put("version",1), json.readTree(json.writeValueAsBytes(saved)));
         }
         var expected = read("expected");
         var days = result.getDailySchedules();

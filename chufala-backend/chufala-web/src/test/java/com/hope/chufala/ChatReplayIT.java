@@ -4,6 +4,12 @@ import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import com.fasterxml.jackson.databind.*;
 import com.hope.chufala.agent.*;
 import com.hope.chufala.agent.tool.*;
+import com.hope.chufala.agent.node.*;
+import com.hope.chufala.config.ThreadPoolConfig;
+import com.hope.chufala.infra.task.RedisPlanTaskStore;
+import com.hope.chufala.infra.stream.PlanProgressStreamManager;
+import com.hope.chufala.model.vo.*;
+import reactor.core.publisher.Mono;
 import com.hope.chufala.common.exception.ResourceNotFoundException;
 import com.hope.chufala.common.util.ThreadLocalUtils;
 import com.hope.chufala.controller.*;
@@ -73,6 +79,15 @@ class ChatReplayIT {
     private MockMvc mvc;
     private JdbcTemplate sql;
     private ChatTools tools;
+    private TripAdjustments adjustments;
+    private final IAttractionService attractions = mock(IAttractionService.class);
+    private final IHotelService lodging = mock(IHotelService.class);
+    private final org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor nodes = new ThreadPoolConfig().planNodeExecutor();
+    private RedisPlanTaskStore tasks;
+    private String tripId;
+    private String taskId;
+    private String accepted;
+    private String conversation;
 
     @BeforeAll
     void setup() throws Exception {
@@ -84,14 +99,15 @@ class ChatReplayIT {
         sql = new JdbcTemplate(source);
         String schema = Files.readString(Path.of("../db/chufala_db.sql"));
         for (var table : List.of("room", "room_daily_stock", "hotel_order", "hotel_booking_request",
-                "plan_history", "ai_message", "ai_conversation", "attachment", "uploaded_file", "spring_ai_chat_memory")) {
+                "hotel", "hotel_image", "plan_history", "plan_version", "plan_proposal", "ai_message", "ai_conversation", "attachment", "uploaded_file", "spring_ai_chat_memory")) {
             int start = schema.indexOf("CREATE TABLE " + (table.equals("hotel_booking_request") ? table : "`" + table + "`"));
             sql.execute(schema.substring(start, schema.indexOf(";", start)));
         }
         sql.execute("INSERT INTO room(id, hotel_id, name, price, status, bed, people, stock) VALUES(1,1,'双人间',300,1,'双床',2,40)");
         var factory = new MybatisSqlSessionFactoryBean();
         factory.setDataSource(source);
-        factory.setMapperLocations(new ClassPathResource("com/hope/chufala/mapper/RoomMapper.xml"),
+        factory.setMapperLocations(new ClassPathResource("com/hope/chufala/mapper/HotelMapper.xml"),
+                new ClassPathResource("com/hope/chufala/mapper/RoomMapper.xml"),
                 new ClassPathResource("com/hope/chufala/mapper/RoomDailyStockMapper.xml"));
         var session = new SqlSessionTemplate(factory.getObject());
         for (var mapper : List.of(PlanHistoryMapper.class, AiMessageMapper.class, AiConversationMapper.class, AttachmentMapper.class,
@@ -99,6 +115,7 @@ class ChatReplayIT {
             session.getConfiguration().addMapper(mapper);
         }
         setField(plans, "planHistoryMapper", session.getMapper(PlanHistoryMapper.class));
+        setField(conversations, "trips", session.getMapper(PlanHistoryMapper.class));
         setField(conversations, "aiMessageMapper", session.getMapper(AiMessageMapper.class));
         setField(conversations, "aiConversationMapper", session.getMapper(AiConversationMapper.class));
         setField(conversations, "memory", session.getMapper(SpringAiChatMemoryMapper.class));
@@ -130,6 +147,33 @@ class ChatReplayIT {
         setField(orders, "json", json);
         setField(orders, "rabbitTemplate", mock(RabbitTemplate.class));
         var tx = new TransactionInterceptor(new DataSourceTransactionManager(source), new AnnotationTransactionAttributeSource());
+        tasks = new RedisPlanTaskStore(redis,json);
+        setField(tasks,"engine","python");
+        var map = mock(MapTools.class);
+        when(map.getWeather("杭州")).thenReturn(Mono.empty());
+        var python = new PythonPlanClient(attractions,lodging,new WeatherInquiryNode(map,json),tasks);
+        setField(python,"url",url);
+        setField(python,"token","test-only");
+        var adjust = new ProxyFactory(new TripAdjustments(plans,session.getMapper(PlanHistoryMapper.class),attractions,python,json));
+        adjust.setProxyTargetClass(true);
+        adjust.addAdvice(tx);
+        adjustments = (TripAdjustments) adjust.getProxy();
+        setField(controller,"adjustments",adjustments);
+        setField(controller,"planHistoryService",plans);
+        nodes.initialize();
+        var worker = new AgentService();
+        var progress = new PlanProgressStreamManager(tasks);
+        setField(worker,"executor",nodes);
+        setField(worker,"planTaskStore",tasks);
+        setField(worker,"planHistoryService",plans);
+        setField(worker,"planProgressStreamManager",progress);
+        setField(worker,"python",python);
+        setField(controller,"planning",new PlanningService(worker,tasks,progress,plans));
+        sql.execute("""
+                INSERT INTO hotel(id,name,type,address,city,price,longitude,latitude,location)
+                VALUES(1,'湖滨客舍',1,'合成地址','杭州',999,120,30,POINT(120,30))
+                """);
+        when(lodging.findTripRooms(any())).thenAnswer(call -> session.getMapper(HotelMapper.class).findTripRooms(call.getArgument(0)));
         var proxy = new ProxyFactory(orders);
         proxy.addAdvice(tx);
         var service = (IHotelOrderService) proxy.getProxy();
@@ -159,6 +203,7 @@ class ChatReplayIT {
         var java = new JavaChatEngine(Map.of("qwen", ChatClient.create(model)), tools);
         var engine = new PythonChatEngine(java, tools, streams, conversations, json,
                 url, "python".equals(name) ? "test-only" : "", name, 100);
+        setField(engine,"adjustments",adjustments);
         setField(controller, "chats", new ChatService(engine, new ModelPolicy(users), plans,
                 conversations, attachments, uploads, streams));
     }
@@ -172,6 +217,8 @@ class ChatReplayIT {
     @BeforeEach void reset() { login(owner); engine("python"); }
     @AfterEach void logout() { ThreadLocalUtils.remove(); }
     @AfterAll void close() {
+        nodes.shutdown();
+        tasks.stopHeartbeat();
         connection.destroy();
         admin.execute("DROP DATABASE " + db);
     }
@@ -213,8 +260,132 @@ class ChatReplayIT {
         return json.readTree(response.getContentAsByteArray()).get("data").asText();
     }
 
+    private Reply tripChat(String message, List<String> locked) throws Exception {
+        var response = mvc.perform(post("/agent/chat").contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("message",message,"planId",tripId,
+                        "baseVersion",plans.findByTaskId(taskId,owner).getVersion(),"lockedIds",locked,"conversationId",conversation == null ? "" : conversation))))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        conversation = response.getHeader("X-Conversation-Id");
+        return new Reply(response.getHeader("X-Message-Id"),conversation,response);
+    }
+
+    private JsonNode decision(String id,String action,int version,int status) throws Exception {
+        var response = mvc.perform(post("/agent/plan/"+tripId+"/proposals/"+id+"/"+action)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(Map.of(
+                        "confirmed",true,"baseVersion",version)))).andExpect(status().is(status)).andReturn().getResponse();
+        return json.readTree(response.getContentAsByteArray()).path("data");
+    }
+
+    private String proposal() throws Exception {
+        var reply = tripChat("第二天下雨，只换上午的室外景点",List.of("15"));
+        String events = finish(reply,"complete");
+        assertEquals(1,events.lines().filter("event:tripProposal"::equals).count(),events);
+        var replay = mvc.perform(get(reply.path()).header("Last-Event-ID","1"))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertEquals(events.substring(events.indexOf("id:2\n")),replay);
+        var list = conversations.getConversationById(Long.valueOf(conversation),owner);
+        var card = list.get(list.size()-1).getProposal();
+        assertEquals("PENDING",card.status());
+        assertEquals("茶园",card.diff().before().stops().get(0).name());
+        assertEquals("丝绸博物馆",card.diff().after().stops().get(0).name());
+        assertEquals(card.diff().before().stops().get(1),card.diff().after().stops().get(1));
+        assertEquals(card.diff().before().hotels(),card.diff().after().hotels());
+        assertEquals(40.0,card.diff().before().total()-card.diff().after().total());
+        if (card.baseVersion() == 1) Files.writeString(Path.of("target/m4-proposal.sse"),events);
+        return card.proposalId();
+    }
+
+    private void planAndAdjust() throws Exception {
+        var fixture = Path.of("src/test/resources/m0");
+        var stops = new ArrayList<>(List.of(json.treeToValue(json.readTree(Files.readString(
+                fixture.resolve("candidates.json"))).get("attractions"),AttractionInfoVO[].class)));
+        stops.get(2).setPosition(new Double[]{120.155,30.25});
+        var pm = new AttractionInfoVO();
+        pm.setId("15");
+        pm.setName("午后展馆");
+        pm.setOpenTime("13:00-17:00");
+        pm.setPrice(50d);
+        pm.setPosition(new Double[]{120.17,30.25});
+        stops.add(pm);
+        var indoor = new AttractionInfoVO();
+        indoor.setId("16");
+        indoor.setName("丝绸博物馆");
+        indoor.setOpenTime("09:00-12:00 14:00-17:00");
+        indoor.setPrice(10d);
+        indoor.setPosition(new Double[]{120.16,30.25});
+        stops.add(indoor);
+        when(attractions.queryAttractionByCity("杭州")).thenReturn(stops);
+        var body = (com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(Files.readString(fixture.resolve("request.json")));
+        body.put("budget",2450);
+        body.putObject("constraints").put("continuousStay",true).putArray("mustVisit").add("午后展馆");
+        var response = mvc.perform(post("/agent/plan").contentType(MediaType.APPLICATION_JSON).content(body.toString()))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        taskId = json.readTree(response.getContentAsByteArray()).path("data").asText();
+        var first = plans.findByTaskId(taskId,owner);
+        assertNotNull(first,tasks.getReplayState(taskId).failureMessage());
+        tripId = first.getPlanId();
+        assertEquals("双人间",first.getDailySchedules().get(0).getRecommendHotels().get(0).getRoomType());
+        Files.writeString(Path.of("target/m4-original.json"),json.writeValueAsString(first));
+        assertTrue(finish(tripChat("第二天几点出发",List.of()),"complete").contains("九点"));
+        var locked = finish(tripChat("第二天下雨，只换上午的室外景点",List.of("13")),"complete");
+        assertTrue(locked.contains("锁定") && !locked.contains("tripProposal"),locked);
+        var rejected = proposal();
+        assertEquals("REJECTED",decision(rejected,"reject",1,200).path("status").asText());
+        decision(rejected,"confirm",1,409);
+        var stale = proposal();
+        accepted = proposal();
+        assertEquals(0,sql.queryForObject("SELECT COUNT(*) FROM plan_version",Integer.class));
+        assertEquals(first,plans.findByTaskId(taskId,owner));
+        login(owner+1);
+        decision(accepted,"confirm",1,404);
+        assertThrows(ResourceNotFoundException.class, () -> plans.queryPlanResult(Long.valueOf(tripId),owner+1));
+        login(owner);
+        for (String flag : List.of("false","1","null","\"true\"")) {
+            mvc.perform(post("/agent/plan/"+tripId+"/proposals/"+accepted+"/confirm").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"baseVersion\":1,\"confirmed\":"+flag+"}")).andExpect(status().isBadRequest());
+        }
+        sql.execute("CREATE TRIGGER fail_update BEFORE UPDATE ON plan_proposal FOR EACH ROW SIGNAL SQLSTATE '45000'");
+        try {
+            assertThrows(jakarta.servlet.ServletException.class, () -> decision(accepted,"confirm",1,200));
+            assertEquals(0,sql.queryForObject("SELECT COUNT(*) FROM plan_version",Integer.class));
+        } finally { sql.execute("DROP TRIGGER fail_update"); }
+        var pool = Executors.newFixedThreadPool(20);
+        try {
+            var barrier = new CyclicBarrier(20);
+            List<Future<JsonNode>> results = new ArrayList<>();
+            for (int i=0;i<20;i++) results.add(pool.submit(() -> {
+                login(owner);
+                try { barrier.await(10,TimeUnit.SECONDS); return decision(accepted,"confirm",1,200); }
+                finally { logout(); }
+            }));
+            for (var result : results) assertEquals(2,result.get(30,TimeUnit.SECONDS).path("version").asInt());
+        } finally { pool.shutdownNow(); }
+        var repeated = decision(accepted,"confirm",1,200);
+        Files.writeString(Path.of("target/m4-confirm.json"),repeated.toString());
+        assertEquals(2,repeated.path("version").asInt());
+        assertEquals(1,sql.queryForObject("SELECT COUNT(*) FROM plan_version",Integer.class));
+        decision(stale,"confirm",1,409);
+        engine("java");
+        mvc.perform(get("/agent/plan/"+tripId)).andExpect(jsonPath("$.data.version").value(2))
+                .andExpect(jsonPath("$.data.dailySchedules[1].activities[0].id").value("16"));
+        var latest = plans.findByTaskId(taskId,owner);
+        assertEquals(2,latest.getVersion());
+        for (int index : List.of(0,2)) assertEquals(first.getDailySchedules().get(index),latest.getDailySchedules().get(index));
+        assertTrue(plans.getPlanContentById(Long.valueOf(tripId),owner,"几点").contains("丝绸博物馆"));
+        doAnswer(invocation -> {
+            var prompt = invocation.<Prompt>getArgument(0).getInstructions();
+            String input = prompt.get(prompt.size()-1).getText();
+            assertTrue(input.contains("丝绸博物馆") && input.contains("第2天") && input.contains("行程版本 2"));
+            return Flux.just(new ChatResponse(List.of(new Generation(new AssistantMessage("上午参观丝绸博物馆")))));
+        }).when(model).stream(any(Prompt.class));
+        assertTrue(finish(tripChat("第二天几点出发",List.of()),"complete").contains("上午参观丝绸博物馆"));
+        org.mockito.Mockito.reset(model);
+        engine("python");
+    }
+
     @Test
     void quoteThenExplicitConfirmation() throws Exception {
+        planAndAdjust();
         var reply = submit("直接下单并付款", "", List.of());
         String events = finish(reply, "complete");
         assertTrue(events.contains("请核对报价"), events);
@@ -257,6 +428,38 @@ class ChatReplayIT {
         login(owner);
         assertEquals("123",confirm(id));
         assertEquals(1,sql.queryForObject("SELECT COUNT(*) FROM hotel_order",Integer.class));
+        assertEquals(2,sql.queryForObject("SELECT COUNT(*) FROM room_daily_stock WHERE available_stock=39",Integer.class));
+        var order = sql.queryForMap("SELECT * FROM hotel_order");
+        var undo = decision(accepted,"undo",2,200);
+        Files.writeString(Path.of("target/m4-undo.json"),undo.toString());
+        assertEquals("13",undo.at("/plan/dailySchedules/1/activities/0/id").asText());
+        assertEquals(undo,decision(accepted,"undo",2,200));
+        var restored = plans.findByTaskId(taskId,owner);
+        assertEquals(3,restored.getVersion());
+        assertEquals(2,sql.queryForObject("SELECT COUNT(*) FROM plan_version",Integer.class));
+        // 两个终端基于同一版本确认不同提案，只有一个能写入。
+        var competing = List.of(proposal(),proposal());
+        var clients = Executors.newFixedThreadPool(2);
+        try {
+            var gate = new CyclicBarrier(2);
+            var outcomes = competing.stream().map(proposalId -> clients.submit(() -> {
+                login(owner);
+                try {
+                    gate.await(10,TimeUnit.SECONDS);
+                    return mvc.perform(post("/agent/plan/"+tripId+"/proposals/"+proposalId+"/confirm")
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"confirmed\":true,\"baseVersion\":3}"))
+                            .andReturn().getResponse().getStatus();
+                } finally { logout(); }
+            })).toList();
+            var results = List.of(outcomes.get(0).get(15,TimeUnit.SECONDS),outcomes.get(1).get(15,TimeUnit.SECONDS));
+            assertEquals(Set.of(200,409),Set.copyOf(results));
+            assertEquals(4,plans.findByTaskId(taskId,owner).getVersion());
+            assertEquals(5,decision(competing.get(results.indexOf(200)),"undo",4,200).path("version").asInt());
+        } finally { clients.shutdownNow(); }
+        restored.setVersion(5);
+        assertEquals(restored,plans.findByTaskId(taskId,owner));
+        assertEquals(4,sql.queryForObject("SELECT COUNT(*) FROM plan_version",Integer.class));
+        assertEquals(order,sql.queryForMap("SELECT * FROM hotel_order"));
         assertEquals(2,sql.queryForObject("SELECT COUNT(*) FROM room_daily_stock WHERE available_stock=39",Integer.class));
         redis.delete("chat:events:" + reply.id());
         mvc.perform(get(reply.path()).header("Last-Event-ID","1").accept(MediaType.TEXT_EVENT_STREAM))

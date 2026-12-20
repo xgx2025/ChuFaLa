@@ -89,6 +89,9 @@ async def scenario_from_fixture(request: Request, call_next):
                 if fake := chat_stream(body):
                     return fake
             return await call_next(request)
+        if request.url.path.endswith("/propose"):
+            assert "userId" not in body and "image" not in body["route"][0]
+            return await call_next(request)
         task = body["taskId"]
         if request.url.path.endswith("/stop"):
             stopped.set()
@@ -97,6 +100,10 @@ async def scenario_from_fixture(request: Request, call_next):
             steps.setdefault(task, []).append(step)
             marker = body["plan"]["budgetCents"]
             case.set("cancel" if marker == 200100 else step)
+            if body["plan"]["dayNum"] == 1 and step == "PlanItinerary":
+                case.set("one-day")
+            if marker == 245000 and step == "PlanItinerary":
+                case.set("timed")
             assert "userId" not in body and "image" not in body["state"]["attractions"][0]
             if marker == 200200 and step == "PlanItinerary":
                 body["attempt"] = 2
@@ -187,13 +194,21 @@ async def run(offline: bool, workflow: bool, chat: bool) -> None:
                         complete,
                         complete,
                         complete,
+                        complete,
+                        complete[:2],
                         complete[:2] + complete[1:],
                         complete[:2],
                         complete[:2],
                     ]
                 ), steps
                 assert calls == Counter(
-                    PlanItinerary=7, RecommendHotel=4, CalculateBudget=5, cancel=1
+                    {
+                        "PlanItinerary": 7,
+                        "RecommendHotel": 4,
+                        "CalculateBudget": 5,
+                        "cancel": 1,
+                        "one-day": 2,
+                    }
                 ), calls
                 return
             assert calls == Counter(

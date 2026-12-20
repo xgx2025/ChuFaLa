@@ -21,11 +21,16 @@ async def completion(request: httpx.Request, case: str) -> httpx.Response:
     assert body["model"] == SETTINGS.model
     expected = sample("request")
     del expected["taskId"]
-    assert json.loads(body["messages"][1]["content"]) == expected
+    if case not in ("timed", "one-day"):
+        assert json.loads(body["messages"][1]["content"]) == expected
 
     itinerary = json.loads((M0 / "model.json").read_text(encoding="utf-8"))["itinerary"]
     days = itinerary["schedules"]
     match case:
+        case "one-day":
+            del days[1:]
+        case "timed":
+            days[1]["attractionIds"].append("15")
         case "hangzhou":
             pass
         case "short":

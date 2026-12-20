@@ -17,6 +17,7 @@ from chufala_ai.api.contracts import ErrorResponse, SelectionRequest, SelectionR
 from chufala_ai.assistant.chat import Session
 from chufala_ai.core.settings import Settings
 from chufala_ai.models.deepseek import DeepSeek, SelectionFailure
+from chufala_ai.planning.proposal import Change, Proposal, propose
 from chufala_ai.planning.selection import select_attractions
 from chufala_ai.planning.workflow import advance
 from chufala_ai.prompts import attractions_v1
@@ -106,6 +107,15 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             and auth
             and secrets.compare_digest(auth.credentials.encode(), settings.service_token.encode())
         )
+
+    @app.post("/internal/v1/plans/propose", response_model=Proposal)
+    async def propose_change(
+        payload: Change,
+        auth: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
+    ):
+        if not authorized(auth):
+            return JSONResponse({"error": "unauthorized"}, 401)
+        return propose(payload)
 
     @app.post("/internal/v1/plans/stop")
     async def stop(

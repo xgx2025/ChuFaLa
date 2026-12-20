@@ -111,6 +111,8 @@ class HotelBookingMySqlTest {
             int begin = schema.indexOf("CREATE TABLE `" + table + "`");
             sql.execute(schema.substring(begin, schema.indexOf(";", begin)));
         }
+        for (var ddl : Files.readString(Path.of("../db/migration/20261220_trip.sql")).split(";"))
+            if (!ddl.isBlank()) sql.execute(ddl);
         sql.execute("ALTER TABLE ai_message DROP generation_status");
         sql.execute("ALTER TABLE plan_history DROP task_id");
         sql.execute("ALTER TABLE pay_record DROP INDEX idx_refund_due, DROP refund_attempts, DROP refund_next_at");

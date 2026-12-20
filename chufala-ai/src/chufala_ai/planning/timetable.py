@@ -3,6 +3,7 @@
 import math
 import re
 import time
+from collections import defaultdict
 from datetime import timedelta
 
 from chufala_ai.api.advance import Advance, Attraction, Constraints, Hotel, Stays, TimedRoutes
@@ -76,7 +77,7 @@ def area(place: Attraction):
     return (place.address or "")[:6]
 
 
-def rank(req: Advance, day: int, stop: Attraction, prefix: list[Attraction], rain: bool) -> float:
+def rank(req: Advance, stop: Attraction, prefix: list[Attraction], rain: bool) -> float:
     score = sum(4 for p in req.plan.preferences if p[:2] in (stop.name or "") + (stop.tags or ""))
     if rain:
         score += {"indoor": 12, "unknown": 0, "outdoor": -12}[stop.setting]
@@ -91,6 +92,25 @@ def rank(req: Advance, day: int, stop: Attraction, prefix: list[Attraction], rai
     return score - min(
         10, (stop.priceCents if stop.priceCents is not None else allowance) / max(1, allowance) * 5
     )
+
+
+def grouped_order(req: Advance, row: list[Attraction], rain: bool) -> list[Attraction]:
+    # Form neighbourhoods before evaluating any legs. Never build a city-wide matrix.
+    groups: dict[object, list[Attraction]] = defaultdict(list)
+    for stop in row:
+        groups[area(stop)].append(stop)
+    ordered: list[Attraction] = []
+    while groups:
+        best = max(
+            (p for group in groups.values() for p in group),
+            key=lambda p: rank(req, p, ordered, rain),
+        )
+        group = groups.pop(area(best))
+        while group:
+            pick = max(group, key=lambda p: rank(req, p, ordered, rain))
+            group.remove(pick)
+            ordered.append(pick)
+    return ordered
 
 
 def arrange(req: Advance, seeds: list[Schedule]) -> TimedRoutes:
@@ -116,25 +136,24 @@ def arrange(req: Advance, seeds: list[Schedule]) -> TimedRoutes:
     repairs = []
     output = []
     for day, row in enumerate(days, 1):
+        if time.time() * 1000 >= req.deadlineEpochMs:
+            raise SelectionFailure("deadline", 504)
         date = (req.plan.startDate + timedelta(days=day - 1)).isoformat()
         rain = any(c.date == date and "雨" in c.dayweather for c in req.state.forecasts)
         spare = [p for p in places.values() if p.id not in used]
         if not row and spare:
-            row.append(max(spare, key=lambda p: rank(req, day, p, [], rain)))
+            row.append(max(spare, key=lambda p: rank(req, p, [], rain)))
             spare.remove(row[0])
             used.add(row[0].id)
         # Greedy area and preference ordering. Keep model membership except in rain.
         ordered: list[Attraction] = []
-        remaining = list(row)
-        while remaining:
-            pick = max(remaining, key=lambda p: rank(req, day, p, ordered, rain))
-            remaining.remove(pick)
+        for pick in grouped_order(req, row, rain):
             if rain and pick.setting == "outdoor" and pick not in required:
                 indoor = [
                     p for p in spare if p.setting == "indoor" and schedule([*ordered, p], rules)
                 ]
                 if indoor:
-                    pick = max(indoor, key=lambda p: rank(req, day, p, ordered, rain))
+                    pick = max(indoor, key=lambda p: rank(req, p, ordered, rain))
                     spare.remove(pick)
             ordered.append(pick)
         rounds = 0
@@ -163,7 +182,7 @@ def arrange(req: Advance, seeds: list[Schedule]) -> TimedRoutes:
                 ordered[:i] + [p] + ordered[i + 1 :]
                 for i in reversed(range(len(ordered)))
                 if ordered[i] not in required
-                for p in sorted([*spare, *row], key=lambda p: -rank(req, day, p, ordered[:i], rain))
+                for p in sorted([*spare, *row], key=lambda p: -rank(req, p, ordered[:i], rain))
                 if p not in ordered
             )
             for trial in trials:

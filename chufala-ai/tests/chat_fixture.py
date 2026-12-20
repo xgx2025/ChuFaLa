@@ -73,6 +73,9 @@ async def chat_provider(request: httpx.Request, scenario: str):
         return httpx.Response(200, stream=Paused())
     if scenario == "重试" and calls[scenario] == 1:
         return httpx.Response(503)
+    if scenario == "第二天几点出发":
+        assert "茶园" in messages[-1]["content"] and "09:00" in messages[-1]["content"]
+        return completion("第二天上午九点游览茶园")
     if scenario == "旧行程预算和天气":
         prompt = messages[-1]["content"]
         assert prompt.count(scenario) == 1
@@ -166,6 +169,7 @@ def verify_chat(stopped: bool):
             "重试": 2,
             "追问": 1,
             "旧行程预算和天气": 1,
+            "第二天几点出发": 1,
             "停止": 1,
             "图片": 1,
             "订单": 2,
