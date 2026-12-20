@@ -1,5 +1,6 @@
 <template>
-  <div v-if="reply.generationStatus || reply.drafts?.length || reply.notice" class="reply-details">
+  <div v-if="reply.proposal || reply.generationStatus || reply.drafts?.length || reply.notice" class="reply-details">
+    <ProposalCard v-if="reply.proposal" :key="reply.proposal.proposalId" :card="reply.proposal" />
     <section v-for="draft in reply.drafts" :key="draft.draftId" class="booking-draft">
       <strong>酒店报价 · {{ draft.roomType }}</strong>
       <div>酒店编号 {{ draft.hotelId }} · {{ draft.roomCount }} 间</div>
@@ -24,6 +25,7 @@
 </template>
 
 <script setup lang="ts">
+import ProposalCard from './ProposalCard.vue'
 import { onUnmounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { cancelChat, confirmBookingDraft } from '@/api/agent'

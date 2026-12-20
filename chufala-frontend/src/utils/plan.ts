@@ -1,6 +1,10 @@
 import dayjs from 'dayjs'
 
 export interface PlanRequest {
+  constraints?: {
+    pace: string, group: string, transport: string, maxWalkKm?: number | null,
+    mustVisit: string[], avoid: string[], continuousStay: boolean
+  }
   destination: string
   startDate: string
   dayNum: number

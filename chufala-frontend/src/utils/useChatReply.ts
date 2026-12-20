@@ -1,7 +1,7 @@
 import { onUnmounted, ref } from 'vue'
 import { getChatMessagesService } from '@/api/agent'
 import { useTokenStore } from '@/stores/token'
-import { restoreDrafts, streamReply, type AssistantReply, type ChatPosition } from './chatStream'
+import { parseProposal, restoreDrafts, streamReply, type AssistantReply, type ChatPosition } from './chatStream'
 
 interface ChatTask { messageId: string, conversationId: string, position?: ChatPosition }
 interface HistoryMessage extends AssistantReply {
@@ -57,6 +57,7 @@ export function useChatReply(key: string, scroll: () => void) {
       try {
         const result = await getChatMessagesService(conversationId)
         const saved = result.data?.find((item: HistoryMessage) => item.id === messageId)
+        if (saved?.proposal) reply.proposal = parseProposal(saved.proposal)
         if (saved?.drafts) reply.drafts = restoreDrafts(saved.drafts)
         if (saved?.generationStatus && saved.generationStatus !== 'GENERATING') {
           reply.content = saved.content || reply.content

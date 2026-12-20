@@ -96,7 +96,7 @@
                   <div v-for="(item, itemIndex) in day.activities" :key="item.id" class="activity-wrapper">
                     <div class="activity-card">
                       <div class="activity-time-badge">
-                        {{ item.time }}
+                        {{ item.visit ? item.visit.start + '–' + item.visit.end : item.time }}
                       </div>
                       <div class="activity-main">
                         <div class="activity-info">
@@ -117,7 +117,7 @@
                     <div class="transport-connector" v-if="itemIndex < day.activities.length - 1">
                       <div class="transport-badge">
                         <el-icon><Van /></el-icon>
-                        <span>{{ item.distance }} · {{ item.drivingTime }}</span>
+                        <span>{{ item.distance }} {{ item.drivingTime }}<template v-if="item.visit"> · 休息 {{ item.visit.restMinutes }} 分钟</template></span>
                       </div>
                     </div>
                   </div>
@@ -147,6 +147,7 @@
                <span>预算分析</span>
              </div>
              <div class="budget-content">
+               <PlanningNotes :planning="planning" />
                <BudgetDetails :summary="budgetSummary" :limit="travelForm.budget" />
                <div v-if="budgetSummary.total > 0 && budgetSummary.breakdown?.length" ref="budgetChart" class="budget-chart"></div>
              </div>
@@ -174,6 +175,7 @@
 <script setup>
 import { ref, onMounted, onUnmounted, nextTick } from 'vue';
 import BudgetDetails from '@/components/BudgetDetails.vue';
+import PlanningNotes from '@/components/PlanningNotes.vue';
 import { budgetLabel } from '@/utils/plan';
 import { useRoute } from 'vue-router';
 import * as echarts from 'echarts';
@@ -187,6 +189,7 @@ const captureMode = route.query.capture === '1';
 
 const itinerary = ref([]);
 const budgetSummary = ref(null);
+const planning = ref(null);
 const loadFailed = ref(false);
 const travelForm = ref({ destination: '', days: 0, people: 0, budget: 0, preferences: [] });
 const map = ref(null);
@@ -240,6 +243,7 @@ const loadData = async (id) => {
 
     // 填充行程数据
     itinerary.value = data.dailySchedules || [];
+    planning.value = data.planning;
     budgetSummary.value = data.budgetSummary;
     
     // 填充元数据

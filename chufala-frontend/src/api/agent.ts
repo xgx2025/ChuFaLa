@@ -13,6 +13,11 @@ export const getPlanByTask = (taskId: string) =>
 export const cancelChat = (messageId: string) =>
   request.delete(`/agent/chat/stream/${encodeURIComponent(messageId)}`)
 
+export type ProposalAction = 'confirm' | 'reject' | 'undo'
+export const decideProposal = (plan: string, proposal: string, action: ProposalAction, baseVersion: number) =>
+  request.post(`/agent/plan/${encodeURIComponent(plan)}/proposals/${encodeURIComponent(proposal)}/${action}`,
+    { confirmed: true, baseVersion })
+
 export const confirmBookingDraft = (draftId: string) =>
   request.post(`/hotelOrders/drafts/${encodeURIComponent(draftId)}/confirm`, { confirmed: true })
 
@@ -23,7 +28,7 @@ export const getHistoricalItineraryService = (id:any)=>{
     return request.get(`/agent/plan/${id}`);
 }
 
-export const sendChatStream = async (data: { message: string; conversationId?: string | null; model?: string; planId?: string | number | null; fileIds?: string[] }) => {
+export const sendChatStream = async (data: { message: string; conversationId?: string | null; model?: string; planId?: string | number | null; baseVersion?: number; lockedIds?: string[]; fileIds?: string[] }) => {
   const tokenStore = useTokenStore()
   return fetch('/api/agent/chat', {
     method: 'POST',

@@ -15,7 +15,7 @@ const vite = await createServer({
 after(() => vite.close())
 setActivePinia(createPinia())
 const { readSse } = await vite.ssrLoadModule('/src/utils/sse.ts')
-const { restoreDrafts, streamReply, followChatStream } = await vite.ssrLoadModule('/src/utils/chatStream.ts')
+const { parseProposal, restoreDrafts, streamReply, followChatStream } = await vite.ssrLoadModule('/src/utils/chatStream.ts')
 const { lastTravelDate, validatePlan, budgetLabel, budgetComparison } = await vite.ssrLoadModule('/src/utils/plan.ts')
 const { useTokenStore } = await vite.ssrLoadModule('/src/stores/token.ts')
 useTokenStore().accessToken = 'offline'
@@ -129,6 +129,26 @@ test('刷新从已消费位置继续，历史快照超前时不重复拼接', as
     { cursor: '2', characters: 1 }, position => seen.push(position))
   assert.equal(reply.content, '甲乙')
   assert.deepEqual(seen, [{ cursor: '3', characters: 2 }, { cursor: '4', characters: 2 }])
+})
+
+test('提案只从独立事件读取，断线补发不覆盖历史中已确认的状态', async () => {
+  const view = { total: 999, hotels: [], missing: [], stops: [{ name: '室内馆', start: '09:00', end: '10:00' }] }
+  const card = { planId: '9007199254740993', proposalId: '00000000-0000-4000-8000-000000000017',
+    status: 'PENDING', baseVersion: 1, diff: { day: 2, before: view, after: view } }
+  const reply = { content: '' }
+  const raw = JSON.stringify(JSON.stringify(card))
+  const frame = (id, type) => 'id:' + id + '\nevent:' + type + '\ndata:' + raw + '\n\n'
+  const end = 'id:4\nevent:complete\ndata:""\n\n'
+  const consume = data => streamReply('17', fragmented(data + end), reply, () => {}, new AbortController().signal)
+  await consume(frame(1, 'delta'))
+  assert.equal(reply.proposal, undefined)
+  await consume(frame(2, 'tripProposal') + frame(3, 'tripProposal'))
+  assert.deepEqual(reply.proposal, card)
+  reply.proposal.status = 'APPLIED'
+  await consume(frame(2, 'tripProposal'))
+  assert.equal(reply.proposal.status, 'APPLIED')
+  for (const patch of [{ planId: 3 }, { baseVersion: '1' }, { diff: {} }, { status: 'wrong' }])
+    assert.equal(parseProposal({ ...card, ...patch }), undefined)
 })
 
 test('无权限或过期时停止重试', async () => {

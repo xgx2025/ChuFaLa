@@ -1,7 +1,7 @@
 import { useTokenStore } from '@/stores/token'
 import { readSse } from './sse'
 
-export type ChatStreamEvent = 'ready' | 'delta' | 'bookingDraft' | 'complete' | 'failed' | 'cancelled'
+export type ChatStreamEvent = 'ready' | 'delta' | 'bookingDraft' | 'tripProposal' | 'complete' | 'failed' | 'cancelled'
 export type GenerationStatus = 'GENERATING' | 'COMPLETED' | 'FAILED' | 'CANCELLED'
 
 export interface BookingDraft {
@@ -20,7 +20,45 @@ export interface BookingDraft {
   retry?: boolean
 }
 
+interface Stop {
+  id: string
+  name: string
+  start: string
+  end: string
+  distance?: string
+  transitMinutes?: number
+  restMinutes: number
+  price?: number
+}
+interface Summary { stops: Stop[], hotels: string[], total: number, missing: string[] }
+export interface TripProposal {
+  proposalId: string
+  planId: string
+  baseVersion: number
+  status: 'PENDING' | 'APPLIED' | 'REJECTED' | 'UNDONE'
+  appliedVersion?: number
+  undoneVersion?: number
+  diff: { day: number, before: Summary, after: Summary }
+}
+
+export function parseProposal(raw: unknown): TripProposal | undefined {
+  try {
+    const card = typeof raw === 'string' ? JSON.parse(raw) : raw as TripProposal
+    if (!card || typeof card.planId !== 'string' || !/^\d{1,19}$/.test(card.planId)
+      || typeof card.proposalId !== 'string' || !/^[\da-f-]{36}$/.test(card.proposalId)
+      || !Number.isSafeInteger(card.baseVersion) || card.baseVersion < 1
+      || !['PENDING', 'APPLIED', 'REJECTED', 'UNDONE'].includes(card.status) || card.diff?.day !== 2) return
+    for (const view of [card.diff.before, card.diff.after]) {
+      if (!Number.isFinite(view.total) || !Array.isArray(view.stops) || !view.stops.length ||
+          !Array.isArray(view.hotels) || !Array.isArray(view.missing) ||
+          view.stops.some((stop: Stop) => !stop.name || !stop.start || !stop.end)) return
+    }
+    return card
+  } catch { return }
+}
+
 export interface AssistantReply {
+  proposal?: TripProposal
   content: string
   generationStatus?: GenerationStatus
   drafts?: BookingDraft[]
@@ -39,7 +77,7 @@ export interface ChatStreamHandlers {
 }
 
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
-const events = new Set(['ready', 'delta', 'bookingDraft', 'complete', 'failed', 'cancelled'])
+const events = new Set(['ready', 'delta', 'bookingDraft', 'tripProposal', 'complete', 'failed', 'cancelled'])
 
 /** Java 将工具的 JSON 摘要作为字符串再次编码，只接受事件中的报价字段。 */
 export function parseDraft(raw: string): BookingDraft | undefined {
@@ -151,7 +189,11 @@ export async function streamReply(
           timer ??= setTimeout(flush, 80)
           return
         }
-        if (event === 'bookingDraft') {
+        if (event === 'tripProposal') {
+          const proposal = parseProposal(data)
+          if (!proposal) reply.notice = '行程差异不完整，请重新比较'
+          else if (!reply.proposal) reply.proposal = proposal
+        } else if (event === 'bookingDraft') {
           const draft = parseDraft(data)
           if (!draft) reply.notice = '报价信息不完整，请重新询价'
           else if (!reply.drafts?.some(item => item.draftId === draft.draftId)) {

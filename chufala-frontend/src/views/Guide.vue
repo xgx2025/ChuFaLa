@@ -118,6 +118,19 @@
               </el-checkbox-group>
             </el-form-item>
             
+            <details class="constraints" :inert="isPlanning">
+              <summary>节奏、交通与必去景点</summary>
+              <p>高级选项需要时间表规划。必去、避开和步行上限为硬条件，其余按偏好安排。</p>
+              <label>节奏<select v-model="rules.pace"><option>标准</option><option>轻松</option><option>紧凑</option></select></label>
+              <label>同行人群<select v-model="rules.group"><option>普通</option><option>亲子</option><option>长者</option></select></label>
+              <label>站间交通<select v-model="rules.transport"><option>公交</option><option>步行</option><option>驾车</option></select></label>
+              <label v-if="rules.transport === '步行'">每日站间上限（公里）
+                <input v-model.number="rules.maxWalkKm" type="number" min="0.1" max="100" step="0.1" placeholder="不限" />
+              </label>
+              <label>必去<input :disabled="isPlanning" v-model="rules.mustVisit" placeholder="景点全名，逗号分隔" /></label>
+              <label>避开<input :disabled="isPlanning" v-model="rules.avoid" placeholder="景点全名，逗号分隔" /></label>
+              <label><input type="checkbox" v-model="rules.continuousStay" /> 尽量连住同一家酒店</label>
+            </details>
             <el-form-item label="同行总预算（元）">
               <el-slider v-model="travelForm.budget" :step="100" :min="0" :max="20000" show-input />
               <p class="form-field-hint">按 {{ travelForm.people }} 人同行估算，可在生成后查看费用构成。</p>
@@ -238,10 +251,16 @@
                     <img :src="item.image" :alt="item.name" />
                     <div class="activity-content">
                       <div class="activity-header">
-                        <h3><span class="activity-time">{{ item.time }}</span>{{ item.name }}</h3>
+                        <h3><span class="activity-time">{{ item.visit ? item.visit.start + '–' + item.visit.end : item.time }} </span>{{ item.name }}</h3>
                         <el-button text @click.stop="navigateToDestination(item)" class="nav-btn">
                           <el-icon><Location /></el-icon>导航
                         </el-button>
+                      </div>
+                      <div v-if="item.visit" class="timing">
+                        {{ item.visit.minutes }} 分钟 · {{ item.visit.source }}
+                        <label @click.stop>
+                          <input v-model="lockedIds" type="checkbox" :value="item.id" /> 调整时锁定
+                        </label>
                       </div>
                       <p class="activity-desc">{{ item.description }}</p>
                       <div class="activity-tags">
@@ -258,7 +277,7 @@
                     <el-icon aria-label="距离"><Location /></el-icon>
                     <span>{{ item.distance }}</span>
                     <el-icon aria-label="车程"><Van /></el-icon>
-                    <span>{{ item.drivingTime }}</span>
+                    <span>{{ item.drivingTime }}<template v-if="item.visit"> · 休息 {{ item.visit.restMinutes }} 分钟</template></span>
                   </div>
                 </div>
               </div>
@@ -271,7 +290,8 @@
                     <div class="hotel-info">
                       <h4>{{ hotel.name }}</h4>
                       <div class="rating"><el-icon><StarFilled /></el-icon>{{ hotel.rating }}</div>
-                      <p class="location"><el-icon><Location /></el-icon>距离市中心{{hotel.downtownDistance}}</p>
+                      <p v-if="hotel.roomType" class="location">{{ hotel.roomType }} · 房型估价</p>
+                      <p v-else-if="hotel.downtownDistance" class="location"><el-icon><Location /></el-icon>距离市中心{{hotel.downtownDistance}}</p>
                       <p class="price">{{ hotel.price == null || hotel.price < 0 ? '房价待确认' : '¥' + hotel.price + '/晚' }}</p>
                       <button class="select-btn"  @click="router.push(`/hotel/detail/${hotel.id}`)">选择此酒店</button>
                     </div>
@@ -288,7 +308,7 @@
         <div class="result-banner" v-reveal>
           <div class="result-banner__main">
             <span class="result-banner__eyebrow">YOUR ITINERARY</span>
-            <h2>{{ planDestination }} · {{ itinerary.length }} 天的旅行提案</h2>
+            <h2>{{ planDestination }} · {{ itinerary.length }} 天的旅行提案 <small v-if="planVersion">第 {{ planVersion }} 版</small></h2>
             <p><template v-if="planStartDate">{{ planStartDate }} 出发 <span class="result-banner__divider"></span> </template>{{ planPeople }} 人同行 <span class="result-banner__divider"></span> {{ mapActivityCount }} 处行程站点 <span class="result-banner__divider"></span> {{ planBudget.toLocaleString() }} 元预算</p>
             <div class="result-banner__days" aria-label="跳转到每日行程">
               <button v-for="(day, index) in itinerary" :key="day.day ?? index" type="button" @click="scrollToDay(index)">第 {{ day.day }} 天 <el-icon><ArrowRight /></el-icon></button>
@@ -335,7 +355,7 @@
                     <span class="map-stop__order">{{ String(actIdx + 1).padStart(2, '0') }}</span>
                     <span class="map-stop__content">
                       <strong>{{ activity.name }}</strong>
-                      <small>{{ activity.position ? (activity.time || '景点游览') : '暂无定位' }}</small>
+                      <small>{{ activity.position ? (activity.visit?.start || activity.time || '景点游览') : '暂无定位' }}</small>
                     </span>
                     <el-icon class="map-stop__icon"><Location /></el-icon>
                   </button>
@@ -353,6 +373,7 @@
               <span>费用概览</span>
             </div>
           </template>
+          <PlanningNotes :planning="planningInfo" />
           <BudgetDetails :summary="budgetSummary" :limit="planBudget" />
           <div class="budget-breakdown">
             <div v-for="(item) in budgetSummary.breakdown" :key="item.category" class="breakdown-item">
@@ -563,7 +584,9 @@ import { config } from '@/utils/config';
 import { useTokenStore } from '@/stores/token';
 import { authSse, SseHttpError } from '@/utils/authSse';
 import ReplyDetails from '@/components/ReplyDetails.vue';
-import { restoreDrafts } from '@/utils/chatStream';
+import PlanningNotes from '@/components/PlanningNotes.vue';
+import { activeTrip } from '@/utils/activeTrip';
+import { parseProposal, restoreDrafts } from '@/utils/chatStream';
 import { useChatReply } from '@/utils/useChatReply';
 import MarkdownRender from 'markstream-vue';
 import 'markstream-vue/index.css';
@@ -655,6 +678,7 @@ const loadSession = async (session) => {
         role: msg.role === 'user' ? 'user' : 'ai',
         content: msg.content || '',
         generationStatus: msg.generationStatus,
+        proposal: parseProposal(msg.proposal),
         drafts: restoreDrafts(msg.drafts),
         time: new Date(msg.createTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       }));
@@ -833,6 +857,7 @@ const sendMessage = async (text) => {
       conversationId: typeof currentSessionId.value === 'string' ? currentSessionId.value : null,
       model: selectedModel.value,
       planId: currentHistoryId.value,
+      ...(currentHistoryId.value && planVersion.value ? { baseVersion: planVersion.value, lockedIds: lockedIds.value } : {}),
       fileIds
     });
     if (!response.ok) throw new Error(response.status === 403 ? 'VIP_REQUIRED' : `HTTP ${response.status}`);
@@ -863,6 +888,16 @@ const sendMessage = async (text) => {
 };
 
 // --- 响应式数据 ---
+const planVersion = ref(null);
+const planningInfo = ref(null);
+const lockedIds = ref([]);
+const defaults = { pace: '标准', group: '普通', transport: '公交', maxWalkKm: '', mustVisit: '', avoid: '', continuousStay: false };
+const rules = ref({ ...defaults });
+const names = input => [...new Set(input.split(/[,，、]/).map(value => value.trim()).filter(Boolean))];
+const restoreRules = data => {
+  rules.value = data ? { ...data, maxWalkKm: data.maxWalkKm ?? '', mustVisit: data.mustVisit.join('，'),
+    avoid: data.avoid.join('，') } : { ...defaults };
+};
 const travelForm = ref({
   destination: '张家界',
   startDate: dayjs().format('YYYY-MM-DD'),
@@ -1047,7 +1082,13 @@ const markPlanningStageFailed = () => {
 };
 
 const displayPlan = async (data, planId) => {
+  if (currentHistoryId.value !== planId) lockedIds.value = [];
+  else lockedIds.value = lockedIds.value.filter(id => data.dailySchedules?.some(d => d.activities?.some(a => a.id === id)));
   currentHistoryId.value = planId;
+  planVersion.value = data.version;
+  planningInfo.value = data.planning;
+  restoreRules(data.planning?.constraints);
+  if (data.planning?.preferences) travelForm.value.preferences = [...data.planning.preferences];
   itinerary.value = data.dailySchedules || [];
   budgetSummary.value = data.budgetSummary;
   planDestination.value = data.destination ?? planDestination.value;
@@ -1209,7 +1250,8 @@ const resumePlanningTask = () => {
     planPeople.value = saved.people || planPeople.value;
     planBudget.value = saved.budget ?? planBudget.value;
     if (saved.plan) {
-      const { dayNum, ...fields } = saved.plan;
+      const { dayNum, constraints, ...fields } = saved.plan;
+      restoreRules(constraints);
       travelForm.value = { ...fields, days: dayNum };
       travelForm.value.checkIn = saved.plan.checkIn;
       travelForm.value.checkOut = saved.plan.checkOut;
@@ -1230,6 +1272,15 @@ const planBudget = ref(5000);
 const planStartDate = ref('');
 const planPeople = ref(2);
 const currentHistoryId = ref(null);
+watch([currentHistoryId, planVersion, itinerary, lockedIds], () => {
+  const id = currentHistoryId.value;
+  activeTrip.value = id && itinerary.value.length && planVersion.value ? {
+    planId: id, baseVersion: planVersion.value, lockedIds: lockedIds.value, destination: planDestination.value,
+    update: plan => {
+      if (id === currentHistoryId.value && plan.version >= planVersion.value) void displayPlan(plan, id);
+    }
+  } : undefined;
+});
 const scrollBehavior = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
 const scrollToDay = (index) => {
   document.getElementById(`itinerary-day-${index}`)?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
@@ -1311,6 +1362,7 @@ const applyHistory = async(item) => {
   planningFailure.value = '';
   planningSnapshot.value = null;
   itinerary.value = [];
+  lockedIds.value = [];
   currentHistoryId.value = item.id;
   showHistory.value = false;
   currentMode.value = 'planning';
@@ -1415,6 +1467,16 @@ const generateItinerary = async () => {
   if (isPlanning.value) return;
   const { days, ...form } = travelForm.value;
   const userPlan = { ...form, destination: form.destination.trim(), dayNum: days };
+  const values = rules.value;
+  const mustVisit = names(values.mustVisit);
+  const avoid = names(values.avoid);
+  const maxWalkKm = values.transport === '步行' && values.maxWalkKm !== '' ? values.maxWalkKm : null;
+  if (mustVisit.some(name => avoid.includes(name))) return ElMessage.warning('请确认同一景点是必去还是避开');
+  if (maxWalkKm != null && !(maxWalkKm > 0 && maxWalkKm <= 100)) return ElMessage.warning('请填写大于 0 且不超过 100 公里的上限');
+  if ([mustVisit, avoid].some(list => list.length > 12 || list.some(name => name.length > 50)))
+    return ElMessage.warning('必去、避开各最多填写 12 个景点，每项不超过 50 字');
+  if (Object.keys(defaults).some(key => values[key] !== defaults[key]))
+    userPlan.constraints = { ...values, mustVisit, avoid, maxWalkKm };
   const problem = validatePlan(userPlan);
   if (problem) {
     ElMessage.warning(problem);
@@ -1448,6 +1510,8 @@ const generateItinerary = async () => {
   planPeople.value = travelForm.value.people;
   planDestination.value = travelForm.value.destination.trim();
   currentHistoryId.value = null;
+  planVersion.value = null;
+  lockedIds.value = [];
   itinerary.value = [];
   try {
     const result = await getTripPlanService(userPlan);
@@ -1469,7 +1533,7 @@ const generateItinerary = async () => {
   } catch (error) {
     console.error('启动行程规划失败', error);
     finishPlanningTask();
-    planningFailure.value = '行程规划启动失败，请稍后重试。';
+    planningFailure.value = error.response?.data?.message || (typeof error.code === 'number' && error.message) || '行程规划启动失败，请稍后重试。';
     ElMessage.error(planningFailure.value);
   }
 }
@@ -1644,6 +1708,7 @@ onMounted(async () => {
   void resumeChatTask();
 });
 onUnmounted(() => {
+  activeTrip.value = undefined;
   isPlannerMounted = false;
   closePlanningConnection();
   window.removeEventListener('resize', resizeBudgetChart);
@@ -1651,6 +1716,13 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.constraints { margin:0 0 18px; padding:12px 14px; border:1px solid #dde4ed; border-radius:10px; color:#384c62; font-size:14px; }
+.constraints summary { cursor:pointer; font-weight:600; }
+.constraints p, .timing { font-size:13px; color:#51657a; line-height:1.7; }
+.constraints label, .timing { display:flex; align-items:center; gap:8px; margin:9px 0; flex-wrap:wrap; }
+.constraints input:not([type=checkbox]), .constraints select { flex:1; min-width:90px; padding:7px; background:white; border:1px solid #c9d3dc; color:inherit; border-radius:6px; }
+.timing label { cursor:pointer; }
+.distance-car-time { flex-wrap:wrap; }
 .travel-planner {
   min-height: 100vh;
   background: linear-gradient(135deg, var(--c-violet-500) 0%, var(--c-violet-700) 100%);
@@ -2888,7 +2960,7 @@ onUnmounted(() => {
 .activity-item:hover { background: #f7fbfd; border-color: #b9d9e8; }
 .activity-item img { width: 104px; height: 104px; border-radius: 8px; }
 .activity-header { align-items: flex-start; }
-.activity-header h3 { display: flex; align-items: baseline; gap: 10px; line-height: 1.4; }
+.activity-header h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; line-height: 1.4; }
 .activity-time { color: #2b7a9b; font-family: var(--font-num); font-size: 14px; white-space: nowrap; }
 .activity-desc { margin: 0 0 10px; line-height: 1.6; }
 .activity-tags { margin-bottom: 10px; }

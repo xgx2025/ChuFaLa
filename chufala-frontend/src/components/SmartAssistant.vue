@@ -26,6 +26,10 @@
           </div>
         </div>
         
+        <label v-if="activeTrip" class="trip-link">
+          <input v-model="referenceTrip" type="checkbox" />
+          引用{{ activeTrip.destination }}行程 · 第 {{ activeTrip.baseVersion }} 版
+        </label>
         <!-- Quick Replies -->
         <div class="quick-replies">
           <div 
@@ -65,13 +69,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, nextTick, onMounted } from 'vue';
+import { ref, nextTick, onMounted, watch } from 'vue';
 import MarkdownIt from 'markdown-it';
 import DOMPurify from 'dompurify';
 import { getChatMessagesService, sendChatStream } from '@/api/agent';
 import ReplyDetails from '@/components/ReplyDetails.vue';
 import { useChatReply } from '@/utils/useChatReply';
-import { restoreDrafts, type AssistantReply } from '@/utils/chatStream';
+import { activeTrip } from '@/utils/activeTrip';
+import { parseProposal, restoreDrafts, type AssistantReply } from '@/utils/chatStream';
 
 const md = new MarkdownIt({
   html: true,
@@ -94,6 +99,8 @@ const renderMarkdown = (content: string) => {
   return DOMPurify.sanitize(html);
 };
 
+const referenceTrip = ref(false);
+watch(() => activeTrip.value?.planId, () => { referenceTrip.value = false });
 const isOpen = ref(false);
 const inputMessage = ref('');
 type Message = AssistantReply & { type: string, id?: string }
@@ -142,6 +149,8 @@ const processMessage = async (text: string) => {
   isTyping.value = true;
   try {
     const response = await sendChatStream({
+      ...(referenceTrip.value && activeTrip.value ? { planId: activeTrip.value.planId,
+        baseVersion: activeTrip.value.baseVersion, lockedIds: activeTrip.value.lockedIds } : {}),
       message: text, conversationId: conversationId.value, model: 'qwen'
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -173,7 +182,7 @@ onMounted(async () => {
     conversationId.value = saved.conversationId;
     messages.value = result.data.map((msg: Message & { role: string }) => ({
       type: msg.role, content: msg.content || '', id: msg.id, generationStatus: msg.generationStatus,
-      drafts: restoreDrafts(msg.drafts)
+      proposal: parseProposal(msg.proposal), drafts: restoreDrafts(msg.drafts)
     }));
     const reply = messages.value.find(msg => msg.id === saved.messageId);
     if (reply && saved.messageId) {
@@ -201,6 +210,7 @@ const handleQuickReply = (text: string) => {
 </script>
 
 <style scoped>
+.trip-link { display:flex; gap:6px; align-items:center; font-size:13px; padding:4px 14px; color:#334758; }
 .smart-assistant {
   position: fixed;
   bottom: 30px;
