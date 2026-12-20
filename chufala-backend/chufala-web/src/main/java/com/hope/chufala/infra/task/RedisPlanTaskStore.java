@@ -24,6 +24,7 @@ import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.Lifecycle;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -483,6 +484,8 @@ public class RedisPlanTaskStore {
 
     @PreDestroy
     public void stopHeartbeat() {
+        // Boot 可能先停止 Lettuce 再销毁 Bean。此时保留最后一次心跳的 60 秒自然过期。
+        if (redisTemplate.getConnectionFactory() instanceof Lifecycle factory && !factory.isRunning()) return;
         redisTemplate.delete(WORKER_KEY_PREFIX + workerId);
     }
 

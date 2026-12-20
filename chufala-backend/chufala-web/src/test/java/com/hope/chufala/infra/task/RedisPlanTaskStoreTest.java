@@ -37,6 +37,20 @@ class RedisPlanTaskStoreTest {
     }
 
     @Test
+    void shutdownAfterLettuceStoppedReliesOnExpiringHeartbeat() {
+        var factory = mock(org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory.class);
+        when(redis.getConnectionFactory()).thenReturn(factory);
+        var store = new RedisPlanTaskStore(redis, mapper);
+        store.heartbeat();
+        verify(values).set(startsWith("task:plan:worker:"), eq("1"), eq(java.time.Duration.ofSeconds(60)));
+        store.stopHeartbeat();
+        verify(redis, never()).delete(anyString());
+        when(factory.isRunning()).thenReturn(true);
+        store.stopHeartbeat();
+        verify(redis).delete(startsWith("task:plan:worker:"));
+    }
+
+    @Test
     void taskCanBeReadByAnotherQueueInstance() throws Exception {
         when(redis.execute(any(RedisScript.class), anyList(),
                 any(Object[].class)))
