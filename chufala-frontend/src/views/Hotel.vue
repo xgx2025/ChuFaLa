@@ -1,356 +1,192 @@
 <template>
   <div class="root-container">
     <main class="main-content">
-      <!-- 英雄区域 -->
-      <!-- 鼠标停在轮播上时暂停自动切换：原来固定 5 秒一换，
-           用户刚想看清某张图就被切走；手动点圆点后也会重置计时。 -->
-      <section class="hero-section" @mouseenter="stopSlideInterval" @mouseleave="startSlideInterval">
-        <!-- 轮播图 -->
-        <div class="hero-section__slides">
-          <div 
+      <section class="hero-section" aria-label="酒店搜索" @mouseenter="stopSlideInterval" @mouseleave="startSlideInterval">
+        <div class="hero-section__slides" aria-hidden="true">
+          <div
+            v-for="(slide, index) in slides"
+            :key="slide.image"
             class="hero-slide"
-            :class="currentSlideIndex === index ? 'hero-slide--active' : ''"
-            :style="{ '--slide-image': `url(${slide.image})` }"
-            v-for="(slide, index) in slides" 
-            :key="index"
+            :class="{ 'hero-slide--active': currentSlideIndex === index }"
+            :style="{ backgroundImage: `url(${slide.image})` }"
           ></div>
         </div>
-        
-        <!-- 渐变遮罩 -->
-        <div class="hero-section__overlay"></div>
-        
-        <!-- 搜索框 + 标题 -->
-        <div class="hero-section__content">
-          <div class="hero-section__text">
-            <h1 class="hero-section__title">发现完美住宿</h1>
-            <p class="hero-section__desc">从豪华酒店到特色民宿，为您的旅程找到理想下榻之处</p>
-            
-            <!-- 酒店搜索框 -->
-            <form class="search-form" @submit.prevent="handleSearch">
-              <div class="search-form__group">
-                <el-icon class="search-form__icon"><Location /></el-icon>
-                <div class="search-input-wrapper">
-                  <p class="search-form__label">目的地</p>
-                  <el-input 
-                    v-model="searchForm.destination" 
-                    placeholder="您要去哪里" 
-                    class="custom-input"
-                    clearable
-                  />
-                </div>
-              </div>
-              
-              <div class="search-form__group">
-                <el-icon class="search-form__icon"><Calendar /></el-icon>
-                <div class="search-input-wrapper">
-                  <p class="search-form__label">日期</p>
-                  <el-date-picker
-                    v-model="searchForm.dates"
-                    type="daterange"
-                    range-separator="-"
-                    start-placeholder="入住"
-                    end-placeholder="退房"
-                    format="MM/DD"
-                    value-format="YYYY-MM-DD"
-                    class="custom-date-picker"
-                    :prefix-icon="null"
-                    style="width: 100%;"
-                  />
-                </div>
-              </div>
-              
-              <div class="search-form__group">
-                <el-icon class="search-form__icon"><User /></el-icon>
-                <div class="search-input-wrapper">
-                  <p class="search-form__label">客人</p>
-                  <el-popover placement="bottom" :width="200" trigger="click">
-                    <template #reference>
-                      <div class="guest-selector">
-                        {{ searchForm.guests }} 人入住
-                      </div>
-                    </template>
-                    <div class="guest-counter">
-                      <span>人数</span>
-                      <el-input-number v-model="searchForm.guests" :min="1" :max="10" size="small" />
-                    </div>
-                  </el-popover>
-                </div>
-              </div>
-              
-              <button type="button" class="search-form__btn" @click="handleSearch">
-                <el-icon class="search-form__btn-icon"><Search /></el-icon>
-                <span>搜索酒店</span>
-              </button>
-            </form>
+        <div class="section-container hero-section__content">
+          <div class="hero-heading">
+            <h1>下一站，住哪里？</h1>
+            <div class="hero-section__controls">
+              <button
+                v-for="(_, index) in slides"
+                :key="index"
+                type="button"
+                :aria-label="`切换到第 ${index + 1} 张酒店图片`"
+                :aria-pressed="currentSlideIndex === index"
+                @click="goToSlide(index)"
+              ></button>
+            </div>
           </div>
-        </div>
-        
-        <!-- 轮播控制 -->
-        <div class="hero-section__controls">
-          <button 
-            class="hero-control__dot"
-            :class="currentSlideIndex === i-1 ? 'hero-control__dot--active' : ''"
-            v-for="i in slides.length" 
-            :key="i"
-            @click="goToSlide(i-1)"
-          ></button>
+          <form class="search-form" @submit.prevent="handleSearch">
+            <div class="search-field destination">
+              <el-icon><Location /></el-icon>
+              <div>
+                <label for="hotel-city">目的地</label>
+                <el-input id="hotel-city" v-model="searchForm.destination" placeholder="输入城市名" clearable />
+              </div>
+            </div>
+            <div class="search-field dates">
+              <el-icon><Calendar /></el-icon>
+              <div>
+                <label for="stay-start">入住日期</label>
+                <el-date-picker
+                  id="stay-start" v-model="searchForm.checkIn" type="date" popper-class="stay-calendar"
+                  placeholder="选择入住" format="MM月DD日" value-format="YYYY-MM-DD"
+                  :editable="false" :disabled-date="disablePastDate" @change="syncCheckOut"
+                />
+              </div>
+              <span class="nights">{{ nights ? nights + ' 晚' : '至' }}</span>
+              <div>
+                <label for="stay-end">退房日期</label>
+                <el-date-picker
+                  id="stay-end" v-model="searchForm.checkOut" type="date" popper-class="stay-calendar"
+                  placeholder="选择退房" format="MM月DD日" value-format="YYYY-MM-DD"
+                  :editable="false" :clearable="false" :disabled="!searchForm.checkIn" :disabled-date="disableCheckOutDate"
+                />
+              </div>
+            </div>
+            <el-popover placement="bottom" :width="210" trigger="click">
+              <template #reference>
+                <button type="button" class="search-field guests">
+                  <el-icon><User /></el-icon>
+                  <span><span class="field-label">入住人数</span>{{ searchForm.guests }} 位客人</span>
+                  <el-icon><ArrowDown /></el-icon>
+                </button>
+              </template>
+              <div class="guest-counter">
+                <span>客人</span>
+                <el-input-number v-model="searchForm.guests" aria-label="入住人数" :min="1" :max="10" :value-on-clear="1" size="small" />
+              </div>
+            </el-popover>
+            <button type="submit" class="search-form__btn">
+              <el-icon><Search /></el-icon>搜索酒店
+            </button>
+          </form>
         </div>
       </section>
 
-      <!-- 筛选条 + 酒店列表包在同一个块里。
-           筛选条要 sticky 吸顶，而 position: sticky 的生效范围止于它的父元素：
-           如果直接挂在 .main-content 下，它会一路粘到页面最底部，
-           压住下面的类型 / 特惠 / 评价 / 订阅区。 -->
-      <div class="hotels-block">
-      <!-- 吸顶判定哨兵：本身不可见，只为 IntersectionObserver 提供一个「吸顶线」参照 -->
-      <div ref="filtersStuckRef" class="filters-stuck-sentinel" aria-hidden="true"></div>
-      <!-- 酒店筛选
-           原实现把「价格 / 星级 / 设施」三组胶囊塞进一个 overflow-x: auto 的横排容器：
-           三组在 1200px 容器里必然放不下，于是永远挂着一条横向滚动条，
-           最右侧的「设施」组被裁掉一半，用户根本不知道右边还有内容。
-           现在改为分组纵向排列（每组一行：标签在左、选项在右），横向溢出从根上消失。
-           另外补了三件事：单选组支持再次点击取消、已选条件可单独撤销、吸顶。 -->
-      <section
-        class="filters-section"
-        :class="{ 'filters-section--stuck': filtersStuck }"
-        aria-label="酒店筛选"
-      >
-        <div class="section-container">
-          <div class="filters-container">
-            <div class="filter-group" role="group" aria-labelledby="filter-label-price">
-              <span class="filter-label" id="filter-label-price">价格范围</span>
-              <div class="filter-options">
-                <button
-                  v-for="opt in priceOptions"
-                  :key="opt.value"
-                  type="button"
-                  class="filter-btn"
-                  :class="{ 'filter-btn--active': priceFilter === opt.value }"
-                  :aria-pressed="priceFilter === opt.value"
-                  @click="selectPrice(opt.value)"
-                >{{ opt.label }}</button>
-              </div>
+      <div ref="hotelsSectionRef" class="hotels-block">
+        <section class="filters-section" aria-label="酒店筛选和排序">
+          <div class="section-container toolbar">
+            <div class="section-heading">
+              <h2>{{ hasActiveFilters ? '筛选结果' : '热门酒店' }}</h2>
+              <span role="status">{{ resultCountText }}</span>
             </div>
-
-            <div class="filter-group" role="group" aria-labelledby="filter-label-star">
-              <span class="filter-label" id="filter-label-star">星级</span>
-              <div class="filter-options">
-                <button
-                  v-for="opt in starOptions"
-                  :key="opt.value"
-                  type="button"
-                  class="filter-btn"
-                  :class="{ 'filter-btn--active': starFilter === opt.value }"
-                  :aria-pressed="starFilter === opt.value"
-                  @click="selectStar(opt.value)"
-                >{{ opt.label }}</button>
-              </div>
-            </div>
-
-            <div class="filter-group" role="group" aria-labelledby="filter-label-facility">
-              <span class="filter-label" id="filter-label-facility">
-                设施
-                <!-- 价格/星级是单选、设施是多选，但三类按钮长得一模一样，
-                     用户点之前无法预判"再点一次是取消还是切换"，这里显式标注。 -->
-                <span class="filter-label__hint">可多选</span>
-              </span>
-              <div class="filter-options">
-                <button
-                  v-for="opt in facilityOptions"
-                  :key="opt.key"
-                  type="button"
-                  class="filter-btn filter-btn--multi"
-                  :class="{ 'filter-btn--active': facilityFilters[opt.key] }"
-                  :aria-pressed="facilityFilters[opt.key]"
-                  @click="toggleFacility(opt.key)"
-                >
-                  <el-icon v-if="facilityFilters[opt.key]" class="filter-btn__check"><Check /></el-icon>
-                  {{ opt.label }}
-                </button>
-              </div>
-            </div>
+            <HotelFilterMenu
+              title="价格" :icon="Money" :options="priceOptions"
+              v-model="priceFilter"
+            />
+            <HotelFilterMenu
+              title="星级" :icon="Star" :options="starOptions"
+              v-model="starFilter"
+            />
+            <HotelFilterMenu
+              title="设施" :icon="OfficeBuilding" :options="facilityOptions"
+              v-model="facilityFilters"
+            />
+            <HotelFilterMenu
+              title="排序" :icon="Sort" :options="sortOptions"
+              v-model="sortOption" sort
+            />
           </div>
-
-          <!-- 已选条件：原实现点完筛选后，界面上没有任何地方能看出"我选了什么"，
-               也无法单独撤销某一项，只能靠肉眼回扫三行胶囊。 -->
-          <div class="filters-active" v-if="hasActiveFilters">
-            <span class="filters-active__label">已选条件</span>
-            <div class="filters-active__list">
+        </section>
+        <section class="hotels-section" aria-label="酒店列表" :aria-busy="isLoading">
+          <div class="section-container">
+            <div v-if="hasActiveFilters" class="filters-active">
               <button
                 v-for="chip in activeFilterChips"
-                :key="chip.key"
-                type="button"
-                class="filter-chip"
-                @click="chip.clear()"
+                :key="chip.key" class="filter-chip" type="button"
+                :aria-label="`移除${chip.label}`" @click="chip.clear()"
               >
-                {{ chip.label }}
-                <el-icon class="filter-chip__icon"><Close /></el-icon>
+                <span>{{ chip.label }}</span><el-icon><Close /></el-icon>
+              </button>
+              <button type="button" class="filters-clear" @click="resetFilters">清空全部</button>
+            </div>
+            <div class="hotels-list">
+              <template v-if="firstLoading">
+                <div v-for="n in 6" :key="n" class="hotel-card hotel-card--skeleton">
+                  <el-skeleton animated>
+                    <template #template>
+                      <el-skeleton-item variant="image" class="skeleton-image" />
+                      <div class="hotel-card__content">
+                        <el-skeleton-item variant="h3" style="width: 70%" />
+                        <el-skeleton-item variant="text" />
+                        <el-skeleton-item variant="text" style="width: 50%" />
+                      </div>
+                    </template>
+                  </el-skeleton>
+                </div>
+              </template>
+              <div v-else-if="!loadedHotels.length" class="hotels-empty">
+                <el-empty :image-size="92" :description="emptyMessage">
+                  <el-button v-if="loadingStatus === 'error' || !hasActiveFilters" @click="resetPagination">重新加载</el-button>
+                  <el-button v-else @click="resetFilters">重置筛选条件</el-button>
+                </el-empty>
+              </div>
+              <template v-else>
+                <RouterLink
+                  v-for="hotel in loadedHotels" :key="hotel.id"
+                  :to="hotelDetailRoute(hotel.id)" class="hotel-card"
+                  @keydown.space.prevent="$event.currentTarget.click()"
+                >
+                  <div class="hotel-card__image-container">
+                    <img v-if="hotel.mainImage" v-lazy-img loading="lazy" :src="hotel.mainImage"
+                      alt="" class="hotel-card__image" @error="hotel.mainImage = null">
+                    <span v-else class="no-image"><el-icon><Picture /></el-icon>暂无图片</span>
+                    <span v-if="hotel.promotion" class="hotel-card__promotion">{{ hotel.promotion }}</span>
+                    <div class="hotel-card__rating-badge">
+                      <b v-if="hotel.overallRating > 0">{{ hotel.overallRating }}</b>
+                      {{ hotel.ratingTag }}
+                      <span v-if="hotel.reviewCount">{{ hotel.reviewCount }} 条评价</span>
+                    </div>
+                  </div>
+                  <div class="hotel-card__content">
+                    <div class="hotel-card__header">
+                      <h3>{{ hotel.name }}</h3>
+                      <span class="hotel-card__star" :class="{ unrated: !hotel.stars }">{{ starLabel(hotel.stars) }}</span>
+                    </div>
+                    <div class="hotel-card__location">
+                      <el-icon><Location /></el-icon>
+                      <span :title="hotel.location">{{ hotel.location }}</span>
+                      <small v-if="hotel.distance != null">距你 {{ hotel.distance }} 公里</small>
+                    </div>
+                    <div v-if="hotel.facilities.length" class="hotel-card__facilities" :title="hotel.facilities.join('、')">
+                      <span v-for="facility in hotel.facilities.slice(0, 3)" :key="facility">{{ facility }}</span>
+                      <span v-if="hotel.facilities.length > 3">+{{ hotel.facilities.length - 3 }}</span>
+                    </div>
+                    <div class="hotel-card__price-area">
+                      <div v-if="hotel.price != null" class="price-line">
+                        <strong class="hotel-card__price"><small>¥</small>{{ hotel.price }}</strong>
+                        <span>每晚起</span>
+                        <del v-if="hotel.originalPrice > hotel.price">¥{{ hotel.originalPrice }}</del>
+                      </div>
+                      <span v-else>暂无报价</span>
+                      <span class="hotel-card__btn">查看详情</span>
+                    </div>
+                  </div>
+                </RouterLink>
+              </template>
+            </div>
+
+            <div v-if="hasMore && !firstLoading && loadingStatus !== 'error'" class="load-more-actions">
+              <button type="button" class="load-more-button" :disabled="isLoading" @click="loadMore">
+                {{ isLoading ? '加载中…' : '加载更多酒店' }}
               </button>
             </div>
-            <button type="button" class="filters-active__clear" @click="resetFilters">清空全部</button>
-          </div>
-        </div>
-      </section>
-
-      <!-- 热门酒店 -->
-      <section class="hotels-section" ref="hotelsSectionRef">
-        <div class="section-container">
-          <div class="section-header">
-            <div class="section-heading">
-              <h2 class="section-title">热门酒店</h2>
-              <!-- 原来这里显示的是 filteredHotels.length，也就是"已加载的条数"：
-                   首屏写「共 8 家」、滚一次变「共 16 家」，用「共」字描述一个还在变的数字。 -->
-              <span v-if="!firstLoading" class="section-count">{{ resultCountText }}</span>
-            </div>
-            <div class="sort-options">
-              <span class="sort-label">排序方式</span>
-              <!-- 原来是原生 <select>：展开的选项列表由操作系统绘制，
-                   CSS 完全够不到，点开是系统菜单的样子（白底、系统字体、
-                   整行高亮），与站内 12px 圆角 + 主色浅底的浮层语言不一致。
-                   换成 el-select 后，展开面板自动套用 element-override.css 里
-                   已经统一好的面板样式（12px 圆角 / 36px 选项 / 选中对勾）。 -->
-              <el-select
-                v-model="sortOption"
-                class="sort-select"
-                aria-label="酒店排序方式"
-              >
-                <el-option
-                  v-for="opt in sortOptions"
-                  :key="opt.value"
-                  :label="opt.label"
-                  :value="opt.value"
-                />
-              </el-select>
+            <div v-if="loadedHotels.length && ['error', 'no-more'].includes(loadingStatus)" class="loading-status">
+              <span v-if="loadingStatus === 'no-more'">已加载全部酒店</span>
+              <button v-else type="button" class="loading-status__retry" @click="loadMore">加载失败，点击重试</button>
             </div>
           </div>
-          
-          <!-- 列表改为随页面自然流动。
-               原实现是 max-height:900px + overflow-y:auto 的内滚动容器，
-               实测有两个硬伤：
-               1) 滚轮移到列表上后页面被"劫持"——页面 scrollY 纹丝不动，
-                  内层却滚了 4000+px，用户以为页面卡住；
-               2) 900px 只装得下 1 行卡片（卡片高 613px），第二行被拦腰截断。
-               现在改用文档流，并由用户点击按钮加载下一页。 -->
-          <div class="hotels-list">
-            <!-- 首屏骨架屏（原实现首屏是空白，数据回来才"啪"地出现） -->
-            <template v-if="firstLoading">
-              <div class="hotel-card hotel-card--skeleton" v-for="n in 6" :key="'sk' + n">
-                <el-skeleton animated>
-                  <template #template>
-                    <el-skeleton-item variant="image" class="skeleton-image" />
-                    <div style="padding: 16px">
-                      <el-skeleton-item variant="h3" style="width: 55%" />
-                      <el-skeleton-item variant="text" style="margin-top: 12px; width: 70%" />
-                      <el-skeleton-item variant="text" style="margin-top: 12px" />
-                      <el-skeleton-item variant="text" style="margin-top: 8px; width: 60%" />
-                    </div>
-                  </template>
-                </el-skeleton>
-              </div>
-            </template>
-
-            <!-- 无结果（原实现完全没有空态，筛不出结果时是一片空白） -->
-            <div v-else-if="filteredHotels.length === 0" class="hotels-empty">
-              <el-empty :image-size="100" :description="loadingStatus === 'error' ? '酒店加载失败' : '没有找到符合条件的酒店'">
-                <el-button v-if="loadingStatus === 'error'" @click="loadMore">重新加载</el-button>
-                <el-button v-else @click="resetFilters">重置筛选条件</el-button>
-              </el-empty>
-            </div>
-
-            <template v-else>
-            <article
-              class="hotel-card"
-              v-for="hotel in filteredHotels"
-              :key="hotel.id"
-              role="link"
-              tabindex="0"
-              :aria-label="`查看 ${hotel.name} 详情`"
-              @click="goHotelDetail(hotel.id)"
-              @keydown.enter.prevent="goHotelDetail(hotel.id)"
-              @keydown.space.prevent="goHotelDetail(hotel.id)"
-            >
-              <div class="hotel-card__image-container">
-                <img 
-                  v-lazy-img
-                  loading="lazy"
-                  :src="hotel.mainImage" 
-                  :alt="`${hotel.name}酒店`" 
-                  class="hotel-card__image"
-                >
-                <div v-if="hotel.promotion" class="hotel-card__promotion">{{ hotel.promotion }}</div>
-                <!-- 评分从原来独占一条灰底信息条改为压在图片上的徽标：
-                     省掉 46px 高度，同时更接近主流预订平台的卡片形态 -->
-                <div class="hotel-card__rating-badge">
-                  <span class="hotel-card__rating-score">{{ hotel.overallRating }}</span>
-                  <span class="hotel-card__rating-tag">{{ hotel.ratingTag }}</span>
-                </div>
-              </div>
-              
-              <div class="hotel-card__content">
-                <div class="hotel-card__header">
-                  <h3 class="hotel-card__name">{{ hotel.name }}</h3>
-                  <!-- 星级：原来用 el-rate 渲染一排五角星，和图片上「4.8 超棒」的
-                       评分徽标撞车 —— 五角星在中文语境里几乎等同于「评分」，
-                       两者并排用户会以为是同一件事；stars=0（未评级）时还会
-                       渲染出一排几乎看不见的空星。改成文字标签后与评分在形态上
-                       彻底区分，未评级也给出了明确交代。 -->
-                  <span
-                    class="hotel-card__star"
-                    :class="{ 'hotel-card__star--unrated': !hotel.stars }"
-                    :title="hotel.stars ? `${starLabel(hotel.stars)}酒店` : '该酒店未参与星级评定'"
-                  >{{ starLabel(hotel.stars) }}</span>
-                </div>
-                
-                <div class="hotel-card__location">
-                  <el-icon class="hotel-card__location-icon"><Location /></el-icon>
-                  <span class="hotel-card__address">{{ hotel.location }}</span>
-                  <span class="hotel-card__distance">{{ hotel.distance }}公里</span>
-                </div>
-                
-                <div class="hotel-card__facilities">
-                  <span class="hotel-card__facility" v-for="(facility, i) in hotel.facilities.slice(0, 3)" :key="i">{{ facility }}</span>
-                  <span v-if="hotel.facilities.length > 3" class="hotel-card__more-facilities">+{{ hotel.facilities.length - 3 }}</span>
-                </div>
-                
-                <div class="hotel-card__price-area">
-                  <div class="hotel-card__price-box">
-                    <div class="hotel-card__price-line">
-                      <span class="hotel-card__price">¥{{ hotel.price }}</span>
-                      <span class="hotel-card__price-unit">/晚起</span>
-                      <span v-if="hotel.originalPrice" class="hotel-card__original-price">¥{{ hotel.originalPrice }}</span>
-                    </div>
-                    <div class="hotel-card__reviews">{{ hotel.reviewCount }}条评价</div>
-                  </div>
-                  <button class="hotel-card__btn" type="button" @click.stop="goHotelDetail(hotel.id)">查看详情</button>
-                </div>
-              </div>
-            </article>
-            </template>
-          </div>
-
-          <div v-if="hasMore && !firstLoading && loadingStatus !== 'error'" class="load-more-actions">
-            <button type="button" class="load-more-button" :disabled="isLoading" @click="loadMore">
-              {{ isLoading ? '加载中...' : '加载更多酒店' }}
-            </button>
-          </div>
-
-          <!-- 末页与加载失败提示；首屏由骨架屏承担，空结果由空态承担。 -->
-          <div
-            class="loading-status"
-            v-if="(loadingStatus === 'error' || loadingStatus === 'no-more') && filteredHotels.length > 0"
-          >
-            <span v-if="loadingStatus === 'no-more'">已加载全部酒店</span>
-            <!-- 原实现靠 CSS 选择器 span[onclick] 上色，但 Vue 的 @click
-                 并不会渲染出 onclick 属性，这条规则从未命中过 -->
-            <button
-              v-if="loadingStatus === 'error'"
-              type="button"
-              class="loading-status__retry"
-              @click="loadMore"
-            >加载失败，点击重试</button>
-          </div>
-        </div>
-      </section>
+        </section>
       </div>
 
       <!-- 酒店类型推荐 -->
@@ -552,64 +388,44 @@ import dayjs from 'dayjs';
 import { ElMessage } from 'element-plus';
 import { getHotelListService } from '@/api/hotel';
 import { useGeoStore } from '@/stores/geo';
-import router from '@/router';
+import HotelFilterMenu from './hotel/HotelFilterMenu.vue';
 import { Plane } from '@/components/Icon.vue';
-// 图标统一使用 Element Plus 图标集（项目已有依赖）。
-// 原模板使用的是 FontAwesome 类名（fa fa-*），但项目并未引入 FontAwesome，
-// 这些 <i> 元素全部渲染为空，导致搜索框图标、星级、箭头等一律不可见。
-import { Location, Calendar, User, Search, StarFilled, Pointer, Sunny, Compass, Check, Close } from '@element-plus/icons-vue';
-
+import {
+  Location, Calendar, User, Search, StarFilled, Pointer, Sunny, Compass, Close,
+  Star, Money, OfficeBuilding, Sort, Picture, ArrowDown
+} from '@element-plus/icons-vue';
 
 const geoStore = useGeoStore();
-
-// 搜索表单数据
-const searchForm = ref({
-  destination: '',
-  dates: [],
-  guests: 1
-});
-
-// 已提交的目的地。
-// 后端 /hotels/list 本来就支持 city 参数（HotelPageQueryDTO.city），
-// 但原实现从头到尾没往请求里塞过它，handleSearch 是个空壳 ——
-// 用户在首屏填了目的地、点了「搜索酒店」，页面上不会有任何变化。
-// 现在把目的地落成真正的查询条件，并作为一枚「已选条件」标签展示。
+const hotelsSectionRef = ref(null);
+const searchForm = ref({ destination: '', checkIn: '', checkOut: '', guests: 1 });
 const searchCity = ref('');
+const nights = computed(() => {
+  const { checkIn, checkOut } = searchForm.value;
+  return checkIn && checkOut ? dayjs(checkOut).diff(dayjs(checkIn), 'day') : 0;
+});
+const disablePastDate = date => dayjs(date).isBefore(dayjs(), 'day');
+const disableCheckOutDate = date => !dayjs(date).isAfter(dayjs(searchForm.value.checkIn), 'day');
+const syncCheckOut = (date) => {
+  if (!date) searchForm.value.checkOut = '';
+  else if (nights.value <= 0) searchForm.value.checkOut = dayjs(date).add(1, 'day').format('YYYY-MM-DD');
+};
 
+// 列表按城市查询，入住日期随链接带到详情页查询房型。
+const hotelDetailRoute = id => {
+  const { checkIn, checkOut } = searchForm.value;
+  return { path: `/hotel/detail/${id}`, query: nights.value > 0 ? { checkIn, checkOut } : {} };
+};
 const handleSearch = () => {
-  const city = searchForm.value.destination.trim();
-  if (city === searchCity.value) {
-    // 条件没变，只把用户带回列表，不重复请求
-    scrollToListTop();
-    return;
-  }
-  searchCity.value = city; // 触发筛选签名变化 → 重载列表 + 回到列表顶部
+  searchCity.value = searchForm.value.destination.trim();
+  scrollToListTop(true);
 };
 
-// 游标分页状态；后续页由“加载更多”按钮触发。
-const nextCursor = ref(null); // 下一页游标
-// 每页 9 条：桌面端列表是 3 列栅格，原来每页 8 条会让最后一行永远缺一个角。
-const pageSize = ref(9);
-const hasMore = ref(true); // 是否有下一页数据
-const isLoading = ref(false); // 加载锁（防止重复请求）
-let loadVersion = 0; // 筛选变化后丢弃旧请求结果
-const loadingStatus = ref('none'); // 加载状态：none/loading/error/no-more
-const loadedHotels = ref([]); // 已加载的酒店数据（分页追加）
-
-// 吸顶相关
-const filtersStuck = ref(false); // 筛选条是否已吸顶（用于补投影）
-const filtersStuckRef = ref(null); // 吸顶判定哨兵
-let stuckObserver = null;
-const hotelsSectionRef = ref(null); // 列表区块，用于筛选变化后回滚视口
-
-// 整卡可点：卡片本身承担跳转，右下角按钮是它的视觉化身
-const goHotelDetail = (id) => {
-  const dates = searchForm.value.dates;
-  const query = Array.isArray(dates) && dates.length === 2 && dates[0] && dates[1]
-    ? { checkIn: dayjs(dates[0]).format('YYYY-MM-DD'), checkOut: dayjs(dates[1]).format('YYYY-MM-DD') }
-    : {};
-  router.push({ path: `/hotel/detail/${id}`, query });
-};
+const nextCursor = ref(null);
+const hasMore = ref(true);
+const isLoading = ref(false);
+let loadVersion = 0;
+const loadingStatus = ref('none');
+const loadedHotels = ref([]);
 
 // 订阅表单
 const subscribeEmail = ref('');
@@ -651,178 +467,86 @@ const stopSlideInterval = () => {
   clearInterval(slideInterval);
 };
 
-// 酒店筛选条件
 const priceFilter = ref('all');
 const starFilter = ref('all');
-const facilityFilters = ref({
-  pool: false,
-  wifi: false,
-  parking: false,
-  spa: false,
-  breakfast: false
-});
+const facilityFilters = ref([]);
 const sortOption = ref('recommended');
-
-// 排序选项集中定义，模板渲染与请求参数共用一份文案。
 const sortOptions = [
-  { value: 'recommended', label: '推荐' },
+  { value: 'recommended', label: '推荐排序' },
   { value: 'price-asc', label: '价格从低到高' },
   { value: 'price-desc', label: '价格从高到低' },
   { value: 'rating', label: '评分最高' },
   { value: 'distance', label: '距离最近' }
 ];
-
-// 选项集中定义：模板、请求参数映射、「已选条件」标签三处共用同一份文案，
-// 避免同一个筛选在三个地方各写一遍中文然后慢慢漂移。
 const priceOptions = [
-  { value: 'all', label: '不限' },
-  { value: '0-500', label: '¥500 以下' },
-  { value: '500-1000', label: '¥500-1000' },
-  { value: '1000-2000', label: '¥1000-2000' },
-  { value: '2000+', label: '¥2000 以上' }
+  { value: 'all', label: '不限价格' },
+  { value: '0-500', label: '¥500 以下', min: 0, max: 500 },
+  { value: '500-1000', label: '¥500–1000', min: 500, max: 1000 },
+  { value: '1000-2000', label: '¥1000–2000', min: 1000, max: 2000 },
+  { value: '2000+', label: '¥2000 以上', min: 2000 }
 ];
-
 const starOptions = [
-  { value: 'all', label: '不限' },
+  { value: 'all', label: '不限星级' },
   { value: '5', label: '五星级' },
   { value: '4', label: '四星级' },
   { value: '3', label: '三星级' },
-  { value: 'unrated', label: '未评级' }
+  { value: '0', label: '未评级' }
 ];
-
-// 卡片上的星级文案。用中文数字，与筛选区「五星级 / 四星级 / 三星级 / 未评级」
-// 的写法保持一致 —— 不能只靠 starOptions 查表，那里面只有 3~5 星，
-// 一/二星级会掉进兜底分支拼出「2星级」这种阿拉伯数字混排。
-const STAR_CN = ['', '一', '二', '三', '四', '五'];
-const starLabel = (stars) => {
-  const n = Math.max(0, Math.min(5, Math.round(Number(stars) || 0)));
-  return n ? `${STAR_CN[n]}星级` : '未评级';
+const starLabel = stars => ['未评级', '一星级', '二星级', '三星级', '四星级', '五星级'][Math.round(stars)] || '未评级';
+const facilityOptions = ['游泳池', '免费WiFi', '免费停车', 'SPA', '含早餐'].map(label => ({ value: label, label }));
+const selectedPrice = computed(() => priceOptions.find(opt => opt.value === priceFilter.value));
+const clearCity = () => {
+  searchCity.value = '';
+  searchForm.value.destination = '';
 };
-
-const facilityOptions = [
-  { key: 'pool', label: '游泳池' },
-  { key: 'wifi', label: '免费WiFi' },
-  { key: 'parking', label: '免费停车' },
-  { key: 'spa', label: 'SPA' },
-  { key: 'breakfast', label: '含早餐' }
-];
-
-// 价格 / 星级是互斥单选，但原实现里点中一个之后就没有回头路：
-// 想「不限」只能去最左边找那个「全部价格」按钮。
-// 现在改成再点一次当前选项即取消，回到不限。
-const selectPrice = (value) => {
-  priceFilter.value = value !== 'all' && priceFilter.value === value ? 'all' : value;
-};
-
-const selectStar = (value) => {
-  starFilter.value = value !== 'all' && starFilter.value === value ? 'all' : value;
-};
-
-const toggleFacility = (key) => {
-  facilityFilters.value[key] = !facilityFilters.value[key];
-};
-
-// 当前生效的筛选条件（用于「已选条件」标签行）
 const activeFilterChips = computed(() => {
   const chips = [];
-  if (searchCity.value) {
-    chips.push({
-      key: 'city',
-      label: `目的地：${searchCity.value}`,
-      clear: () => {
-        searchCity.value = '';
-        searchForm.value.destination = '';
-      }
-    });
-  }
+  if (searchCity.value) chips.push({ key: 'city', label: searchCity.value, clear: clearCity });
   if (priceFilter.value !== 'all') {
-    const opt = priceOptions.find((o) => o.value === priceFilter.value);
-    chips.push({
-      key: 'price',
-      label: `价格：${opt ? opt.label : priceFilter.value}`,
-      clear: () => { priceFilter.value = 'all'; }
-    });
+    chips.push({ key: 'price', label: selectedPrice.value.label, clear: () => { priceFilter.value = 'all'; } });
   }
   if (starFilter.value !== 'all') {
-    const opt = starOptions.find((o) => o.value === starFilter.value);
-    chips.push({
-      key: 'star',
-      label: `星级：${opt ? opt.label : starFilter.value}`,
-      clear: () => { starFilter.value = 'all'; }
-    });
+    chips.push({ key: 'star', label: starLabel(starFilter.value), clear: () => { starFilter.value = 'all'; } });
   }
-  facilityOptions.forEach((opt) => {
-    if (facilityFilters.value[opt.key]) {
-      chips.push({
-        key: `facility-${opt.key}`,
-        label: opt.label,
-        clear: () => { facilityFilters.value[opt.key] = false; }
-      });
-    }
-  });
+  for (const label of facilityFilters.value) {
+    chips.push({ key: label, label, clear: () => {
+      facilityFilters.value = facilityFilters.value.filter(item => item !== label);
+    } });
+  }
   return chips;
 });
-
 const hasActiveFilters = computed(() => activeFilterChips.value.length > 0);
+const resetFilters = () => {
+  clearCity();
+  priceFilter.value = 'all';
+  starFilter.value = 'all';
+  facilityFilters.value = [];
+};
 
-// 当前选中的设施（中文名），请求参数与本地过滤共用
-const activeFacilityNames = computed(() =>
-  facilityOptions.filter((opt) => facilityFilters.value[opt.key]).map((opt) => opt.label)
-);
+const fetchHotels = async (cursor) => {
+  if (geoStore.lat == null || geoStore.lng == null) await geoStore.getCityByBrowser();
 
-const fetchHotels = async (cursor, pageSizeNum) => {
-  // 检查地理信息是否存在，若不存在则重新获取
-  if (!geoStore.lat || !geoStore.lng) {
-    await geoStore.getCityByBrowser();
-  }
-  
-  // 1. 构造后端需要的查询参数（核心：映射筛选条件）
-  const params = {
+  // 服务端对整张表执行筛选和排序，前端只追加同一查询的游标页。
+  const response = await getHotelListService({
     cursor: cursor || undefined,
-    size: pageSizeNum,
-    // 星级参数映射
-    stars: starFilter.value === 'all' ? undefined 
-      : starFilter.value === 'unrated' ? 0 
-      : Number(starFilter.value),
-    // 目的地。后端 HotelPageQueryDTO.city 一直是有的，只是从来没人传
+    size: 9,
     city: searchCity.value || undefined,
-    // 排序下推到后端。原来只在前端对「已加载的那几页」排序，
-    // 继续滚动加载时新数据会插到前面，顺序会乱。
+    stars: starFilter.value === 'all' ? undefined : Number(starFilter.value),
+    minPrice: selectedPrice.value.min,
+    maxPrice: selectedPrice.value.max,
+    facilities: facilityFilters.value,
     sort: sortOption.value,
-    // 价格参数映射
-    minPrice: undefined,
-    maxPrice: undefined,
     userLng: geoStore.lng,
     userLat: geoStore.lat
-  };
-
-  // 处理价格范围
-  if (priceFilter.value !== 'all') {
-    const [min, max] = priceFilter.value.split('-').map(Number);
-    params.minPrice = min;
-    params.maxPrice = max || undefined; // "2000+" 时max为undefined
-  }
-
-  // 若有选中的设施，添加到参数中（数组走 qs 的 repeat 序列化）
-  if (activeFacilityNames.value.length > 0) {
-    params.facilities = activeFacilityNames.value;
-  }
-  // 2. 按游标查询一页酒店
-  const response = await getHotelListService(params);
+  });
   const rawHotels = Array.isArray(response.data.data) ? response.data.data : [];
-  
-  // 处理 facilities 字段（字符串转数组，过滤空元素）
   const currentHotels = rawHotels.map(hotel => ({
-    ...hotel, // 保留原有所有字段
-    facilities: typeof hotel.facilities === 'string' 
-      ? hotel.facilities.split(',').filter(Boolean)
+    ...hotel,
+    location: [hotel.city, hotel.address].filter(Boolean).join(' · ') || hotel.location || '暂无地址',
+    facilities: typeof hotel.facilities === 'string'
+      ? hotel.facilities.split(',').map(item => item.trim()).filter(Boolean)
       : [],
-    stars: (() => {
-      if (hotel.stars === undefined || hotel.stars === null || isNaN(Number(hotel.stars))) {
-        return 0;
-      }
-      return Math.max(0, Math.min(5, Number(hotel.stars)));
-    })(),
+    stars: Number(hotel.stars) || 0,
     // 评分档位文案。后端 Hotel 实体里根本没有 ratingTag 字段，
     // 模板读到的 hotel.ratingTag 一直是 undefined，徽标右侧永远空白。
     // 这里按主流 OTA 的档位在前端补上（阈值同时兼容 5 分制与 10 分制）。
@@ -841,78 +565,24 @@ const fetchHotels = async (cursor, pageSizeNum) => {
   const hasMore = Boolean(response.data.hasMore && nextCursor);
   return { data: currentHotels, hasMore, nextCursor };
 };
-
-
-
-// 筛选后的酒店列表
-const firstLoading = computed(() => isLoading.value && loadedHotels.value.length === 0);
-
-// 重置全部筛选条件
-const resetFilters = () => {
-  priceFilter.value = 'all';
-  starFilter.value = 'all';
-  facilityFilters.value = { pool: false, wifi: false, parking: false, spa: false, breakfast: false };
-};
-
-const filteredHotels = computed(() => {
-  return loadedHotels.value.filter(hotel => {
-    // 价格筛选
-    if (priceFilter.value !== 'all') {
-      const [min, max] = priceFilter.value.split('-').map(Number);
-      if (max) {
-        if (hotel.price < min || hotel.price > max) return false;
-      } else {
-        if (hotel.price < min) return false;
-      }
-    }
-    
-  
-    // 星级筛选（支持小数范围）
-    if (starFilter.value !== 'all') {
-      if (starFilter.value === 'unrated') {
-        if (hotel.stars !== 0) return false;
-      } else {
-        const target = Number(starFilter.value);
-        const min = target;
-        const max = target === 5 ? 5 : target + 1;
-        if (!(hotel.stars >= min && hotel.stars < max)) return false;
-      }
-    }
-    
-    // 设施筛选（「且」关系：勾了几个就要同时满足几个，与主流 OTA 一致）
-    if (activeFacilityNames.value.length > 0) {
-      for (const facility of activeFacilityNames.value) {
-        if (!hotel.facilities.includes(facility)) {
-          return false;
-        }
-      }
-    }
-    
-    return true;
-  });
-  // 排序已下推到后端 SQL（HotelMapper.xml 的 <choose>）。
-  // 这里**不能再排一次**：客户端排序只作用于已加载的数据，
-  // 会和后端的顺序打架，滚动加载新数据时顺序会跳。
+const firstLoading = computed(() => isLoading.value && !loadedHotels.value.length);
+const emptyMessage = computed(() => {
+  if (loadingStatus.value !== 'error') return hasActiveFilters.value ? '没有找到符合条件的酒店' : '暂无酒店';
+  return geoStore.errorMsg ? '无法获取当前位置，请允许浏览器定位后重试' : '酒店加载失败';
+});
+const resultCountText = computed(() => {
+  if (firstLoading.value) return '加载中…';
+  if (loadingStatus.value === 'error' && !loadedHotels.value.length) return '';
+  return hasMore.value ? `已加载 ${loadedHotels.value.length} 家` : `共 ${loadedHotels.value.length} 家`;
 });
 
-// 无限加载时只展示已加载数量；到达末页后才知道本次筛选的最终数量。
-const resultCountText = computed(() =>
-  hasMore.value ? `已加载 ${filteredHotels.value.length} 家` : `共 ${filteredHotels.value.length} 家`
-);
-
-// 筛选条件变化后把视口拉回列表顶部。
-// 不加这一步的话，用户在列表中部（此时筛选条已吸顶）点一下筛选，
-// 数据被清空重载，人却停在原来那个滚动位置，看到的是新结果的中段。
-const scrollToListTop = () => {
+// 定位到吸顶栏的父元素，避免按动态筛选高度推算结果位置。
+const scrollToListTop = (force = false) => {
   const section = hotelsSectionRef.value;
-  if (!section) return;
-  const headerH =
-    parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-h')) || 64;
-  const filtersH = filtersStuck.value ? (document.querySelector('.filters-section')?.offsetHeight || 0) : 0;
-  const top = section.getBoundingClientRect().top + window.scrollY;
-  // 列表标题本来就在视口里，就别动用户的位置
-  if (window.scrollY <= top - headerH - filtersH) return;
-  window.scrollTo({ top: Math.max(0, top - headerH - filtersH - 8), behavior: 'smooth' });
+  const header = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-h'));
+  if (section && (force || section.getBoundingClientRect().top < header - 1)) {
+    section.scrollIntoView({ block: 'start' });
+  }
 };
 
 // 筛选或排序变化时清空列表和游标，下一次请求从首页开始
@@ -923,14 +593,11 @@ const resetPagination = () => {
   loadedHotels.value = []; // 清空已加载数据
   hasMore.value = true; // 重置hasMore
   loadingStatus.value = 'none'; // 重置加载状态
-  initLoad(); // 重新加载第一页
+  loadMore();
   scrollToListTop();
 };
 
-// 把四个筛选条件合并成一个"签名"再统一监听。
-// 原来给价格 / 星级 / 设施 / 排序各挂了一个 watch：点一次「清空全部」会同步改动
-// 三个 ref → 三个 watch 回调 → 三次 resetPagination + initLoad，
-// 只是恰好被 isLoading 这把锁兜住才没发出重复请求，属于侥幸正确。
+// 合并监听各项条件，清空全部时只请求一次。
 const filterSignature = computed(() =>
   JSON.stringify([
     searchCity.value,
@@ -942,9 +609,6 @@ const filterSignature = computed(() =>
 );
 watch(filterSignature, resetPagination);
 
-const initLoad = async () => {
-  await loadMore();
-};
 // 用户点击“加载更多”时查询下一页；到达末页后按钮隐藏。
 const loadMore = async () => {
   if (isLoading.value || !hasMore.value) return; // 加载锁 + 已到底就不再请求
@@ -954,7 +618,7 @@ const loadMore = async () => {
 
   try {
     // 调用fetchHotels获取当前页数据
-    const result = await fetchHotels(nextCursor.value, pageSize.value);
+    const result = await fetchHotels(nextCursor.value);
     if (version !== loadVersion) return;
     // 追加新数据到已加载列表
     loadedHotels.value = [...loadedHotels.value, ...result.data];
@@ -1000,13 +664,13 @@ const hotelTypes = ref([
     name: '民宿',
     hint: '未评级',
     image: 'https://picsum.photos/400/300?random=31',
-    apply: () => { starFilter.value = 'unrated'; }
+    apply: () => { starFilter.value = '0'; }
   },
   {
     name: '度假酒店',
     hint: '带游泳池',
     image: 'https://picsum.photos/400/300?random=32',
-    apply: () => { facilityFilters.value.pool = true; }
+    apply: () => { facilityFilters.value = ['游泳池']; }
   }
 ]);
 
@@ -1015,8 +679,9 @@ const hotelTypes = ref([
 const applyHotelType = (type) => {
   priceFilter.value = 'all';
   starFilter.value = 'all';
-  facilityFilters.value = { pool: false, wifi: false, parking: false, spa: false, breakfast: false };
+  facilityFilters.value = [];
   type.apply();
+  scrollToListTop(true);
 };
 
 // 酒店特惠数据
@@ -1096,33 +761,14 @@ const hotelReviews = ref([
   }
 ]);
 
-// 判断筛选条是否已经吸顶（吸顶后补一层投影，否则白底和下面的浅灰列表糊在一起）。
-// IntersectionObserver 没法直接观测 sticky 元素本身（它永远"在视口里"），
-// 标准做法是在它前面放一个 1px 哨兵，哨兵滚出吸顶线就说明筛选条已经贴上去了。
-const setupStuckObserver = () => {
-  if (!filtersStuckRef.value || stuckObserver) return;
-  const headerH =
-    parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-h')) || 64;
-  stuckObserver = new IntersectionObserver(
-    ([entry]) => {
-      filtersStuck.value = !entry.isIntersecting;
-    },
-    { rootMargin: `-${headerH + 1}px 0px 0px 0px`, threshold: 0 }
-  );
-  stuckObserver.observe(filtersStuckRef.value);
-};
-
 // 生命周期钩子
 onMounted(() => {
   startSlideInterval();
-  initLoad();
-  setupStuckObserver();
+  loadMore();
 });
 
 onUnmounted(() => {
   clearInterval(slideInterval);
-  stuckObserver?.disconnect();
-  stuckObserver = null;
 });
 </script>
 
@@ -1144,492 +790,218 @@ onUnmounted(() => {
   background-color: var(--c-bg);
 }
 
-/* 英雄区域样式 */
+/* 搜索和结果共用同一条左边线。 */
+.section-container {
+  width: 100%;
+  max-width: 1200px;
+  margin-inline: auto;
+  padding-inline: 24px;
+}
 .hero-section {
   position: relative;
-  height: 500px;
-  overflow: hidden;
+  isolation: isolate;
+  background: linear-gradient(110deg, #122b48, #296578);
 }
-
-@media (min-width: 768px) {
-  .hero-section {
-    height: 600px;
-  }
-}
-
-.hero-section__slides {
+.hero-section__slides, .hero-slide, .hero-section__slides::after {
   position: absolute;
   inset: 0;
 }
-
+.hero-section__slides { z-index: -1; }
 .hero-slide {
-  position: absolute;
-  inset: 0;
   background-size: cover;
-  background-position: center;
+  background-position: center 55%;
   opacity: 0;
-  transition: opacity 1s ease;
-  background-image: var(--slide-image);
-  background-color: var(--c-ink); /* 深灰色背景兜底，防止图片加载失败时显示空白 */
+  transition: opacity .9s;
 }
-
-.hero-slide--active {
-  z-index: 1;
-  opacity: 1;
+.hero-slide--active { opacity: 1; }
+.hero-section__slides::after {
+  content: '';
+  background: linear-gradient(90deg, #061935a6, #0a25341f 85%), linear-gradient(0deg, #0b1f3559, transparent);
 }
-
-.hero-section__overlay {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.6), transparent);
-}
-
-.hero-section__content {
-  position: relative;
-  z-index: 10;
-  height: 100%;
+.hero-section__content { padding-block: clamp(34px, 5.5vh, 65px); }
+.hero-heading, .hero-section__controls, .guest-counter, .search-form__btn, .search-field {
   display: flex;
   align-items: center;
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 0 1rem;
 }
-
-/* 原值 `max-width: 4xl` / `max-width: 2xl` 为无效 CSS（Tailwind 类名误当 CSS 值），
-   浏览器直接丢弃，文字宽度约束完全失效。宽度约束下沉到标题与描述上，
-   避免把下方的多列搜索表单挤变形。 */
-.hero-section__text {
-  width: 100%;
+.hero-heading, .guest-counter { justify-content: space-between; }
+.hero-heading { margin-bottom: 24px; }
+.hero-heading h1 {
+  margin: 0;
+  color: #fff;
+  font-size: clamp(28px, 3.1vw, 42px);
+  line-height: 1.25;
+  letter-spacing: .025em;
+  text-shadow: 0 2px 14px #03182a40;
 }
-
-.hero-section__title {
-  max-width: 640px;
-  font-size: clamp(2rem, 5vw, 3.25rem);
-  font-weight: 700;
-  color: #ffffff;
-  line-height: var(--lh-display);
-  letter-spacing: -0.02em;
-  /* 由 h2 提升为 h1，显式写 margin 避免受浏览器默认外边距影响 */
-  margin: 0 0 var(--sp-3);
-  text-shadow: 0 2px 16px rgba(15, 23, 42, 0.35);
-}
-
-.hero-section__desc {
-  max-width: 560px;
-  font-size: clamp(1rem, 1.6vw, 1.125rem);
-  /* 原为 #f3f4f6（浅灰白），批量令牌化时被映射成 --c-bg-sub（背景令牌），
-     语义错位。这里是压在深色照片上的文字，显式写成半透明白。 */
-  color: rgba(255, 255, 255, 0.88);
-  line-height: var(--lh-body-lg);
-  margin-bottom: var(--sp-8);
-  text-shadow: 0 1px 8px rgba(15, 23, 42, 0.3);
-}
-
-.search-form {
-  background-color: rgba(255, 255, 255, 0.95);
-  backdrop-filter: blur(10px);
-  border-radius: 1rem;
-  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
-  padding: 1rem;
+.hero-section__controls button {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 1rem;
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  place-items: center;
+  padding: 0 4px;
+  height: 36px;
+  background: none;
+  border: 0;
+  cursor: pointer;
 }
-
-@media (min-width: 768px) {
-  .search-form {
-    grid-template-columns: repeat(4, 1fr);
-    padding: 1.5rem;
-    gap: 1.5rem;
-  }
+.hero-section__controls button::after {
+  content: '';
+  background: #ffffff8c;
+  width: 12px;
+  height: 4px;
+  border-radius: 4px;
+  transition: width .25s;
 }
-
-.search-form__group {
-  display: flex;
+.hero-section__controls [aria-pressed="true"]::after { width: 32px; background: white; }
+.search-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(310px, 1.32fr) minmax(152px, .74fr) minmax(145px, .55fr);
   align-items: center;
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--c-line);
-  border-radius: 0.75rem;
-  background-color: #ffffff;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  padding: 10px;
+  background: white;
+  border-radius: 17px;
+  box-shadow: 0 10px 36px #091f3933;
 }
-
-.search-form__group:focus-within {
-  border-color: var(--c-primary-600);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+.search-field {
+  min-width: 0;
+  gap: 14px;
+  padding: 0 clamp(12px, 1.6vw, 24px);
+  color: var(--c-ink);
+  font-size: 16px;
+  font-weight: 600;
 }
-
-.search-form__icon {
-  color: var(--c-primary-600);
-  margin-right: 0.75rem;
-  font-size: var(--fs-h3);
-}
-
-.search-form__label {
-  font-size: var(--fs-caption);
+.search-field > .el-icon:first-child { font-size: 21px; color: var(--c-primary-600); }
+.search-field > div { min-width: 0; flex: 1; }
+.search-field label, .field-label {
+  display: block;
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 500;
   color: var(--c-ink-3);
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  margin-bottom: 0.1rem;
 }
-
-.search-form__hint {
-  font-weight: 600;
-  color: var(--c-ink);
-  font-size: var(--fs-body);
-}
-
-.search-form__btn {
-  background: linear-gradient(to right, var(--c-primary-600), var(--c-primary-500));
-  color: #ffffff;
-  border: none;
-  border-radius: 0.75rem;
-  padding: 0.75rem 1rem;
-  cursor: pointer;
-  transition: box-shadow 0.2s ease, transform 0.2s ease, filter 0.2s ease;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  font-weight: 600;
-  font-size: var(--fs-body-lg);
-  box-shadow: 0 4px 6px -1px rgba(37, 99, 235, 0.3);
-}
-
-.search-form__btn:hover {
-  filter: brightness(1.05);
-  box-shadow: 0 8px 24px -6px rgba(37, 99, 235, 0.45);
-}
-
-.search-form__btn:active {
-  transform: scale(0.98);
-}
-
-.search-form__btn-icon {
-  font-size: var(--fs-body-lg);
-}
-
-.search-form__btn:hover {
-  background: linear-gradient(to right, var(--c-primary-700), var(--c-primary-600));
-  transform: translateY(-1px);
-  box-shadow: 0 6px 8px -1px rgba(37, 99, 235, 0.4);
-}
-
-/* 覆盖 Element Plus 样式以适应设计 */
-:deep(.custom-input .el-input__wrapper) {
-  box-shadow: none !important;
-  background-color: transparent !important;
+.search-field :deep(.el-input) { width: 100%; height: 26px; }
+.search-field :deep(.el-input__wrapper) {
   padding: 0;
+  background: transparent;
+  box-shadow: none;
 }
-:deep(.custom-input .el-input__inner) {
-  font-weight: 600;
+.search-field :deep(.el-input__inner) {
   color: var(--c-ink);
-  font-size: var(--fs-body);
-  height: auto;
-  line-height: 1.2;
-}
-
-:deep(.custom-date-picker) {
-  box-shadow: none !important;
-  background-color: transparent !important;
-  padding: 0 !important;
-}
-:deep(.custom-date-picker .el-range-input) {
+  font-size: 16px;
   font-weight: 600;
-  color: var(--c-ink);
-  font-size: var(--fs-body);
-  background-color: transparent !important;
+  height: 26px;
 }
-:deep(.custom-date-picker .el-range-separator) {
-  color: var(--c-ink-4);
-  line-height: 1.5;
+.search-field :deep(.el-input__inner::placeholder) { color: var(--c-ink-2); font-weight: 500; }
+.search-field:focus-within label { color: var(--c-primary-600); }
+.dates { border-left: 1px solid var(--c-line); }
+.dates :deep(.el-input__prefix) { display: none; }
+.dates :deep(input), .dates label { cursor: pointer; }
+.nights {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--c-ink-3);
+  padding: 2px 9px;
+  border-radius: 6px;
+  background: var(--c-bg-sub);
+  white-space: nowrap;
 }
-
-.guest-selector {
-  font-weight: 600;
-  color: var(--c-ink);
-  font-size: var(--fs-body);
-  cursor: pointer;
-  padding: 2px 0;
-  user-select: none;
-}
-
-.guest-counter {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0.5rem;
-}
-
-.search-input-wrapper {
-  flex: 1;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-
-.hero-section__controls {
-  position: absolute;
-  bottom: 1.5rem;
-  left: 0;
-  right: 0;
-  display: flex;
-  justify-content: center;
-  gap: 0.5rem;
-  z-index: 10;
-}
-
-.hero-control__dot {
-  width: 0.75rem;
-  height: 0.75rem;
-  border-radius: 50%;
-  background-color: rgba(255, 255, 255, 0.5);
+.guests {
   border: none;
+  border-left: 1px solid var(--c-line);
+  background: transparent;
+  text-align: left;
+  font-family: inherit;
   cursor: pointer;
-  transition: background-color 0.2s ease, width 0.2s ease;
 }
-
-.hero-control__dot--active {
-  background-color: #ffffff;
-  width: 1.5rem;
+.guests > .el-icon:last-child { margin-left: auto; font-size: 13px; }
+.search-form__btn {
+  height: 58px;
+  justify-content: center;
+  gap: 8px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  border: 0;
+  border-radius: 11px;
+  color: white;
+  background: var(--c-primary-600);
+  cursor: pointer;
+  transition: background .2s;
 }
-
-
-
-
-/* ==================================================================
- * 筛选区域
- * 布局从「三组横排 + overflow-x: auto」改为「一组一行」：
- * 横排方案在 1200px 容器里必然放不下，于是永远挂着一条横向滚动条，
- * 最右边的「设施」组被裁掉一半，用户既不知道右边有内容，也不好滚。
- * ================================================================== */
-
-/* 吸顶判定哨兵：不可见，只为 IntersectionObserver 提供一个"吸顶线"参照 */
-.filters-stuck-sentinel {
-  height: 1px;
-  margin-bottom: -1px;
-}
+.search-form__btn .el-icon { font-size: 20px; }
+.search-form__btn:hover { background: var(--c-primary-700); }
 
 .filters-section {
-  background-color: #ffffff;
-  border-bottom: 1px solid var(--c-line);
-  padding: var(--sp-4) 0 var(--sp-3);
-  /* 吸顶：长列表滚到一半想改筛选时不用先滚回顶部。
-     只在桌面端启用 —— 窄屏下三组纵向排开后这一条要占掉近 200px 视口高度，
-     吸顶反而会把内容挤没。 */
   position: sticky;
   top: var(--header-h);
-  /* 必须低于导航栏的 --z-header(50)，否则会盖住导航 */
   z-index: 40;
-  transition: box-shadow var(--dur-base) var(--ease-out);
+  background: white;
+  border-bottom: 1px solid var(--c-line);
+  box-shadow: 0 5px 16px #132b4905;
 }
-
-@media (max-width: 767px) {
-  .filters-section {
-    position: static;
-    padding: var(--sp-3) 0;
-  }
-}
-
-/* 吸顶后补一层投影：白底筛选条直接压在白底/浅灰列表上会糊成一片 */
-.filters-section--stuck {
-  box-shadow: 0 6px 16px -8px rgba(15, 23, 42, 0.18);
-}
-
-.filters-container {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-}
-
-/* 一组筛选 = 一行：标签在左（固定宽），选项在右。
-   固定标签宽度让三行的选项左边缘对齐，扫视时不用来回找起点。 */
-.filter-group {
-  display: grid;
-  grid-template-columns: 5.5rem 1fr;
-  align-items: center;
-  gap: var(--sp-3);
-}
-
-@media (max-width: 767px) {
-  .filter-group {
-    grid-template-columns: 1fr;
-    gap: var(--sp-2);
-  }
-}
-
-.filter-label {
-  font-weight: 500;
-  color: var(--c-ink);
-  font-size: var(--fs-body);
+.toolbar, .section-heading, .filters-active, .filter-chip {
   display: flex;
   align-items: center;
-  gap: var(--sp-1);
-  flex-wrap: wrap;
+  gap: 10px;
 }
-
-/* 「可多选」提示：价格/星级是单选、设施是多选，
-   三类按钮外观一致，用户点之前无法预判"再点一次是取消还是切换"。 */
-.filter-label__hint {
-  font-size: var(--fs-caption);
-  font-weight: 400;
-  color: var(--c-ink-4);
+.toolbar { padding-block: 15px; }
+.section-heading {
+  margin-right: 12px;
+  padding-right: 24px;
+  border-right: 1px solid var(--c-line);
+  white-space: nowrap;
 }
-
-.filter-options {
-  display: flex;
-  gap: var(--sp-2);
-  flex-wrap: wrap;
-}
-
-.filter-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  background-color: var(--c-bg-sub);
-  color: var(--c-ink-2);
-  border: 1px solid var(--c-line);
-  border-radius: var(--r-full);
-  padding: 0.4rem 0.9rem;
-  font-size: var(--fs-body);
-  font-family: inherit;
-  line-height: 1.4;
+.section-heading h2 { font-size: 21px; line-height: 1.3; margin: 0; }
+.section-heading span { font-size: 13px; color: var(--c-ink-3); }
+.hotels-section { padding: 24px 0 36px; background: var(--c-bg-sub); }
+.filters-active { flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.filters-active button {
   cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out);
-  white-space: nowrap;
-}
-
-.filter-btn:hover:not(.filter-btn--active) {
-  background-color: var(--c-primary-50);
-  border-color: var(--c-primary-200, var(--c-primary-100));
   color: var(--c-primary-700);
-}
-
-.filter-btn:focus-visible {
-  outline: none;
-  border-color: var(--c-primary-500);
-  box-shadow: 0 0 0 3px var(--c-primary-100);
-}
-
-.filter-btn--active {
-  background-color: var(--c-primary-600);
-  color: #ffffff;
-  border-color: var(--c-primary-600);
-  box-shadow: 0 1px 2px 0 rgba(37, 99, 235, 0.2);
-}
-
-.filter-btn--active:hover {
-  background-color: var(--c-primary-700);
-  border-color: var(--c-primary-700);
-}
-
-/* 多选项的选中勾：不靠颜色单独承担"已选中"的信息，
-   色觉障碍用户也能分辨（单选组是互斥切换，语义不同，不加勾） */
-.filter-btn__check {
-  font-size: var(--fs-caption);
-}
-
-/* 窄屏收紧。
-   必须放在上面所有 .filter-btn / .filter-label 基础规则之后 ——
-   同优先级下后出现的规则胜出，写在前面会被基础规则盖掉（踩过一次）。 */
-@media (max-width: 767px) {
-  .filters-container {
-    gap: var(--sp-2);
-  }
-
-  .filter-label {
-    font-size: var(--fs-caption);
-  }
-
-  .filter-btn {
-    padding: 0.3rem 0.65rem;
-    font-size: var(--fs-caption);
-  }
-}
-
-/* 已选条件：原实现点完筛选后界面上看不出"我选了什么"，
-   也无法单独撤销某一项，只能靠肉眼回扫三行胶囊 */
-.filters-active {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
-  margin-top: var(--sp-3);
-  padding-top: var(--sp-3);
-  border-top: 1px dashed var(--c-line);
-}
-
-.filters-active__label {
-  font-size: var(--fs-caption);
-  color: var(--c-ink-3);
-  white-space: nowrap;
-}
-
-.filters-active__list {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
-  flex: 1;
-  min-width: 0;
-}
-
-.filter-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  background-color: var(--c-primary-50);
-  color: var(--c-primary-700);
+  background: var(--c-primary-50);
   border: 1px solid var(--c-primary-100);
-  border-radius: var(--r-full);
-  padding: 0.25rem 0.7rem;
-  font-size: var(--fs-caption);
-  font-family: inherit;
-  cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease-out);
+  border-radius: 8px;
+  padding: 5px 10px;
+  font: inherit;
+  font-size: 13px;
+  max-width: 100%;
 }
+.filter-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.filters-active .filters-clear { background: transparent; border-color: transparent; color: var(--c-ink-3); }
+.filters-active button:hover { border-color: var(--c-primary-200); color: var(--c-primary-600); }
 
-.filter-chip:hover {
-  background-color: var(--c-primary-100);
+@media (max-width: 860px) {
+  .search-form { grid-template-columns: 1fr 1fr; gap: 12px 0; }
+  .guests { border: 0; }
+  .search-form__btn { height: 48px; }
 }
-
-.filter-chip__icon {
-  font-size: 0.75em;
-  opacity: 0.7;
+@media (max-width: 680px) {
+  .hero-section__content { padding-block: 22px; }
+  .hero-heading { margin-bottom: 14px; }
+  .hero-heading h1 { font-size: clamp(22px, 6.5vw, 28px); }
+  .section-container { padding-inline: 14px; }
+  .search-form { grid-template-columns: 1fr 1fr; gap: 0; padding: 6px 12px 12px; }
+  .search-field { gap: 8px; padding: 0; font-size: 14px; min-height: 54px; }
+  .search-field > .el-icon:first-child { font-size: 17px; }
+  .search-field :deep(.el-input__inner) { font-size: 14px; }
+  .guests { grid-area: 1 / 2; justify-content: flex-end; }
+  .guests > .el-icon:last-child { margin-left: 0; }
+  .dates {
+    grid-column: 1 / -1;
+    border: 0;
+    border-top: 1px solid var(--c-line);
+    padding-top: 5px;
+    margin: 4px 0 10px;
+  }
+  .search-form__btn { grid-column: 1 / -1; height: 42px; font-size: 15px; }
+  .toolbar { gap: 0; padding-block: 5px; }
+  .section-heading { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; padding: 0; }
+  .hotels-section { padding-block: 14px 24px; }
+  .filters-active { gap: 5px; margin-bottom: 12px; }
 }
-
-.filters-active__clear {
-  background: none;
-  border: none;
-  padding: 0;
-  font-family: inherit;
-  font-size: var(--fs-caption);
-  color: var(--c-ink-3);
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  white-space: nowrap;
-}
-
-.filters-active__clear:hover {
-  color: var(--c-primary-600);
-}
-
-/* 酒店列表样式 */
-.hotels-section {
-  padding: 3rem 0;
-  background-color: var(--c-bg-sub); /* 更现代的浅灰色背景 */
-}
-
-.section-container {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 0 1.5rem;
+@media (max-width: 380px) {
+  .dates > .el-icon { display: none; }
+  .search-field { gap: 5px; }
+  :global(.stay-calendar .el-date-picker) { max-width: calc(100vw - 16px); }
+  :global(.stay-calendar .el-picker-panel__content) { width: auto; margin-inline: 8px; }
 }
 
 .section-header {
@@ -1639,24 +1011,6 @@ onUnmounted(() => {
   margin-bottom: 2rem;
   gap: var(--sp-4);
   flex-wrap: wrap;
-}
-
-/* 标题 + 结果计数 */
-.section-heading {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  min-width: 0;
-}
-
-.section-count {
-  color: var(--c-ink-3);
-  font-size: var(--fs-body);
-  background-color: var(--c-bg);
-  border: 1px solid var(--c-line);
-  border-radius: var(--r-full);
-  padding: 0.15rem 0.65rem;
-  white-space: nowrap;
 }
 
 .section-title {
@@ -1679,109 +1033,10 @@ onUnmounted(() => {
   border-radius: 4px;
 }
 
-/* ==================================================================
- * 排序控件（热门酒店标题行右侧）
- * ------------------------------------------------------------------
- * 原实现是一枚原生 <select>：静止时完全透明，看不出「推荐」是个下拉，
- * 只有鼠标划过才浮出一层几乎看不见的浅蓝；自绘的 chevron 又孤零零挂在
- * 控件最右侧，和「推荐」两个字之间空出七十多像素，整块显得很空。
- * 现在把下拉做成胶囊内的浅灰色块：静止时就有「这里可以点」的暗示，
- * hover / 展开时底色与描边一起转主色，反馈落在真正的可点区域上。
- * ================================================================== */
-.sort-options {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  background: var(--c-bg);
-  padding: 0.3rem 0.3rem 0.3rem 1rem;
-  border-radius: var(--r-full);
-  border: 1px solid var(--c-line);
-  box-shadow: var(--sh-1);
-  transition: border-color var(--dur-base) var(--ease-out),
-    box-shadow var(--dur-base) var(--ease-out);
-}
-
-/* 「排序方式」是不可点的纯标签，鼠标划过它时整块变蓝会让人误以为标签也能点，
-   所以外框只在内部下拉真正获得焦点时才高亮，且只描一层淡主色 ——
-   深色描边留给内部触发器，避免出现"双框套娃"。 */
-.sort-options:focus-within {
-  border-color: var(--c-primary-200);
-  box-shadow: var(--sh-2);
-}
-
-.sort-label {
-  color: var(--c-ink-3);
-  font-size: var(--fs-caption);
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-/* 宽度按最长选项「价格从低到高」定死：
-   不写死的话 el-select 会随当前选中项伸缩，切换排序时控件宽度来回跳。 */
-:deep(.sort-select) {
-  width: 8.75rem;
-}
-
-/* 触发器：浅灰底块把「当前值」从标签里分离出来。
-   底色用 --c-bg-mute 而不是 --c-bg-sub —— 后者在白色胶囊上几乎看不出边界。 */
-:deep(.sort-select .el-select__wrapper) {
-  min-height: 32px;
-  padding: 0 var(--sp-2) 0 var(--sp-3);
-  border-radius: var(--r-full);
-  background-color: var(--c-bg-mute);
-  box-shadow: 0 0 0 1px var(--c-line) inset;
-  transition: background-color var(--dur-base) var(--ease-out),
-    box-shadow var(--dur-base) var(--ease-out);
-}
-
-:deep(.sort-select .el-select__wrapper:hover) {
-  background-color: var(--c-primary-50);
-  box-shadow: 0 0 0 1px var(--c-primary-200) inset;
-}
-
-:deep(.sort-select .el-select__wrapper.is-focused) {
-  background-color: var(--c-primary-50);
-  box-shadow: 0 0 0 1px var(--c-primary-500) inset;
-}
-
-/* EP 用 absolute + z-index:-1 让 placeholder 与输入框叠放（为 filterable 服务）。
-   本站不需要该能力，而触发器自带浅灰底会把它压到背景之下，
-   这里改回普通流内元素，顺带让文字宽度参与布局。 */
-:deep(.sort-select .el-select__placeholder) {
-  position: static;
-  width: auto;
-  transform: none;
-  z-index: auto;
-  color: var(--c-ink);
-  font-size: var(--fs-body);
-  font-weight: 600;
-  transition: color var(--dur-base) var(--ease-out);
-}
-
-:deep(.sort-select .el-select__wrapper:hover .el-select__placeholder),
-:deep(.sort-select .el-select__wrapper.is-focused .el-select__placeholder) {
-  color: var(--c-primary-700);
-}
-
-/* 箭头沿用 EP 自带的 caret（展开时自动翻转 180°），只把颜色接到设计令牌上 */
-:deep(.sort-select .el-select__caret) {
-  color: var(--c-ink-3);
-  font-size: var(--fs-body);
-  transition: color var(--dur-base) var(--ease-out),
-    transform var(--dur-base) var(--ease-out);
-}
-
-:deep(.sort-select .el-select__wrapper:hover .el-select__caret),
-:deep(.sort-select .el-select__wrapper.is-focused .el-select__caret) {
-  color: var(--c-primary-600);
-}
-
-/* 列表随页面流动：不再设 max-height / overflow，
-   否则滚轮会被内层容器"吃掉"，且卡片会被拦腰截断 */
 .hotels-list {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 1.5rem;
+  gap: 20px;
   align-items: stretch;
 }
 
@@ -1831,7 +1086,7 @@ onUnmounted(() => {
   color: var(--c-primary-700);
 }
 
-@media (min-width: 768px) {
+@media (min-width: 660px) {
   .hotels-list {
     grid-template-columns: repeat(2, 1fr);
   }
@@ -1844,326 +1099,131 @@ onUnmounted(() => {
 }
 
 .hotel-card {
-  background-color: var(--c-bg);
-  border-radius: var(--r-lg);
-  overflow: hidden;
-  box-shadow: var(--sh-2);
-  transition: transform var(--dur-base) var(--ease-out),
-    box-shadow var(--dur-base) var(--ease-out),
-    border-color var(--dur-base) var(--ease-out);
+  min-width: 0;
   display: flex;
   flex-direction: column;
+  border-radius: 16px;
+  overflow: hidden;
+  background: white;
   border: 1px solid var(--c-line);
-  will-change: transform;
-  backface-visibility: hidden;
-  /* 整卡可点：卡片有 hover 抬升却只有角落按钮能点，是典型的"死交互" */
-  cursor: pointer;
-  outline: none;
+  box-shadow: 0 3px 12px #15274006;
+  color: var(--c-ink);
+  text-decoration: none;
+  transition: box-shadow .22s, transform .22s;
+  scroll-margin-top: 78px;
 }
-
-.hotel-card:hover {
-  box-shadow: var(--sh-hover);
-  transform: translateY(-4px);
-  border-color: transparent;
-}
-
-.hotel-card:focus-visible {
-  border-color: var(--c-primary-500);
-  box-shadow: 0 0 0 3px var(--c-primary-100), var(--sh-2);
-}
-
-.hotel-card--skeleton {
-  cursor: default;
-}
-
-.hotel-card--skeleton:hover {
-  transform: none;
-  box-shadow: var(--sh-2);
-  border-color: var(--c-line);
-}
-
-/* 骨架屏的图片占位要和真实卡片同比例，否则数据回来会明显跳动 */
-.skeleton-image.el-skeleton__item--image {
-  width: 100%;
-  height: auto;
-  aspect-ratio: 16 / 10;
-}
-
-/* 列表无结果时的占位。
-   必须横跨所有列，否则在 2/3 列网格里会被压进第一列 */
-.hotels-empty {
-  grid-column: 1 / -1;
-  padding: var(--sp-12) 0;
-  text-align: center;
-}
-
-.hotel-card__image-container {
+.hotel-card--skeleton { min-height: 365px; }
+.hotels-empty { grid-column: 1 / -1; }
+.skeleton-image.el-skeleton__item--image, .hotel-card__image-container {
   position: relative;
-  /* 用比例而不是固定高度：单列/两列/三列下图片都能跟着卡片宽度自适应，
-     原固定 15rem 在窄列里会显得又扁又高、比例失真 */
-  aspect-ratio: 16 / 10;
-  overflow: hidden;
-  background-color: var(--c-bg-mute);
-}
-
-.hotel-card__image {
   width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transition: transform 0.7s ease;
+  aspect-ratio: 1.92;
+  height: auto;
+  overflow: hidden;
+  background: var(--c-bg-mute);
 }
-
-.hotel-card:hover .hotel-card__image {
-  transform: scale(1.1);
-}
-
-.hotel-card__promotion {
-  position: absolute;
-  top: 1rem;
-  left: 1rem;
-  background: linear-gradient(135deg, var(--c-danger), var(--c-danger));
-  color: #ffffff;
-  font-size: var(--fs-caption);
-  font-weight: 700;
-  padding: 0.35rem 0.75rem;
-  border-radius: var(--r-full);
-  box-shadow: 0 2px 4px rgba(239, 68, 68, 0.3);
-  z-index: 1;
-}
-
-/* 评分徽标：压在图片右下角。
-   原实现用一条独立的灰底信息条承载「评分 / 评价数 / 标签」，
-   与标题行的星级语义重复，还白占 46px 高度。 */
-.hotel-card__rating-badge {
-  position: absolute;
-  right: 1rem;
-  bottom: 1rem;
+.no-image, .hotel-card__image { width: 100%; height: 100%; }
+.no-image {
   display: flex;
-  align-items: baseline;
-  gap: 0.35rem;
-  padding: 0.3rem 0.7rem;
-  border-radius: var(--r-full);
-  /* 图片内容不可控，必须自带半透明深底才能保证文字可读 */
-  background-color: rgba(15, 23, 42, 0.72);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  color: #ffffff;
-  z-index: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--c-ink-3);
 }
-
-.hotel-card__rating-score {
-  font-size: var(--fs-body-lg);
-  font-weight: 800;
-  line-height: 1;
-  font-family: var(--font-num);
+.hotel-card__image { object-fit: cover; transition: transform .45s; }
+.hotel-card__promotion, .hotel-card__rating-badge {
+  position: absolute;
+  left: 14px;
+  color: #fff;
+  border-radius: 7px;
+  padding: 4px 9px;
+  font-size: 12px;
 }
-
-.hotel-card__rating-tag {
-  font-size: var(--fs-caption);
-  font-weight: 600;
-  color: #ffffff;
-  opacity: 0.9;
+.hotel-card__promotion { top: 14px; background: var(--c-danger); }
+.hotel-card__rating-badge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  bottom: 12px;
+  background: #0b2039cc;
+  backdrop-filter: blur(8px);
 }
-
+.hotel-card__rating-badge b { font: 700 16px var(--font-num); }
+.hotel-card__rating-badge span { border-left: 1px solid #ffffff66; line-height: 1; padding-left: 7px; }
 .hotel-card__content {
-  padding: 1.5rem;
-  flex-grow: 1;
+  flex: 1;
   display: flex;
   flex-direction: column;
+  padding: 16px 18px;
+  gap: 9px;
 }
-
-.hotel-card__header {
+.hotel-card__header, .hotel-card__location, .hotel-card__facilities, .hotel-card__price-area, .price-line {
   display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 0.75rem;
-  gap: 0.5rem;
+  align-items: center;
+  gap: 6px;
 }
-
-.hotel-card__name {
-  flex: 1;
-  font-weight: 700;
-  color: var(--c-ink);
-  font-size: var(--fs-h3);
+.hotel-card__header, .hotel-card__price-area { justify-content: space-between; }
+.hotel-card__header { align-items: flex-start; }
+.hotel-card__header h3 {
+  font-size: 18px;
   line-height: 1.4;
-  transition: color 0.2s ease;
+  margin: 0;
+  overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-line-clamp: 2;
-  line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-
-/* 星级标签。
-   原来这里是一排 el-rate 五角星 —— 五角星在中文语境里几乎等同于「评分」，
-   而同一张卡片图片上已经有一个「4.8 超棒」的评分徽标，两个都是星形相关，
-   用户会以为在说同一件事。改成文字标签后，形态上与评分彻底区分：
-   评分是「数字 + 档位词」的深色胶囊，星级是「几星级」的琥珀色小标签。 */
-.hotel-card__star {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  /* 与标题首行行框等高（--fs-h3 × 1.4，同 .hotel-card__name 的 line-height），
-     文字因此与标题第一行垂直居中对齐 */
-  height: calc(var(--fs-h3) * 1.4);
-  /* base.css 刻意不做 `* { margin: 0 }`，h3 带着浏览器默认的 1em 上边距，
-     标题首行整体下移了 1em。标签要跟着下移同样的距离才对齐。 */
-  margin-top: var(--fs-h3);
-  padding: 0 var(--sp-2);
-  border: 1px solid color-mix(in srgb, var(--c-accent) 28%, transparent);
-  border-radius: var(--r-sm);
-  background-color: var(--c-accent-soft);
-  color: var(--c-accent-strong);
-  font-size: var(--fs-caption);
-  font-weight: 600;
+.hotel-card__star, .hotel-card__facilities span {
+  font-size: 12px;
+  line-height: 22px;
   white-space: nowrap;
+  border-radius: 5px;
+  padding: 0 7px;
+  background: var(--c-bg-mute);
+  color: var(--c-ink-2);
 }
-
-/* 未参与星级评定：中性灰，不抢眼，但明确交代「这里不是漏了」 */
-.hotel-card__star--unrated {
-  border-color: var(--c-line);
-  background-color: var(--c-bg-mute);
-  color: var(--c-ink-4);
-  font-weight: 500;
-}
-
-.hotel-card:hover .hotel-card__name {
-  color: var(--c-primary-600);
-}
-
-.hotel-card__location {
-  display: flex;
-  align-items: center;
-  color: var(--c-ink-3);
-  font-size: var(--fs-body);
-  margin-bottom: 1rem;
-  gap: 0.35rem;
-  min-width: 0;
-}
-
-.hotel-card__location-icon {
-  color: var(--c-ink-4);
-  flex-shrink: 0;
-}
-
-/* 地址可能很长（"亚龙湾国家旅游度假区"这类），必须能截断，
-   否则会把右侧的距离标签挤出卡片 */
-.hotel-card__address {
-  flex: 1;
-  min-width: 0;
+.hotel-card__star:not(.unrated) { color: var(--c-accent-strong); background: var(--c-accent-soft); }
+.hotel-card__location { font-size: 13px; color: var(--c-ink-3); }
+.hotel-card__location small { font-size: 12px; margin-left: auto; white-space: nowrap; }
+.hotel-card__location span, .hotel-card__facilities span {
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
-
-.hotel-card__distance {
-  flex-shrink: 0;
-  color: var(--c-primary-600);
-  font-size: var(--fs-caption);
-  background-color: var(--c-primary-50);
-  padding: 0.15rem 0.5rem;
-  border-radius: var(--r-xs);
-  white-space: nowrap;
-}
-
-.hotel-card__facilities {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-bottom: 1rem;
-}
-
-.hotel-card__facility {
-  background-color: var(--c-bg-sub);
-  color: var(--c-ink-2);
-  font-size: var(--fs-caption);
-  padding: 0.25rem 0.6rem;
-  border-radius: 0.375rem;
-  border: 1px solid var(--c-bg-sub);
-}
-
-.hotel-card__more-facilities {
-  color: var(--c-ink-3);
-  font-size: var(--fs-caption);
-  padding: 0.25rem 0.5rem;
-  background-color: var(--c-bg-sub);
-  border-radius: 0.375rem;
-}
-
-/* 价格区：现价 / 原价同一行，评价数落在第二行，右侧固定 CTA */
+.hotel-card__facilities span:last-child { flex-shrink: 0; max-width: 45%; }
 .hotel-card__price-area {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: var(--sp-3);
   margin-top: auto;
-  padding-top: 1rem;
-  border-top: 1px dashed var(--c-line);
+  border-top: 1px solid var(--c-line);
+  padding-top: 12px;
 }
-
-.hotel-card__price-box {
-  min-width: 0;
-}
-
-.hotel-card__price-line {
-  display: flex;
+.price-line {
+  color: var(--c-ink-3);
+  font-size: 12px;
   align-items: baseline;
-  gap: 0.15rem;
   flex-wrap: wrap;
 }
-
-.hotel-card__price {
-  color: var(--c-danger);
-  font-weight: 800;
-  font-size: var(--fs-h2);
-  line-height: 1;
-  font-family: var(--font-num);
-}
-
-.hotel-card__price-unit {
-  color: var(--c-ink-4);
-  font-size: var(--fs-caption);
-}
-
-/* 原价原来带 display:block，会被挤到下一行单独占位，
-   视觉上像是价格区错位了；改为同行基线对齐 */
-.hotel-card__original-price {
-  color: var(--c-ink-4);
-  font-size: var(--fs-caption);
-  text-decoration: line-through;
-  margin-left: 0.35rem;
-}
-
-.hotel-card__reviews {
-  color: var(--c-ink-3);
-  font-size: var(--fs-caption);
-  margin-top: 0.35rem;
-}
-
+.hotel-card__price { color: #e54b29; font: 700 26px/1 var(--font-num); }
+.hotel-card__price small { font-size: 16px; margin-right: 2px; }
 .hotel-card__btn {
   flex-shrink: 0;
-  background: linear-gradient(to right, var(--c-primary-600), var(--c-primary-500));
-  color: #ffffff;
-  border: none;
-  border-radius: var(--r-sm);
-  padding: 0.6rem 1.25rem;
+  color: var(--c-primary-600);
+  background: var(--c-primary-50);
+  padding: 7px 14px;
+  border-radius: 8px;
   font-weight: 600;
-  font-size: var(--fs-body);
-  font-family: inherit;
-  cursor: pointer;
-  transition: background-color var(--dur-base) var(--ease-out),
-    box-shadow var(--dur-base) var(--ease-out),
-    transform var(--dur-base) var(--ease-out);
-  box-shadow: var(--sh-primary);
+  transition: background .2s, color .2s;
 }
-
-.hotel-card__btn:hover {
-  background: linear-gradient(to right, var(--c-primary-700), var(--c-primary-600));
-  transform: translateY(-1px);
+.hotel-card:is(:hover, :focus-visible) .hotel-card__btn { background: var(--c-primary-600); color: white; }
+@media (hover: hover) {
+  a.hotel-card:hover { transform: translateY(-3px); box-shadow: var(--sh-hover); }
+  .hotel-card:hover .hotel-card__image { transform: scale(1.045); }
 }
-
-.hotel-card__btn:active {
-  transform: translateY(0);
+@media (max-width: 767px) {
+  .hotels-list { gap: 16px; }
+  .hotel-card__content { padding: 14px; }
+  .review-card__images { flex-wrap: wrap; }
+  .subscribe-form__input { min-width: 0; }
 }
 
 /* 酒店类型样式 */
