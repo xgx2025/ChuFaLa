@@ -13,13 +13,12 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from chufala_ai.api.advance import Advance, Advanced, Execution
 from chufala_ai.api.chat import Chat, ChatExecution, Event, ToolResult
-from chufala_ai.api.contracts import ErrorResponse, SelectionRequest, SelectionResponse, Usage
+from chufala_ai.api.contracts import ErrorResponse, Usage
 from chufala_ai.assistant.chat import Session
 from chufala_ai.core.settings import Settings
 from chufala_ai.knowledge.guide import Guide
 from chufala_ai.models.deepseek import DeepSeek, SelectionFailure
 from chufala_ai.planning.proposal import Change, Proposal, propose
-from chufala_ai.planning.selection import select_attractions
 from chufala_ai.planning.workflow import advance
 from chufala_ai.prompts import attractions_v1
 
@@ -56,49 +55,6 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         if app.state.model is None:
             return JSONResponse({"error": "not_configured"}, 503)
         return {"status": "ready"}
-
-    @app.post(
-        "/internal/v1/plans/select-attractions",
-        response_model=SelectionResponse,
-        responses={status: {"model": ErrorResponse} for status in (401, 422, 502, 503, 504)},
-    )
-    async def select(
-        payload: SelectionRequest,
-        auth: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
-    ):
-        if app.state.model is None:
-            return JSONResponse({"error": "not_configured"}, 503)
-        if not auth or not secrets.compare_digest(
-            auth.credentials.encode(), settings.service_token.encode()
-        ):
-            return JSONResponse({"error": "unauthorized"}, 401)
-        started = time.monotonic()
-        usage = Usage(inputTokens=None, outputTokens=None)
-        failure = "none"
-        try:
-            return await select_attractions(payload, app.state.model, usage)
-        except SelectionFailure as exc:
-            failure = exc.code
-            return JSONResponse({"error": failure}, exc.status)
-        except asyncio.CancelledError:
-            failure = "cancelled"
-            raise
-        except (ValueError, TypeError, AttributeError, httpx.HTTPError):
-            # SDK exceptions can contain request headers or raw model output.
-            failure = "invalid_provider_response"
-            return JSONResponse({"error": failure}, 502)
-        finally:
-            logger.info(
-                "taskId=%s elapsedMs=%d model=%s promptVersion=%s inputTokens=%s "
-                "outputTokens=%s failure=%s",
-                payload.taskId,
-                (time.monotonic() - started) * 1000,
-                settings.model,
-                attractions_v1.VERSION,
-                usage.inputTokens,
-                usage.outputTokens,
-                failure,
-            )
 
     # All requests for one execution must reach the same event loop. This is a
     # cancellation signal only, never an authority for task status or recovery.
@@ -173,13 +129,7 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             return JSONResponse({"error": failure}, 502)
         finally:
             active.pop(key, None)
-            prompt = {
-                "PlanItinerary": attractions_v1.VERSION,
-                "RecommendHotel": "hotels-v1",
-                "CalculateBudget": "budget-v1",
-            }.get(payload.stepId, "none")
-            if payload.workflowVersion == "python-v2" and payload.stepId != "PlanItinerary":
-                prompt = "none"
+            prompt = attractions_v1.VERSION if payload.stepId == "PlanItinerary" else "none"
             logger.info(
                 "taskId=%s attempt=%d step=%s elapsedMs=%d model=%s promptVersion=%s "
                 "inputTokens=%s outputTokens=%s failure=%s",

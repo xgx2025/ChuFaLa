@@ -1,13 +1,10 @@
 package com.hope.chufala.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.hope.chufala.agent.JavaChatEngine;
-import com.hope.chufala.agent.tool.BoundedToolCallback;
 import com.hope.chufala.agent.tool.OrderTools;
 import com.hope.chufala.infra.stream.ChatStreamManager;
 import com.hope.chufala.mapper.HotelBookingRequestMapper;
 import com.hope.chufala.mapper.RoomDailyStockMapper;
-import com.hope.chufala.model.entity.UploadedFile;
 import com.hope.chufala.model.entity.User;
 import com.hope.chufala.model.vo.HotelBookingDraftVO;
 import com.hope.chufala.service.IHotelOrderService;
@@ -17,22 +14,17 @@ import com.hope.chufala.service.IUserService;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Arrays;
-import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.model.ToolContext;
-import org.springframework.core.io.UrlResource;
-import org.springframework.http.MediaType;
 import org.springframework.test.util.ReflectionTestUtils;
 import static org.mockito.Mockito.*;
 
 class ChatSafetyTest {
     @Test
-    void draftIsPublishedFromToolWithoutCreatingOrder() {
+    void draftIsPublishedFromToolWithoutCreatingOrder() throws Exception {
         var orders = mock(IHotelOrderService.class);
         var rooms = mock(IRoomService.class);
         var users = mock(IUserService.class);
@@ -52,17 +44,23 @@ class ChatSafetyTest {
         when(orders.createChatDraft(any(), eq(7L), eq(42L), anyString())).thenReturn(summary);
         var stream = mock(ChatStreamManager.class);
         when(stream.belongsTo("42", 7L)).thenReturn(true);
-        var callbacks = BoundedToolCallback.wrap(stream, "42", tools);
+        var callbacks = new com.hope.chufala.agent.ChatTools(stream, tools, null, null, null, null, null).forMessage("42");
         var callback = Arrays.stream(callbacks)
-                .filter(t -> t.getToolDefinition().name().equals("prepareHotelBooking")).findFirst().orElseThrow();
-        var data = callback.call("""
-                {"checkIn":"2030-01-01","checkOut":"2030-01-02","roomCount":1,"roomTypeId":8}
-                """, new ToolContext(Map.of("userId", 7L)));
-        Assertions.assertTrue(data.contains("draft-1"));
-        Assertions.assertTrue(data.contains("2030-01-01"));
-        Assertions.assertTrue(data.contains("2030-01-02"));
-        Assertions.assertFalse(data.contains("13800000000"));
-        verify(stream).publish("42", "bookingDraft", data);
+                .filter(t -> t.definition().name().equals("prepareHotelBooking")).findFirst().orElseThrow();
+        var data = callback.call(new com.fasterxml.jackson.databind.ObjectMapper().readTree("""
+                {"checkIn":"2030-01-01","checkOut":"2030-01-02","roomCount":1,"roomTypeId":"8"}
+                """), new com.hope.chufala.security.ToolUserContext(7L,"42","c",Long.MAX_VALUE,null));
+        var payload = new ObjectMapper().readTree(data);
+        Assertions.assertEquals("draft-1", payload.required("draftId").textValue());
+        Assertions.assertEquals(1000, payload.required("totalPriceCents").longValue());
+        Assertions.assertEquals("AWAITING_USER_CONFIRMATION", payload.required("status").textValue());
+        Assertions.assertEquals(3, payload.size());
+        var card = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(stream).publish(eq("42"), eq("bookingDraft"), card.capture());
+        Assertions.assertTrue(card.getValue().contains("2030-01-01"));
+        Assertions.assertTrue(card.getValue().contains("2030-01-02"));
+        Assertions.assertFalse(card.getValue().contains("13800000000"));
+        Assertions.assertFalse(card.getValue().contains("signature"));
         verify(orders, never()).createHotelOrder(any(), any());
         verify(orders, never()).confirmDraft(any(), any());
         var controller = new HotelOrderController();
@@ -97,15 +95,4 @@ class ChatSafetyTest {
                 () -> uploads.uploadAvatar(avatar));
     }
 
-    @Test
-    void bothImagesUseTheSamePrompt() throws Exception {
-        var user = mock(ChatClient.PromptUserSpec.class);
-        var png = new UploadedFile();
-        var jpg = new UploadedFile();
-        png.setFileUrl("https://example.invalid/a.png");
-        jpg.setFileUrl("https://example.invalid/b.jpg");
-        JavaChatEngine.attachImages(user, List.of(png, jpg));
-        verify(user).media(MediaType.IMAGE_PNG, new UrlResource(png.getFileUrl()));
-        verify(user).media(MediaType.IMAGE_JPEG, new UrlResource(jpg.getFileUrl()));
-    }
 }

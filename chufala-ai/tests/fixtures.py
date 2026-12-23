@@ -8,20 +8,23 @@ from chufala_ai.core.settings import Settings
 ROOT = Path(__file__).resolve().parents[1]
 M0 = ROOT.parent / "chufala-backend/chufala-web/src/test/resources/m0"
 SETTINGS = Settings("test-only", "fake-model-key", "deepseek-flash", 15.0)
-PATH = "/internal/v1/plans/select-attractions"
 
 
 def sample(name: str):
     return json.loads((ROOT / "evaluations/v1" / f"{name}.json").read_text(encoding="utf-8"))
 
 
-async def completion(request: httpx.Request, case: str) -> httpx.Response:
+async def completion(
+    request: httpx.Request, case: str, budget_cents: int | None = None
+) -> httpx.Response:
     body = json.loads(request.content)
     assert request.url == "https://api.deepseek.com/chat/completions"
     assert body["model"] == SETTINGS.model
     expected = sample("request")
     del expected["taskId"]
     if case not in ("timed", "one-day"):
+        if budget_cents is not None:
+            expected["budgetCents"] = budget_cents
         assert json.loads(body["messages"][1]["content"]) == expected
 
     itinerary = json.loads((M0 / "model.json").read_text(encoding="utf-8"))["itinerary"]

@@ -66,7 +66,7 @@ class RedisPlanTaskStoreTest {
                 .findFirst().orElseThrow().getArgument(0);
         assertTrue(script.getScriptAsString().contains("PEXPIRE"));
         verify(redis).execute(eq(script), eq(List.of(key)), eq(taskId), eq("7"),
-                anyString(), anyString(), anyString(), eq(Long.toString(RedisPlanTaskStore.ACTIVE_TTL.toMillis())), eq("java"), eq("java-v1"));
+                anyString(), anyString(), anyString(), eq(Long.toString(RedisPlanTaskStore.ACTIVE_TTL.toMillis())), eq("python"), eq("python-v2"));
 
         Map<Object, Object> stored = new HashMap<>();
         stored.put("taskId", taskId);
@@ -196,13 +196,13 @@ class RedisPlanTaskStoreTest {
     void pythonCannotInterpretLegacyOrdinalsOrOtherVersions() {
         var task = new AgentTask("v", 7L, null, TaskStatus.PROCESSING);
         task.setEngine("python");
-        task.setWorkflowVersion("python-v1");
+        task.setWorkflowVersion("python-v2");
         task.setStep("WeatherInquiry");
         var store = new RedisPlanTaskStore(redis, mapper);
         when(hashes.get("task:plan:v", "checkpoint")).thenReturn(
                 "{\"next\":2}",
-                "{\"nextStep\":\"WeatherInquiry\",\"workflowVersion\":\"python-v2\",\"schemaVersion\":1}",
-                "{\"nextStep\":\"WeatherInquiry\",\"workflowVersion\":\"python-v1\",\"schemaVersion\":2}");
+                "{\"nextStep\":\"WeatherInquiry\",\"workflowVersion\":\"python-v1\",\"schemaVersion\":1}",
+                "{\"nextStep\":\"WeatherInquiry\",\"workflowVersion\":\"python-v2\",\"schemaVersion\":2}");
         for (int i = 0; i < 3; i++) assertThrows(IllegalStateException.class, () -> store.restore(task));
     }
 }

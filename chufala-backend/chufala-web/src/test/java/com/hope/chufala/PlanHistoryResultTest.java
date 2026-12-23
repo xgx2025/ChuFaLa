@@ -2,10 +2,8 @@ package com.hope.chufala;
 
 import com.hope.chufala.agent.PlanningService;
 import com.hope.chufala.agent.ChatService;
-import com.hope.chufala.agent.ChatTools;
-import com.hope.chufala.agent.JavaChatEngine;
+import com.hope.chufala.agent.ChatEngine;
 import com.hope.chufala.agent.ModelPolicy;
-import java.util.Map;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.hope.chufala.agent.AgentTask;
@@ -28,12 +26,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.ai.chat.model.ChatResponse;
-import org.springframework.ai.chat.model.Generation;
-import org.springframework.ai.chat.prompt.Prompt;
 import reactor.core.publisher.Flux;
 
 import java.time.LocalDate;
@@ -148,19 +140,15 @@ class PlanHistoryResultTest {
         when(streams.acquire(eq(17L), anyString())).thenReturn(true);
         var conversations = mock(IAiConversationService.class);
         when(conversations.createAssistantMessageDraft("41")).thenReturn("42");
-        var model = mock(ChatModel.class);
+        var engine = mock(ChatEngine.class);
         var answer = "湖滨客舍，预算2000元，已知870元，缺餐饮费用";
-        when(model.stream(any(Prompt.class))).thenAnswer(call -> {
-            String question = call.<Prompt>getArgument(0).getUserMessage().getText();
+        when(engine.stream(any())).thenAnswer(call -> {
+            var request = call.<ChatEngine.Request>getArgument(0);
+            String question = request.context().tripContext() + request.question();
             boolean grounded = List.of("湖滨客舍", "2000", "870", "未计入 餐饮费用", "住哪，预算还缺什么")
                     .stream().allMatch(question::contains);
-            var message = new AssistantMessage(grounded ? answer : "未获取选中的行程");
-            return Flux.just(new ChatResponse(List.of(new Generation(message))));
+            return Flux.just(grounded ? answer : "未获取选中的行程");
         });
-        var tools = new ChatTools(streams, new OrderTools(), new AttractionTools(),
-                new UserInfoTools(), new HotelInfoTools(), new TimeTools(), new LiveTravelTools(null, null));
-        var engine = new JavaChatEngine(Map.of("qwen", ChatClient.create(model)),
-                tools);
         setField(controller, "chats", new ChatService(engine, new ModelPolicy(null), history, conversations,
                 null, null, streams, null));
         var chat = new ChatRequest();

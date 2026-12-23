@@ -23,7 +23,7 @@ class Execution(Contract):
 
 
 class StepKey(Execution):
-    workflowVersion: Literal["python-v1", "python-v2"]
+    workflowVersion: Literal["python-v2"]
     schemaVersion: Literal[1]
     stepId: Step
 
@@ -156,11 +156,8 @@ class Candidates(Contract):
     hotelIds: list[Id]
 
 
-class Routes(Contract):
+class TimedRoutes(Contract):
     schedules: list[Schedule]
-
-
-class TimedRoutes(Routes):
     repairs: list[int]
     conflictDay: int | None = None
 
@@ -175,16 +172,6 @@ class Weather(Contract):
     source: Literal["高德地图 MCP"]
     queriedAt: str
     days: list[WeatherDay]
-
-
-class Leg(Contract):
-    distance: str
-    drivingTime: str | None
-
-
-class Distances(Contract):
-    method: Literal["haversine-10kmh"]
-    legs: list[list[Leg]]
 
 
 class Times(Contract):
@@ -215,5 +202,5 @@ class Budget(Contract):
 class Advanced(StepKey):
     nextStep: Step | Literal["Save"]
     stage: Literal["candidates", "routes", "logistics", "stays", "budget"]
-    state: Candidates | TimedRoutes | Routes | Weather | Times | Distances | Stays | Budget
+    state: Candidates | TimedRoutes | Weather | Times | Stays | Budget
     usage: Usage | None

@@ -14,11 +14,12 @@ import httpx
 import uvicorn
 from chat_fixture import chat_provider, chat_stream, verify_chat
 from fastapi import Request
-from fixtures import M0, ROOT, SETTINGS, completion
+from fixtures import ROOT, SETTINGS, completion
 from test_knowledge import CATALOG, search
 
 from chufala_ai.main import create_app
 
+FAULTS = ["no-tips", "short", "duplicate", "unknown", "format", "timeout", "numeric-id"]
 case = ContextVar[str]("case")
 calls: Counter[str] = Counter()
 steps: dict[str, list[str]] = {}
@@ -37,7 +38,8 @@ async def provider(request: httpx.Request):
         if port := os.getenv("CHUFALA_TEST_MILVUS_PORT"):
             async with httpx.AsyncClient(trust_env=False) as local:
                 return await local.post(
-                    f"http://127.0.0.1:{int(port)}{request.url.path}", json=json.loads(request.content)
+                    f"http://127.0.0.1:{int(port)}{request.url.path}",
+                    json=json.loads(request.content),
                 )
         return search(request)
     if (scenario := case.get()).startswith("chat:"):
@@ -50,35 +52,8 @@ async def provider(request: httpx.Request):
         finally:
             cancelled.set()
         raise AssertionError("model did not stop")
-    if scenario in ("RecommendHotel", "CalculateBudget"):
-        raw = json.loads((M0 / "model.json").read_text(encoding="utf-8"))
-        data = json.loads(json.loads(request.content)["messages"][1]["content"])
-        assert data["routes"] == [["湖畔步道", "南岸展馆"], ["茶园"], ["运河古街"]]
-        if scenario == "RecommendHotel":
-            assert data["nights"] == [1, 2]
-            output = raw["hotels"]
-        else:
-            output = raw["budget"]
-            for item in output["budgetList"]:
-                item["amountCents"] = item.pop("amount") * 100
-        return httpx.Response(
-            200,
-            json={
-                "id": "mock",
-                "created": 1,
-                "object": "chat.completion",
-                "model": SETTINGS.model,
-                "choices": [
-                    {
-                        "index": 0,
-                        "message": {"role": "assistant", "content": json.dumps(output)},
-                        "finish_reason": "stop",
-                    }
-                ],
-                "usage": {"prompt_tokens": 123, "completion_tokens": 45, "total_tokens": 168},
-            },
-        )
-    return await completion(request, "hangzhou" if scenario == "PlanItinerary" else scenario)
+    budget = 210000 + FAULTS.index(scenario) * 100 if scenario in FAULTS else None
+    return await completion(request, "hangzhou" if scenario == "PlanItinerary" else scenario, budget)
 
 
 knowledge_off = os.getenv("CHUFALA_TEST_KNOWLEDGE_OFF") == "1"
@@ -119,9 +94,12 @@ async def scenario_from_fixture(request: Request, call_next):
             step = body["stepId"]
             steps.setdefault(task, []).append(step)
             marker = body["plan"]["budgetCents"]
+            assert body["workflowVersion"] == "python-v2"
             case.set("cancel" if marker == 200100 else step)
             if body["plan"]["dayNum"] == 1 and step == "PlanItinerary":
                 case.set("one-day")
+            if 210000 <= marker <= 210600 and step == "PlanItinerary":
+                case.set(FAULTS[marker // 100 - 2100])
             if marker == 245000 and step == "PlanItinerary":
                 case.set("timed")
             assert "userId" not in body and "image" not in body["state"]["attractions"][0]
@@ -148,8 +126,6 @@ async def scenario_from_fixture(request: Request, call_next):
                         "usage": None,
                     }
                 )
-        else:
-            case.set(task)
     return await call_next(request)
 
 
@@ -160,9 +136,7 @@ async def wait_for_model():
 
 
 async def run(offline: bool, workflow: bool, chat: bool) -> None:
-    if (workflow or chat) and not all(
-        os.environ.get(k) for k in ("CHUFALA_TEST_MYSQL_PORT", "CHUFALA_TEST_REDIS_PORT")
-    ):
+    if not all(os.environ.get(k) for k in ("CHUFALA_TEST_MYSQL_PORT", "CHUFALA_TEST_REDIS_PORT")):
         raise RuntimeError("replay requires isolated MySQL and Redis ports")
     mvn = shutil.which("mvn")
     if not mvn:
@@ -182,11 +156,7 @@ async def run(offline: bool, workflow: bool, chat: bool) -> None:
                 "-B",
                 "--no-transfer-progress",
                 *(["-o"] if offline else []),
-                "-Dtest=ChatReplayIT"
-                if chat
-                else "-Dtest=WorkflowReplayIT"
-                if workflow
-                else "-Dtest=SelectionReplayIT",
+                "-Dtest=ChatReplayIT" if chat else "-Dtest=WorkflowReplayIT",
                 "-Dsurefire.failIfNoSpecifiedTests=false",
                 "test",
                 cwd=ROOT.parent / "chufala-backend",
@@ -209,31 +179,18 @@ async def run(offline: bool, workflow: bool, chat: bool) -> None:
                 ]
                 assert sorted(steps.values()) == sorted(
                     [
-                        complete,
-                        complete,
-                        complete,
-                        complete,
-                        complete,
-                        complete,
+                        *[complete] * 8,
                         complete[:2],
                         complete[:2] + complete[1:],
                         complete[:2],
                         complete[:2],
+                        complete,
+                        *[complete[:2] for _ in FAULTS[1:]],
                     ]
                 ), steps
-                assert calls == Counter(
-                    {
-                        "PlanItinerary": 7,
-                        "RecommendHotel": 4,
-                        "CalculateBudget": 5,
-                        "cancel": 1,
-                        "one-day": 2,
-                    }
-                ), calls
-                return
-            assert calls == Counter(
-                ["hangzhou", "no-tips", "short", "duplicate", "unknown", "format", "timeout"]
-            ), calls
+                expected = Counter({"PlanItinerary": 9, "cancel": 1, "one-day": 2})
+                expected.update(FAULTS)
+                assert calls == expected, calls
         finally:
             server.should_exit = True
             await service
@@ -242,11 +199,10 @@ async def run(offline: bool, workflow: bool, chat: bool) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("-o", "--offline", action="store_true", help="Use the local Maven cache")
-    parser.add_argument(
-        "--workflow", action="store_true", help="run M2 with disposable MySQL and Redis"
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument(
+        "--workflow", action="store_true", help="run planning with disposable MySQL and Redis"
     )
-    parser.add_argument(
-        "--chat", action="store_true", help="run M3 with disposable MySQL and Redis"
-    )
+    mode.add_argument("--chat", action="store_true", help="run chat with disposable MySQL and Redis")
     args = parser.parse_args()
     asyncio.run(run(args.offline, args.workflow, args.chat))

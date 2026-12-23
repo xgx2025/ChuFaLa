@@ -1,0 +1,210 @@
+{
+  "prepareHotelBooking" : {
+    "description" : "使用当前登录用户资料生成酒店报价草稿，不会创建订单，退房日不计费",
+    "parameters" : {
+      "$schema" : "https://json-schema.org/draft/2020-12/schema",
+      "type" : "object",
+      "properties" : {
+        "checkIn" : {
+          "type" : "string",
+          "format" : "date"
+        },
+        "checkOut" : {
+          "type" : "string",
+          "format" : "date"
+        },
+        "roomCount" : {
+          "type" : "integer",
+          "format" : "int32"
+        },
+        "roomTypeId" : {
+          "type" : "string"
+        },
+        "arrivalTime" : {
+          "type" : "string",
+          "description" : "预计到店时间，如14:00"
+        }
+      },
+      "required" : [ "checkIn", "checkOut", "roomCount", "roomTypeId" ],
+      "additionalProperties" : false
+    }
+  },
+  "queryHotelOrderByOrderId" : {
+    "description" : "查询本人酒店订单摘要",
+    "parameters" : {
+      "$schema" : "https://json-schema.org/draft/2020-12/schema",
+      "type" : "object",
+      "properties" : {
+        "orderId" : {
+          "type" : "string"
+        }
+      },
+      "required" : [ "orderId" ],
+      "additionalProperties" : false
+    }
+  },
+  "queryHotelOrderByUserIdPage" : {
+    "description" : "查询当前用户酒店订单，每页最多5条",
+    "parameters" : {
+      "$schema" : "https://json-schema.org/draft/2020-12/schema",
+      "type" : "object",
+      "properties" : {
+        "orderStatus" : {
+          "type" : "string",
+          "description" : "待支付、已支付、已取消或all"
+        },
+        "bookDate" : {
+          "type" : "string",
+          "format" : "date",
+          "description" : "下单日期"
+        },
+        "cursor" : {
+          "type" : "string",
+          "description" : "上页返回的nextCursor"
+        }
+      },
+      "required" : [ ],
+      "additionalProperties" : false
+    }
+  },
+  "findAttractionById" : {
+    "description" : "根据景点ID查询景点详细信息",
+    "parameters" : {
+      "$schema" : "https://json-schema.org/draft/2020-12/schema",
+      "type" : "object",
+      "properties" : {
+        "id" : {
+          "type" : "string"
+        }
+      },
+      "required" : [ "id" ],
+      "additionalProperties" : false
+    }
+  },
+  "searchAttractionsByKeyword" : {
+    "description" : "按关键词查询景点",
+    "parameters" : {
+      "$schema" : "https://json-schema.org/draft/2020-12/schema",
+      "type" : "object",
+      "properties" : {
+        "keyword" : {
+          "type" : "string"
+        }
+      },
+      "required" : [ "keyword" ],
+      "additionalProperties" : false
+    }
+  },
+  "findHotelByAttraction" : {
+    "description" : "按城市查询酒店，房价单位分",
+    "parameters" : {
+      "$schema" : "https://json-schema.org/draft/2020-12/schema",
+      "type" : "object",
+      "properties" : {
+        "city" : {
+          "type" : "string"
+        }
+      },
+      "required" : [ "city" ],
+      "additionalProperties" : false
+    }
+  },
+  "findAttractionByCity" : {
+    "description" : "按城市查询景点，票价单位分",
+    "parameters" : {
+      "$schema" : "https://json-schema.org/draft/2020-12/schema",
+      "type" : "object",
+      "properties" : {
+        "city" : {
+          "type" : "string"
+        }
+      },
+      "required" : [ "city" ],
+      "additionalProperties" : false
+    }
+  },
+  "getCurrentUserNickname" : {
+    "description" : "获取当前用户的昵称(姓名)",
+    "parameters" : {
+      "$schema" : "https://json-schema.org/draft/2020-12/schema",
+      "type" : "object",
+      "properties" : { },
+      "required" : [ ],
+      "additionalProperties" : false
+    }
+  },
+  "getHotelRoomsByHotelId" : {
+    "description" : "根据酒店ID查询酒店与房型列表，房价单位分",
+    "parameters" : {
+      "$schema" : "https://json-schema.org/draft/2020-12/schema",
+      "type" : "object",
+      "properties" : {
+        "hotelId" : {
+          "type" : "string"
+        }
+      },
+      "required" : [ "hotelId" ],
+      "additionalProperties" : false
+    }
+  },
+  "getRoomInfoByRoomId" : {
+    "description" : "根据房型ID查询房型，房价单位分",
+    "parameters" : {
+      "$schema" : "https://json-schema.org/draft/2020-12/schema",
+      "type" : "object",
+      "properties" : {
+        "roomId" : {
+          "type" : "string"
+        }
+      },
+      "required" : [ "roomId" ],
+      "additionalProperties" : false
+    }
+  },
+  "getCurrentTime" : {
+    "description" : "获取当前真实时间",
+    "parameters" : {
+      "$schema" : "https://json-schema.org/draft/2020-12/schema",
+      "type" : "object",
+      "properties" : { },
+      "required" : [ ],
+      "additionalProperties" : false
+    }
+  },
+  "getCityForecast" : {
+    "description" : "按城市向高德地图查询最近天气预报，空列表或未覆盖日期表示暂无预报",
+    "parameters" : {
+      "$schema" : "https://json-schema.org/draft/2020-12/schema",
+      "type" : "object",
+      "properties" : {
+        "city" : {
+          "type" : "string"
+        }
+      },
+      "required" : [ "city" ],
+      "additionalProperties" : false
+    }
+  },
+  "getRoomAvailability" : {
+    "description" : "按房型和入住、离店日期查询连住可售间数和每晚房价（分），不锁房",
+    "parameters" : {
+      "$schema" : "https://json-schema.org/draft/2020-12/schema",
+      "type" : "object",
+      "properties" : {
+        "roomTypeId" : {
+          "type" : "string"
+        },
+        "checkIn" : {
+          "type" : "string",
+          "format" : "date"
+        },
+        "checkOut" : {
+          "type" : "string",
+          "format" : "date"
+        }
+      },
+      "required" : [ "roomTypeId", "checkIn", "checkOut" ],
+      "additionalProperties" : false
+    }
+  }
+}

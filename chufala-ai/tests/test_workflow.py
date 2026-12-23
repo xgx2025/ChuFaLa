@@ -11,7 +11,7 @@ from fixtures import SETTINGS, sample
 
 from chufala_ai.api.advance import Advance
 from chufala_ai.main import create_app
-from chufala_ai.planning.workflow import Estimate, Estimates, budget, candidates, leg, next_slot
+from chufala_ai.planning.workflow import budget, candidates, next_slot
 
 PATH = "/internal/v1/plans/advance"
 STOP = "/internal/v1/plans/stop"
@@ -28,7 +28,7 @@ def payload(step="PlanItinerary"):
     return {
         "taskId": task,
         "attempt": 1,
-        "workflowVersion": "python-v1",
+        "workflowVersion": "python-v2",
         "schemaVersion": 1,
         "stepId": step,
         "deadlineEpochMs": int(time.time() * 1000) + 10000,
@@ -84,6 +84,7 @@ def test_invalid_version_deadline_and_degraded_steps_do_not_call_model():
         def run(data):
             return client.post(PATH, json=data, headers=AUTH)
 
+        assert run(dict(payload(), workflowVersion="python-v1")).status_code == 422
         assert run(dict(payload(), schemaVersion=2)).status_code == 422
         assert run(dict(payload(), deadlineEpochMs=1)).status_code == 504
         assert run(payload("RecommendHotel")).json()["state"] == {"stays": [[]], "missing": True}
@@ -96,10 +97,8 @@ def test_invalid_version_deadline_and_degraded_steps_do_not_call_model():
             "weather": "暂无预报",
             "temperature": None,
         }
-        assert run(payload("DistanceCalculation")).json()["state"]["legs"][0][0] == {
-            "distance": "暂无坐标",
-            "drivingTime": None,
-        }
+        starts = run(payload("DistanceCalculation")).json()["state"]["starts"]
+        assert starts[0] == [540, 540 + 60 + 10 + 30]
 
 
 def test_limits_sorting_hours_distance():
@@ -123,7 +122,6 @@ def test_limits_sorting_hours_distance():
     assert delta.hotelIds == ["25", *map(str, range(19))]
     assert next_slot("09:00-12:00 14:00-16:00", 760) == 840
     assert next_slot("09:00-12:00", 760) is None
-    assert leg([120, 30], [120, 30]).drivingTime == "1分钟"
 
 
 @pytest.mark.parametrize("people", [1, 2, 10, 30])
@@ -140,8 +138,9 @@ def test_room_nights_and_known_subtotal(people, price, limit):
         ],
         stays=[["1"]],
     )
+    state["estimates"] = {"交通费用": 0}
     req = Advance.model_validate(data)
-    result = budget(req, Estimates(budgetList=[Estimate(category="交通费用", amountCents=0)]))
+    result = budget(req)
     adjusted = price == 12345 and limit == 0
     assert result.hotelAdjusted == adjusted
     assert result.stays == ([["2"]] if adjusted else [["1"]])
@@ -155,31 +154,11 @@ def test_room_nights_and_known_subtotal(people, price, limit):
     "options", [[], [[]], [["1", "1"]], [["unknown"]], [["2"]], [["1"]] * 2, [["1"] * 6]]
 )
 def test_invalid_recommendations(options):
-    async def respond(_: httpx.Request) -> httpx.Response:
-        content = json.dumps({"dailyHotels": [{"ids": ids} for ids in options]})
-        return httpx.Response(
-            200,
-            json={
-                "id": "fake",
-                "created": 1,
-                "object": "chat.completion",
-                "model": SETTINGS.model,
-                "choices": [
-                    {
-                        "index": 0,
-                        "finish_reason": "stop",
-                        "message": {"role": "assistant", "content": content},
-                    }
-                ],
-            },
-        )
-
-    data = payload("RecommendHotel")
+    data = payload("CalculateBudget")
     data["state"]["hotels"] = [{"id": "1", "name": "旅店", "rating": None, "priceCents": 100}]
-    with TestClient(create_app(SETTINGS, httpx.MockTransport(respond))) as client:
-        reply = client.post(PATH, json=data, headers=AUTH)
-        assert reply.status_code == 502
-        assert reply.json()["error"] in ("invalid_hotels", "invalid_format")
+    data["state"]["stays"] = options
+    with TestClient(create_app(SETTINGS, httpx.MockTransport(lambda _: pytest.fail()))) as client:
+        assert client.post(PATH, json=data, headers=AUTH).status_code == 422
 
 
 def test_calendar_closed_conflict_after_model_selection():
@@ -205,11 +184,11 @@ def test_calendar_closed_conflict_after_model_selection():
         )
 
     data = payload()
-    data["state"]["attractions"][0]["openTime"] = "18:00-22:00"
+    data["state"]["attractions"][0]["openTime"] = "18:00-18:10"
     with TestClient(create_app(SETTINGS, httpx.MockTransport(respond))) as client:
         reply = client.post(PATH, json=data, headers=AUTH)
-        assert reply.status_code == 502
-        assert reply.json()["error"] == "opening_hours"
+        assert reply.status_code == 200
+        assert reply.json()["state"]["conflictDay"] == 1
 
 
 def test_adjust_only_until_limit_and_keep_all_activities():
@@ -222,7 +201,7 @@ def test_adjust_only_until_limit_and_keep_all_activities():
         ],
         stays=[["0"], ["0"]],
     )
-    result = budget(Advance.model_validate(data), Estimates())
+    result = budget(Advance.model_validate(data))
     assert result.hotelAdjusted and result.stays == [["1"], ["0"]]
     assert result.totalCents == 42000
     assert result.overBudgetCents == 0 and result.suggestion == ""

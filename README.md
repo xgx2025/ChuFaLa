@@ -6,7 +6,7 @@
 
 ## 可以体验什么
 
-- **旅行规划**按城市筛选候选，缺少预报时继续规划。默认 Java 校验开放顺序，按直线距离和 10 km/h 估算车程。可选 Python 时间表同时核对停留、交通、休息和完整开放时段。住宿按房间数和晚数估价。
+- **旅行规划**按城市筛选候选，缺少预报时继续规划。Python 时间表同时核对停留、交通、休息和完整开放时段。住宿按房间数和晚数估价。
 - **旅行助手**支持流式对话、会话历史、关联行程提问、天气和本人订单等工具查询。可选景点资料附带来源和有效期。旅行兴趣由本人主动授权保存，可随时清除或撤回。
 - **景点与酒店**：浏览、筛选和查看详情；酒店支持按入住日期选择房型、创建订单和查询订单。
 - **沙箱支付**：酒店订单接入支付宝沙箱；支付结果以服务端异步通知为准，浏览器回跳只负责返回页面。
@@ -15,7 +15,7 @@
 
 | 场景 | 设计与实现 | 代码入口 |
 | --- | --- | --- |
-| AI 行程规划 | Java 逐步调度候选、行程、天气、路程、酒店和预算。默认使用 Java 节点，可选 Python 规划。按节点保存检查点，按任务编号写入唯一历史。 | [AgentService](chufala-backend/chufala-web/src/main/java/com/hope/chufala/agent/AgentService.java) |
+| AI 行程规划 | Java 逐步调度候选、行程、天气、路程、酒店和预算。Python 负责选点、编排和估算，Java 按业务快照复核。按节点保存检查点，按任务编号写入唯一历史。 | [AgentService](chufala-backend/chufala-web/src/main/java/com/hope/chufala/agent/AgentService.java) |
 | 长任务可观测性 | Redis 保存规划任务与事件；SSE 推送阶段进度，支持 `Last-Event-ID` 补发，并校验任务所属用户。聊天流也有独立的事件续传机制。 | [进度流管理](chufala-backend/chufala-web/src/main/java/com/hope/chufala/infra/stream/PlanProgressStreamManager.java) · [聊天流管理](chufala-backend/chufala-web/src/main/java/com/hope/chufala/infra/stream/ChatStreamManager.java) |
 | 热点查询与分页 | 列表采用游标分页；景点首页使用 Caffeine + Redis 两级缓存，更新时通过版本切换和 Redis 通知失效；详情查询包含空值缓存、逻辑过期与异步重建。 | [景点列表缓存](chufala-backend/chufala-web/src/main/java/com/hope/chufala/infra/cache/AttractionListCache.java) · [缓存工具](chufala-backend/chufala-web/src/main/java/com/hope/chufala/infra/cache/CacheClient.java) |
 | 酒店库存与超时关单 | 下单在事务中按入住日期逐晚条件扣库存，任一晚不足即回滚；订单提交后投递 RabbitMQ 延迟消息，定时任务兜底。取消前查询并关闭渠道侧待支付交易，避免本地释放库存后支付仍能完成。 | [酒店订单服务](chufala-backend/chufala-web/src/main/java/com/hope/chufala/service/impl/HotelOrderServiceImpl.java) · [关单保护](chufala-backend/chufala-web/src/main/java/com/hope/chufala/service/impl/HotelPaymentCloseGuard.java) |
@@ -31,10 +31,11 @@ flowchart LR
     API --> DB[(MySQL)]
     API --> Redis[(Redis)]
     API --> MQ[RabbitMQ]
-    API --> AI[模型与地图服务]
+    API --> Maps[高德天气 MCP]
     API --> Pay[支付宝沙箱]
     API -. 管理员检索实验 .-> Milvus[(Milvus)]
-    API -. 可选 .-> Python[内部 Python 服务]
+    API --> Python[内部 Python 服务]
+    Python --> Models[规划与聊天模型]
     Python -. 景点资料 .-> Milvus
     API --> OSS[阿里云 OSS]
 ```
@@ -42,7 +43,7 @@ flowchart LR
 | 层次 | 主要技术 |
 | --- | --- |
 | 前端 | Vue 3、TypeScript、Vite、Pinia、Vue Router、Element Plus、ECharts |
-| 后端 | Java 17、Spring Boot 3.5、Spring AI、LangGraph4j、MyBatis-Plus |
+| 后端 | Java 17、Spring Boot 3.5、WebFlux、MyBatis-Plus、Python 3.12、FastAPI |
 | 数据与消息 | MySQL、Redis、Caffeine、RabbitMQ，可选 Milvus 分集合存储审核资料与检索实验数据 |
 | 外部能力 | 高德地图 MCP 接入代码、模型服务、支付宝沙箱、阿里云 OSS、SMTP |
 
@@ -50,11 +51,11 @@ flowchart LR
 
 ```text
 .
-├── chufala-ai/                   可选的内部规划、聊天服务与 v1 契约
+├── chufala-ai/                   内部规划、聊天服务与 v1 契约
 ├── chufala-frontend/             Vue 前端与可选的分享截图服务
 ├── chufala-backend/
 │   ├── chufala-common/           通用模型、工具与异常处理
-│   ├── chufala-web/              API、业务服务、AI 编排与基础设施
+│   ├── chufala-web/              API、业务服务、AI 调度与基础设施
 │   └── db/chufala_db.sql         MySQL 完整表结构
 └── README.md
 ```
@@ -80,7 +81,6 @@ mysql -u YOUR_USER -p chufala_db -e "source chufala-backend/db/chufala_db.sql"
 ```bash
 cp chufala-backend/chufala-web/src/main/resources/application.yml.example chufala-backend/chufala-web/src/main/resources/application.yml
 cp chufala-backend/chufala-common/src/main/resources/application.yml.example chufala-backend/chufala-common/src/main/resources/application.yml
-cp chufala-backend/chufala-web/src/main/resources/mcp-servers-config.json.example chufala-backend/chufala-web/src/main/resources/mcp-servers-config.json
 cp chufala-frontend/.env.example chufala-frontend/.env.development
 ```
 
@@ -89,11 +89,12 @@ cp chufala-frontend/.env.example chufala-frontend/.env.development
 | 类别 | 环境变量 |
 | --- | --- |
 | 数据与消息 | `MYSQL_USERNAME`、`MYSQL_PASSWORD`、`RABBITMQ_USERNAME`、`RABBITMQ_PASSWORD`、`DRUID_USERNAME`、`DRUID_PASSWORD` |
-| AI 与地图 | `AI_DASHSCOPE_API_KEY`、`ZHIPU_API_KEY`、`DEEPSEEK_API_KEY`、`DOUBAO_API_KEY`、`AMAP_MAPS_API_KEY` |
+| Java 内部调用与工具 | `AI_INTERNAL_URL`、`AI_INTERNAL_TOKEN`、`AI_CHAT_ORDER_TOOLS_ENABLED`、可选 `AMAP_MAPS_API_KEY` |
+| 管理员检索实验 | 仅启用实验时在 Java 配置 `AI_DASHSCOPE_API_KEY` 与 `rag.milvus` |
 | 支付 | `ALIPAY_APP_ID`、`ALIPAY_SELLER_ID`、`ALIPAY_MERCHANT_PRIVATE_KEY`、`ALIPAY_PUBLIC_KEY`、`ALIPAY_NOTIFY_URL`、`ALIPAY_RETURN_URL`、`ALIPAY_FRONTEND_RETURN_URL` |
 | 其他 | `ALIYUN_OSS_ACCESS_KEY_ID`、`ALIYUN_OSS_ACCESS_KEY_SECRET`、`SMTP_USER`、`SMTP_PASSWORD`、`JWT_ACCESS_TOKEN_SECRET`、`JWT_REFRESH_TOKEN_SECRET`、`PRICE_SIGN_SECRET_KEY` |
 
-前端地图变量位于 `.env.development`：`VITE_BAIDU_MAP_AK`、`VITE_AMAP_API_KEY`、`VITE_AMAP_SERVICE_KEY`、`VITE_AMAP_SECURITY_CODE`。`VITE_*` 值会进入浏览器产物，务必在地图平台配置域名或 Referer 白名单。后端 MCP 配置副本中的 `AMAP_MAPS_API_KEY` 也需按实际运行方式配置。
+前端地图变量位于 `.env.development`：`VITE_BAIDU_MAP_AK`、`VITE_AMAP_API_KEY`、`VITE_AMAP_SERVICE_KEY`、`VITE_AMAP_SECURITY_CODE`。`VITE_*` 值会进入浏览器产物，务必在地图平台配置域名或 Referer 白名单。后端地图查询通过独立的高德 SSE 客户端按需连接，缺预报时保留“暂无预报”。
 
 启动后端（Windows 使用 `mvnw.cmd`，macOS/Linux 使用 `./mvnw`）：
 
@@ -115,29 +116,18 @@ npm run dev
 
 默认前端地址为 `http://localhost:8881`，`/api` 代理到后端 `http://localhost:9010`。本地 HTTPS 需要另行配置，参见[证书说明](chufala-frontend/HTTPS_CERT_GUIDE.md)。前端的分享截图服务位于 [`chufala-frontend/server`](chufala-frontend/server)，需要时单独安装依赖并运行 `node index.js`（默认端口 `3000`）。
 
-### 可选的 Python 规划与聊天服务
+### 启用行程规划和聊天
 
-规划和聊天默认均由 Java 执行。两种引擎都需先按[升级说明](chufala-backend/REGRESSION.md#数据库升级)为已有数据库补齐聊天报价、行程版本及旅行偏好表。启用 Python 前按 [内部服务说明](chufala-ai/README.md) 启动 FastAPI，检查 `GET /ready`。为 Java 配置 `AI_INTERNAL_URL`（默认 `http://127.0.0.1:8010`）及双方共用的 `AI_INTERNAL_TOKEN`。已有配置请同步 [后端模板](chufala-backend/chufala-web/src/main/resources/application.yml.example) 的引擎开关、上传上限和日志级别。
+1. 已有库按[增量升级说明](chufala-backend/REGRESSION.md#数据库升级)核对报价、行程版本和偏好表。M7 沿用 M6 表结构。
+2. 按 [Python 服务说明](chufala-ai/README.md)使用 Python 3.12、uv 和锁文件启动内部服务。模型地址和密钥由 Python 进程读取。Java 使用 `AI_INTERNAL_URL`（默认 `http://127.0.0.1:8010`），两端注入相同的 `AI_INTERNAL_TOKEN`。浏览器只访问 Java。
+3. 检查 `/live` 和 `/ready`。后者只表示规划配置和客户端已初始化，聊天上游需单独验证。服务缺失时新 AI 请求会失败，保留历史和独立业务入口。
+4. 生成时间表后，在旅行顾问或引用行程的浮窗输入“第二天下雨，只换上午的室外景点”。核对差异并确认后才保存新版，撤销会另存版本。调整不修改酒店订单。
 
-| AI_PLANNING_ENGINE | AI_PLANNING_SELECTOR | 新规划 |
-| --- | --- | --- |
-| java | java | 全程 Java，默认无需 Python |
-| java | python | 仅选点使用 Python，见 [M1 回放](chufala-backend/M1.md) |
-| python | 忽略 | [可执行时间表](chufala-backend/M4.md)，Java 负责业务数据、复核、保存和进度 |
-
-在规划页生成时间表后，可从旅行顾问或勾选引用行程的浮窗助手提出“第二天下雨，只换上午的室外景点”。这项调整需要该用户命中 Python 聊天。核对时间、路程、住宿和费用后，点击“确认调整”才会保存新版。撤销会另存一个版本。调整行程不会修改酒店订单。
-
-重启 Java 后开关对新任务生效。回退规划时把 `AI_PLANNING_ENGINE` 和 `AI_PLANNING_SELECTOR` 都设为 `java`，保留原有服务地址、凭证和 Python 进程直至在途任务结束。已创建的任务按原工作流恢复。规划开关不影响聊天。
-
-聊天从 Java 的原入口使用。使用本机 Qwen、会员 DeepSeek 或图片豆包前配置相应模型。切回 `AI_CHAT_ENGINE=java` 后新消息从已完成的会话记录继续。保留原服务直至在途请求结束。详见[聊天回放和回退说明](chufala-backend/M3.md)。
-
-两条链路各自设为 `python` 后才启用分组。规划用 `AI_PLANNING_PERCENT` 和 `AI_PLANNING_USERS`，聊天用 `AI_CHAT_PERCENT` 和 `AI_CHAT_USERS`。比例是 0 至 100 的整数，默认 100。账号列表为空时不限制范围，非空时只有列表中且命中比例的用户使用 Python。仅供内部试用时，先填好逗号分隔的账号编号，比例设为 100。其余账号走完整 Java 流程，高级约束会明确提示不支持。单独选点开关仅用于 M1，分组试用时保持 `java`。
-
-两种聊天引擎共用 `AI_CHAT_ORDER_TOOLS_ENABLED`，默认开启。设为 `false` 并重启后，新回复无法使用本人订单查询和生成报价草稿的工具。已有卡片的独立确认接口仍可用。参见 [M6 兼容升级、独立回退与验收范围](chufala-backend/M6.md)。
+`AI_CHAT_ORDER_TOOLS_ENABLED=false` 并重启 Java 可关闭新回复的本人订单查询和报价准备，已有卡片仍可独立确认。升级时移除旧引擎、账号和比例配置。旧工作流只由匹配的兼容服务完成，见 [M7 兼容与回退](chufala-backend/M7.md)。
 
 ### 可选景点资料和长期偏好
 
-- 旅行顾问和浮窗均可输入“查资料 杭州雷峰塔历史”。命中 Python 聊天且按[知识库说明](chufala-ai/README.md#可选的景点资料)配置审核清单和 Milvus 后，可查历史沿革、建筑特色、参观礼仪和无障碍设施。需要自行提供可靠资料。实时天气、价格、余房和本人订单使用业务工具。
+- 旅行顾问和浮窗均可输入“查资料 杭州雷峰塔历史”。按[知识库说明](chufala-ai/README.md#可选的景点资料)配置审核清单和 Milvus 后，可查历史沿革、建筑特色、参观礼仪和无障碍设施。需要自行提供可靠资料。实时天气、价格、余房和本人订单使用业务工具。
 - 在行程定制页打开“长期偏好”，单独选择标签并授权。清空上方本次兴趣后可勾选“本次使用已保存标签”，也可在未关联行程的文字聊天中发送“按我的偏好推荐景点”。清除标签保留授权，撤回授权删除整条设置。已经提交的行程和会话仍保留。详见 [M5 使用及验证范围](chufala-backend/M5.md)。
 
 ### 验证与测试

@@ -52,6 +52,7 @@ class Session:
         self.chat = chat
         self.pending: dict[str, asyncio.Future[str]] = {}
         self.sequence = 0
+        self.stage = "context"
         self.stopped = False
         self.worker: asyncio.Task[Any] | None = None
         self.tokens: list[tuple[int, int]] = []
@@ -103,18 +104,24 @@ class Session:
             httpx.HTTPError,
             Unavailable,
         ) as exc:
-            reason = type(exc).__name__
+            reason = type(exc.__cause__ or exc).__name__
+            if isinstance(exc, httpx.HTTPStatusError):
+                reason = f"http_{exc.response.status_code}"
+            if isinstance(exc, Unavailable) and exc.args:
+                reason = f"http_{exc.args[0]}"
             yield self.event("failed", "unavailable" if isinstance(exc, Unavailable) else "failed")
         finally:
             self.worker = None
             logger.info(
                 "messageId=%s attempt=%d model=%s promptVersion=chat-v2 elapsedMs=%d "
-                "usageByRound=%s failure=%s",
+                "usageByRound=%s events=%d stage=%s failure=%s",
                 self.chat.messageId,
                 self.chat.attempt,
                 self.chat.model,
                 (time.monotonic() - started) * 1000,
                 self.tokens or None,
+                self.sequence,
+                self.stage,
                 reason,
             )
 
@@ -122,6 +129,7 @@ class Session:
         chat = self.chat
         if self.guide and not chat.images:
             self.remaining()
+            self.stage = "knowledge"
             answer = await self.guide.answer(http, chat.question)
             if answer:
                 self.remaining()
@@ -145,12 +153,14 @@ class Session:
             finish = ""
             text = ""
             try:
+                self.stage = "provider_connect"
                 async with http.stream(
                     "POST", url, headers=headers, json=body, timeout=self.remaining()
                 ) as response:
                     if response.status_code in (429, 502, 503, 504):
-                        raise Unavailable
+                        raise Unavailable(response.status_code)
                     response.raise_for_status()
+                    self.stage = "provider_stream"
                     async for line in response.aiter_lines():
                         self.remaining()
                         if not line.startswith("data:"):
@@ -191,10 +201,12 @@ class Session:
                                 raise ValueError("tool limit")
             except httpx.TransportError as exc:
                 raise Unavailable from exc
-            if finish == "stop" and not fragments and (output or seen):
+            self.stage = "finish"
+            if finish == "stop" and not fragments and output:
                 return
             if finish != "tool_calls" or not fragments:
                 raise ValueError("incomplete stream")
+            self.stage = "tool_arguments"
             calls: list[ToolCall] = []
             for index in sorted(fragments):
                 f = fragments[index]
@@ -225,6 +237,7 @@ class Session:
                 future = asyncio.get_running_loop().create_future()
                 self.pending[call.toolCallId] = future
                 try:
+                    self.stage = "tool_result"
                     yield self.event("toolCall", call)
                     result = await asyncio.wait_for(future, self.remaining())
                 finally:

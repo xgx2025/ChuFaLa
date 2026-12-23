@@ -28,7 +28,7 @@ import static org.springframework.test.util.ReflectionTestUtils.setField;
 @EnabledIfEnvironmentVariable(named = "CHUFALA_TEST_REDIS_PORT", matches = "[0-9]+")
 class PlanRecoveryRedisTest {
     @Test
-    void rolloutPinsOnlyMatchingPlansAndNeverLeaksIntoLegacySelector() {
+    void skipsMultiplePagesOfLegacyAndUnknownTasksBeforeAnyMutation() {
         var factory = new LettuceConnectionFactory("127.0.0.1", Integer.parseInt(System.getenv("CHUFALA_TEST_REDIS_PORT")));
         factory.afterPropertiesSet();
         var redis = new StringRedisTemplate(factory);
@@ -36,24 +36,49 @@ class PlanRecoveryRedisTest {
         var store = new RedisPlanTaskStore(redis, mapper);
         var next = new RedisPlanTaskStore(redis, mapper);
         var plan = new UserPlanDTO("杭州", 2, LocalDate.now(), 2, List.of(), 2000.0);
-        var submitted = new java.util.HashMap<Long, String>();
+        var keys = new java.util.ArrayList<String>();
         try {
-            store.configure("python", "python", 5, "1,5", "test-only");
-            for (long user : List.of(1L, 2L, 5L)) submitted.put(user, store.submitTask(user, plan));
-            assertEquals("python-v2", next.getTask(submitted.get(1L)).getWorkflowVersion());
-            for (long user : List.of(2L, 5L)) {
-                var miss = next.getTask(submitted.get(user));
-                assertEquals("java", miss.getEngine());
-                assertEquals("java-v1", miss.getWorkflowVersion());
+            var versions = List.of("legacy", "java-legacy", "java-v1", "java-select-v1", "python-v1", "unknown", "schema");
+            for (int i = 0; i < 205; i++) {
+                String id = java.util.UUID.randomUUID().toString();
+                String key = "task:plan:" + id;
+                keys.add(key);
+                var version = versions.get(i % versions.size());
+                var fields = new java.util.HashMap<String,String>();
+                fields.putAll(Map.of("taskId", id, "userId", "7", "status", "PENDING", "createdAt", "1",
+                        "workerId", "lost", "checkpoint", "{\"next\":4}", "step", "FetchCandidates", "attempt", "1"));
+                if (!version.equals("legacy")) {
+                    fields.put("engine", version.startsWith("java") ? "java" : "python");
+                    fields.put("workflowVersion", version.equals("schema") ? "python-v2" : version);
+                    fields.put("schemaVersion", version.equals("schema") ? "2" : "1");
+                } else fields.remove("step");
+                if (i % 2 == 0) fields.put("saving", "1");
+                redis.opsForHash().putAll(key, fields);
+                redis.opsForZSet().add("plan:active", id, 1);
+                assertFalse(next.reclaim(id));
+                var stale = new PlanExecution(id, 7L, 1, "FetchCandidates");
+                assertFalse(next.startTask(stale));
+                assertFalse(next.cancel(id, 7L));
+                assertFalse(next.failTask(stale, "late"));
+                next.defer(stale);
+                assertEquals(fields, redis.opsForHash().entries(key));
+                assertEquals(1d, redis.opsForZSet().score("plan:active", id));
             }
-            submitted.put(101L, next.submitTask(101L, plan));
-            assertEquals("java-v1", store.getTask(submitted.get(101L)).getWorkflowVersion());
-            next.configure("java", "python", 100, "", "test-only");
-            submitted.put(201L, next.submitTask(201L, plan));
-            assertEquals("java-select-v1", store.getTask(submitted.get(201L)).getWorkflowVersion());
-            assertEquals("python", next.getTask(submitted.get(1L)).getEngine());
+            var current = store.submitTask(12L, plan);
+            var second = store.submitTask(13L, plan);
+            assertEquals("python-v2", store.getTask(second).getWorkflowVersion());
+            assertTrue(store.cancel(second, 13L));
+            redis.opsForZSet().add("plan:active", current, 2);
+            store.stopHeartbeat();
+            var engine = mock(TravelPlanningEngine.class);
+            new PlanRecoveryTask(next, engine).recover();
+            verify(engine).planTravel(new PlanExecution(current,12L,2,"FetchCandidates"));
+            assertTrue(next.cancel(current, 12L));
         } finally {
-            submitted.forEach((user, id) -> store.cancel(id, user));
+            for (String key : keys) {
+                redis.opsForZSet().remove("plan:active", key.substring("task:plan:".length()));
+                redis.delete(key);
+            }
             next.stopHeartbeat();
             store.stopHeartbeat();
             factory.destroy();
@@ -82,11 +107,11 @@ class PlanRecoveryRedisTest {
             var summary = new BudgetSummaryVO();
             summary.setEstimateNote("已知费用估算");
             var itinerary = new TravelItineraryVO(List.of(day), summary);
-            // 模拟升级前 next=4 的 Java 任务。旧 Redis 没有引擎、版本和步骤字段。
             var hash = redis.opsForHash();
-            hash.delete("task:plan:" + id, "engine", "workflowVersion", "schemaVersion", "step", "attempt");
-            hash.put("task:plan:" + id, "checkpoint", mapper.writeValueAsString(Map.of("next", 4,
-                    "summary", "已生成路线", "attractions", List.of(), "hotels", List.of(), "itinerary", itinerary)));
+            hash.put("task:plan:" + id, "step", "RecommendHotel");
+            hash.put("task:plan:" + id, "checkpoint", mapper.writeValueAsString(
+                    new RedisPlanTaskStore.Checkpoint("python-v2",1,"RecommendHotel","已生成路线",
+                            List.of(),List.of(),itinerary,null)));
             assertFalse(next.reclaim(id));
             original.stopHeartbeat();
             next.heartbeat();
@@ -96,26 +121,20 @@ class PlanRecoveryRedisTest {
             var history = mock(IPlanHistoryService.class);
             itinerary.setPlanId("9007199254740993");
             when(history.addHistory(anyString(), eq(user), any(), any(), anyString(), any())).thenReturn(itinerary);
-            var routes = mock(PlanItineraryNode.class);
-            var hotel = mock(RecommendHotelNode.class);
-            var budget = mock(CalculateBudgetNode.class);
+            var python = mock(PythonPlanClient.class);
+            setField(service, "python", python);
             setField(service, "planTaskStore", next);
             setField(service, "planProgressStreamManager", mock(PlanProgressStreamManager.class));
             setField(service, "planHistoryService", history);
             setField(service, "executor", pool);
-            setField(service, "planItineraryNode", routes);
-            setField(service, "recommendHotelNode", hotel);
-            setField(service, "calculateBudgetNode", budget);
-            when(hotel.apply(any())).thenAnswer(call -> {
-                TravelPlanState state = call.getArgument(0);
+            when(python.advance(any(),any(),anyLong())).thenAnswer(call -> {
+                TravelPlanState state = call.getArgument(1);
                 assertEquals("已生成路线", state.masterPlan());
                 return Map.of(TravelPlanState.ITINERARY_SKELETON, state.itinerarySkeleton());
             });
-            when(budget.apply(any())).thenReturn(Map.of(TravelPlanState.ITINERARY_SKELETON, itinerary));
             service.planTravel(next.getTask(id).execution());
             assertEquals(TaskStatus.COMPLETED, next.getTask(id).getStatus(), next.getReplayState(id).failureMessage());
-            verifyNoInteractions(routes);
-            verify(hotel).apply(any());
+            verify(python,times(2)).advance(any(),any(),anyLong());
             verify(history).addHistory(eq(id), eq(user), any(), any(), eq("已生成路线"), any());
 
             var committed = original.submitTask(user, plan);
@@ -134,30 +153,21 @@ class PlanRecoveryRedisTest {
             assertEquals(TaskStatus.COMPLETED, next.getTask(committed).getStatus());
             assertEquals(itinerary.getPlanId(), next.getReplayState(committed).result().getPlanId());
             verify(history, never()).addHistory(eq(committed), any(), any(), any(), any(), any());
-            var candidates = mock(FetchCandidatesNode.class);
-            var weather = mock(WeatherInquiryNode.class);
-            var distances = mock(DistanceCalculationNode.class);
-            setField(service, "fetchCandidatesNode", candidates);
-            setField(service, "weatherInquiryNode", weather);
-            setField(service, "distanceCalculationNode", distances);
-            when(candidates.apply(any())).thenReturn(Map.of(TravelPlanState.CANDIDATE_HOTELS, List.of()));
-            when(routes.apply(any(), eq(false))).thenReturn(Map.of(TravelPlanState.MASTER_PLAN, "已生成路线",
-                    TravelPlanState.ITINERARY_SKELETON, itinerary));
-            when(weather.apply(any())).thenReturn(Map.of(TravelPlanState.ITINERARY_SKELETON, itinerary));
-            when(distances.apply(any())).thenReturn(Map.of(TravelPlanState.ITINERARY_SKELETON, itinerary));
+            doReturn(Map.of(TravelPlanState.MASTER_PLAN,"已生成路线",TravelPlanState.ITINERARY_SKELETON,itinerary))
+                    .when(python).advance(any(),any(),anyLong());
             var fresh = next.submitTask(user, plan);
             service.planTravel(next.getTask(fresh).execution());
             assertEquals(TaskStatus.COMPLETED, next.getTask(fresh).getStatus(), next.getReplayState(fresh).failureMessage());
             assertEquals(itinerary.getPlanId(), next.getReplayState(fresh).result().getPlanId());
             var duringRun = next.submitTask(user, plan);
-            when(budget.apply(any())).thenAnswer(call -> {
+            doAnswer(call -> {
                 assertTrue(next.cancel(duringRun, user));
                 return Map.of(TravelPlanState.ITINERARY_SKELETON, itinerary);
-            });
+            }).when(python).advance(argThat(r -> "CalculateBudget".equals(r.step())),any(),anyLong());
             service.planTravel(next.getTask(duringRun).execution());
             assertEquals("已取消规划", next.getReplayState(duringRun).failureMessage());
             verify(history, never()).addHistory(eq(duringRun), any(), any(), any(), any(), any());
-            doThrow(new PlanConstraintException("开放景点不足")).when(routes).apply(any(), eq(false));
+            doThrow(new PlanConstraintException("开放景点不足")).when(python).advance(argThat(r -> "PlanItinerary".equals(r.step())),any(),anyLong());
             var conflict = next.submitTask(user, plan);
             service.planTravel(next.getTask(conflict).execution());
             assertTrue(next.getReplayState(conflict).failureMessage().contains("开放景点不足"));

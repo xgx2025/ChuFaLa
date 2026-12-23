@@ -18,56 +18,6 @@ spring:
     async:
       request-timeout: 240000 # 全局异步请求超时（毫秒，0 表示永不超时）
 
-  ai:
-    dashscope:
-      api-key: ${AI_DASHSCOPE_API_KEY}
-      embedding:
-        options:
-          model: "text-embedding-v4"
-          text-type: "document"
-          dimensions: 1536
-
-    zhipuai:
-      api-key: ${ZHIPU_API_KEY}
-      chat:
-        options:
-          model: glm-4.5-flash
-          temperature: 0.8
-      embedding:
-        options:
-          model: text-embedding-large
-
-    openai:
-      api-key: ${DEEPSEEK_API_KEY}
-      chat:
-        base-url: "https://api.deepseek.com/"
-        options:
-          model: "deepseek-flash"
-
-    ollama:
-      base-url: "http://localhost:11434"
-      chat:
-        model: "qwen3:0.6b"
-
-    mcp:
-      client:
-        enabled: true
-        name: amap-client
-        version: 1.0.0
-        type: ASYNC
-        request-timeout: 60s
-
-    vectorstore:
-      milvus:
-        client:
-          host: localhost
-          port: 19530
-        databaseName: "default"      # 默认数据库名称
-        collectionName: "vector_store" # 默认集合名称
-        embeddingDimension: 1536
-        indexType: IVF_FLAT
-        metricType: COSINE
-
   datasource:
     type: com.alibaba.druid.pool.DruidDataSource
     driver-class-name: com.mysql.cj.jdbc.Driver
@@ -150,32 +100,18 @@ sign:
 
 # 高德地图（MCP 工具调用）
 amap:
-  api-key: ${AMAP_MAPS_API_KEY}
+  api-key: ${AMAP_MAPS_API_KEY:}
 
-# 大模型
-llm:
-  api-key: ${DOUBAO_API_KEY}
-  url: "https://ark.cn-beijing.volces.com/api"
-  model: "doubao-seed-1-6-flash-250828"
+# 仅管理员 /rag/test 使用，集合固定为 test_vector_store。
+rag:
+  embedding-key: ${AI_DASHSCOPE_API_KEY:}
+  milvus:
+    host: localhost
+    port: 19530
 
-deepseek:
-  api-key: ${DEEPSEEK_API_KEY}
-  url: "https://api.deepseek.com/"
-  model: "deepseek-flash"
-
-# 两个引擎独立开关，默认 Java。python 下比例与账号范围同时生效。
-# users 留空不限制账号。仅内部试用时设为逗号分隔的账号编号，比例设为 100。
 ai:
   chat:
-    engine: ${AI_CHAT_ENGINE:java}
-    percent: ${AI_CHAT_PERCENT:100}
-    users: "${AI_CHAT_USERS:}"
     order-tools-enabled: ${AI_CHAT_ORDER_TOOLS_ENABLED:true}
-  planning:
-    engine: ${AI_PLANNING_ENGINE:java}
-    percent: ${AI_PLANNING_PERCENT:100}
-    users: "${AI_PLANNING_USERS:}"
-    selector: ${AI_PLANNING_SELECTOR:java}
   internal:
     url: ${AI_INTERNAL_URL:http://127.0.0.1:8010}
     token: ${AI_INTERNAL_TOKEN:}
@@ -184,4 +120,4 @@ logging:
   level:
     root: INFO
     # 避免 SDK 转换失败时将模型原文或请求体写入日志
-    org.springframework.ai: "OFF"
+    io.modelcontextprotocol: "OFF"

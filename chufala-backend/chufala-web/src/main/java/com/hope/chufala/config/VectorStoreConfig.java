@@ -4,7 +4,15 @@ import io.milvus.client.MilvusServiceClient;
 import io.milvus.param.ConnectParam;
 import io.milvus.param.IndexType;
 import io.milvus.param.MetricType;
+import org.springframework.ai.embedding.Embedding;
 import org.springframework.ai.embedding.EmbeddingModel;
+import org.springframework.ai.embedding.EmbeddingRequest;
+import org.springframework.ai.embedding.EmbeddingResponse;
+import org.springframework.ai.document.Document;
+import org.springframework.web.client.RestClient;
+import java.util.List;
+import java.util.Map;
+import java.util.ArrayList;
 import org.springframework.ai.embedding.TokenCountBatchingStrategy;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.ai.vectorstore.milvus.MilvusVectorStore;
@@ -25,6 +33,41 @@ import org.springframework.context.annotation.Lazy;
  */
 @Configuration
 public class VectorStoreConfig {
+    /** 固定嵌入端点及维度，无模型自动装配。 */
+    @Bean
+    @Lazy
+    public EmbeddingModel dashscopeEmbeddingModel(@Value("${rag.embedding-key:}") String key) {
+        if (key.isBlank()) throw new IllegalStateException("管理员检索实验未配置");
+        return embeddingClient(RestClient.builder(), key);
+    }
+
+    static EmbeddingModel embeddingClient(RestClient.Builder builder, String key) {
+        var http = builder.baseUrl("https://dashscope.aliyuncs.com")
+                .defaultHeader("Authorization", "Bearer " + key).build();
+        return new EmbeddingModel() {
+            @Override public int dimensions() { return 1536; }
+            @Override public float[] embed(Document document) { return embed(document.getText()); }
+            @Override public EmbeddingResponse call(EmbeddingRequest request) {
+                var vectors = new ArrayList<Embedding>();
+                for (String text : request.getInstructions()) {
+                    var body = Map.of("model", "text-embedding-v4", "input", Map.of("texts", List.of(text)),
+                            "parameters", Map.of("dimension", dimensions(), "text_type", "document"));
+                    var reply = http.post().uri("/api/v1/services/embeddings/text-embedding/text-embedding")
+                            .body(body).retrieve().body(com.fasterxml.jackson.databind.JsonNode.class);
+                    var values = reply.required("output").required("embeddings").required(0).required("embedding");
+                    if (!values.isArray() || values.size() != dimensions()) throw new IllegalStateException("嵌入维度不匹配");
+                    var vector = new float[dimensions()];
+                    for (int i = 0; i < vector.length; i++) {
+                        if (!values.get(i).isNumber()) throw new IllegalStateException("嵌入值无效");
+                        vector[i] = values.get(i).floatValue();
+                    }
+                    vectors.add(new Embedding(vector, vectors.size()));
+                }
+                return new EmbeddingResponse(vectors);
+            }
+        };
+    }
+
     /**
      * 创建 Milvus 客户端。
      *
@@ -35,8 +78,8 @@ public class VectorStoreConfig {
     @Bean
     @Lazy
     public MilvusServiceClient milvusClient(
-            @Value("${spring.ai.vectorstore.milvus.client.host}") String host,
-            @Value("${spring.ai.vectorstore.milvus.client.port}") int port) {
+            @Value("${rag.milvus.host}") String host,
+            @Value("${rag.milvus.port}") int port) {
         ConnectParam connectParam = ConnectParam.newBuilder()
                 .withHost(host)
                 .withPort(port)

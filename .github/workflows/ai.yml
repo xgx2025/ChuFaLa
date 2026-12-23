@@ -41,13 +41,13 @@ jobs:
       - run: uv run ruff check .
       - run: uv run pyright
       - run: uv run pytest
+      - run: uv run python -m chufala_ai.api.export && git diff --exit-code -- openapi-v1.json
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - run: uv run python tests/replay.py
-      - name: Replay recovery, independent rollback and schema compatibility
+      - name: Replay Python workflows, recovery and schema compatibility
         env:
           CHUFALA_TEST_MYSQL_PORT: ${{ job.services.mysql.ports['3306'] }}
           CHUFALA_TEST_MYSQL_PASSWORD: isolated-ci
@@ -57,4 +57,5 @@ jobs:
           uv run python tests/replay.py --chat
           CHUFALA_TEST_KNOWLEDGE_OFF=1 uv run python tests/replay.py --chat
           cd ../chufala-backend
-          mvn -B --no-transfer-progress -Dtest=CompatibilityIT -Dsurefire.failIfNoSpecifiedTests=false test
+          mvn -B --no-transfer-progress -DskipTests package
+          CHUFALA_TEST_PACKAGED=1 mvn -B --no-transfer-progress -Dtest=CompatibilityIT -Dsurefire.failIfNoSpecifiedTests=false test

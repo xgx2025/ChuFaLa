@@ -5,12 +5,10 @@ import com.hope.chufala.service.IUserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-/** 能力与获准的 Spring AI 客户端。结构化规划有独立授权，不依赖聊天会员权益。 */
+/** 聊天模型能力与会员权限。 */
 @Component
 @RequiredArgsConstructor
 public class ModelPolicy {
-    public static final String STRUCTURED_PLANNING = "deepseek";
-    public static final String INTENT = "qwen";
     private final IUserService users;
 
     public String chat(Long userId, String requested, boolean hasImages) {

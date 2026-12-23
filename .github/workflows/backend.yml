@@ -39,4 +39,9 @@ jobs:
           CHUFALA_TEST_MYSQL_PORT: ${{ job.services.mysql.ports['3306'] }}
           CHUFALA_TEST_MYSQL_PASSWORD: isolated-ci
           CHUFALA_TEST_REDIS_PORT: ${{ job.services.redis.ports['6379'] }}
-        run: mvn -B --no-transfer-progress test
+        run: |
+          mvn -B --no-transfer-progress package
+          jar tf chufala-web/target/chufala-web-0.0.1-SNAPSHOT.jar > /tmp/chufala-entries
+          if grep -E 'langgraph4j|spring-ai-(starter|client-chat|openai|ollama|zhipuai|alibaba|autoconfigure)|/(JavaChatEngine|EngineRollout|JavaAttractionSelector|PythonAttractionSelector|AiConfig|LLMConfig|FetchCandidatesNode|PlanItineraryNode|WeatherInquiryNode|DistanceCalculationNode|RecommendHotelNode|CalculateBudgetNode)\.class' /tmp/chufala-entries; then
+            exit 1
+          fi

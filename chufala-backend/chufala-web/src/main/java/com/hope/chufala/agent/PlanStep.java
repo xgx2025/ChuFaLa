@@ -4,7 +4,7 @@ import com.hope.chufala.infra.task.RedisPlanTaskStore.WeatherPreview;
 import com.hope.chufala.model.vo.DailyScheduleVO;
 import java.util.List;
 
-/** 持久化和内部协议使用节点名。只有旧 Java 图可读取数字游标。 */
+/** 持久化和内部协议使用节点名。不解释旧版数字游标。 */
 public enum PlanStep {
     FetchCandidates("candidates", "正在搜集目的地的景点和酒店"),
     PlanItinerary("routes", "正在编排每日路线和景点"),
@@ -31,19 +31,6 @@ public enum PlanStep {
             case RecommendHotel -> CalculateBudget;
             case CalculateBudget -> Save;
             case Save -> throw new IllegalStateException("已进入保存阶段");
-        };
-    }
-
-    public static PlanStep legacy(int next) {
-        return switch (next) {
-            case 0 -> FetchCandidates;
-            case 1 -> PlanItinerary;
-            case 2 -> WeatherInquiry;
-            case 3 -> DistanceCalculation;
-            case 4 -> RecommendHotel;
-            case 5 -> CalculateBudget;
-            case 6 -> Save;
-            default -> throw new IllegalArgumentException("未知旧版节点");
         };
     }
 

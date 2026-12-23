@@ -3,7 +3,6 @@ package com.hope.chufala.infra.task;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hope.chufala.agent.AgentTask;
-import com.hope.chufala.agent.EngineRollout;
 import com.hope.chufala.agent.PlanExecution;
 import com.hope.chufala.agent.PlanStep;
 import com.hope.chufala.agent.TaskStatus;
@@ -22,8 +21,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.Lifecycle;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -60,12 +57,18 @@ public class RedisPlanTaskStore {
             local user = 'plan:user:' .. redis.call('HGET', KEYS[1], 'userId')
             if redis.call('GET', user) == redis.call('HGET', KEYS[1], 'taskId') then redis.call('DEL', user) end
             """;
-    // ARGV[1..4] 始终为进程、归属、批次、步骤。旧任务仅在首次启动时绑定步骤。
-    private static final String OWNER = """
+    // 在任何版本相关的写操作之前验证身份，不能让旧任务进入超时结算。
+    private static final String VERSION = """
             local function field(k) return redis.call('HGET', KEYS[1], k) end
+            local function supported()
+                return field('engine') == 'python' and field('workflowVersion') == 'python-v2'
+                    and field('schemaVersion') == '1'
+            end
+            """;
+    private static final String OWNER = VERSION + """
             local function owns()
-                return field('workerId') == ARGV[1] and field('userId') == ARGV[2]
-                    and (field('attempt') or '1') == ARGV[3] and (field('step') or ARGV[4]) == ARGV[4]
+                return supported() and field('workerId') == ARGV[1] and field('userId') == ARGV[2]
+                    and field('attempt') == ARGV[3] and field('step') == ARGV[4]
             end
             """;
     private static final String CURRENT = OWNER + """
@@ -114,7 +117,7 @@ public class RedisPlanTaskStore {
             if field('status') ~= 'PENDING' and field('status') ~= 'PROCESSING' then return 0 end
             if field('saving') then return 0 end
             if ARGV[1] == 'cancel' then
-                if field('userId') ~= ARGV[2] then return 0 end
+                if not supported() or field('userId') ~= ARGV[2] then return 0 end
             elseif not owns() then return 0 end
             """ + FAILURE);
 
@@ -162,32 +165,14 @@ public class RedisPlanTaskStore {
     private final ObjectMapper objectMapper;
     private final String workerId = UUID.randomUUID().toString();
 
-    private EngineRollout rollout = new EngineRollout("java", 0, "", "");
-    private boolean pythonSelector;
-
-    @Autowired
-    public void configure(@Value("${ai.planning.engine:java}") String engine,
-                          @Value("${ai.planning.selector:java}") String selector,
-                          @Value("${ai.planning.percent:100}") int percent,
-                          @Value("${ai.planning.users:}") String users,
-                          @Value("${ai.internal.token:}") String token) {
-        rollout = new EngineRollout(engine, percent, users, token);
-        // M1 仅在显式 Java 模式下生效。整图灰度未命中的账号必须全程走 Java。
-        pythonSelector = "java".equals(engine) && "python".equals(selector);
-        log.info("planning_config engine={} {} pythonSelector={}", engine, rollout, pythonSelector);
-    }
-
     public RedisPlanTaskStore(StringRedisTemplate redisTemplate, ObjectMapper objectMapper) {
         this.redisTemplate = redisTemplate;
         this.objectMapper = objectMapper;
     }
 
     public String submitTask(Long userId, UserPlanDTO userPlan) {
-        boolean python = rollout.python(userId);
-        String engine = python ? "python" : "java";
-        String workflow = python ? "python-v2" : pythonSelector ? "java-select-v1" : "java-v1";
-        if (!python && !userPlan.rules().equals(com.hope.chufala.model.dto.TripConstraints.DEFAULT))
-            throw new IllegalArgumentException("当前使用基础规划，暂不支持高级约束。请清空高级选项或稍后再试");
+        String engine = "python";
+        String workflow = "python-v2";
         heartbeat();
         String taskId = UUID.randomUUID().toString();
         Long created = redisTemplate.execute(CREATE_SCRIPT, List.of(key(taskId)), taskId,
@@ -219,10 +204,8 @@ public class RedisPlanTaskStore {
                 && !fields.containsKey("schemaVersion");
         if (legacy) {
             task.setWorkflowVersion("java-legacy");
-            if (!fields.containsKey("step") && fields.containsKey("checkpoint")) {
-                var old = fromJson((String) fields.get("checkpoint"), LegacyCheckpoint.class);
-                task.setStep(PlanStep.legacy(old.next()).name());
-            }
+            task.setEngine("java");
+            task.setSchemaVersion(0);
         } else {
             task.setEngine((String) fields.getOrDefault("engine", ""));
             task.setWorkflowVersion((String) fields.getOrDefault("workflowVersion", ""));
@@ -369,8 +352,8 @@ public class RedisPlanTaskStore {
 
     /** 仅撤销本进程尚未开始的首次提交，避免误删已接管任务。 */
     public void removeTask(String id) {
-        redisTemplate.execute(script("""
-                if redis.call('HGET', KEYS[1], 'status') ~= 'PENDING'
+        redisTemplate.execute(script(VERSION + """
+                if not supported() or redis.call('HGET', KEYS[1], 'status') ~= 'PENDING'
                     or redis.call('HGET', KEYS[1], 'attempt') ~= '1'
                     or redis.call('HGET', KEYS[1], 'workerId') ~= ARGV[1] then return 0 end
                 """ + RELEASE + """
@@ -382,9 +365,6 @@ public class RedisPlanTaskStore {
         return Long.valueOf(1).equals(redisTemplate.execute(FAIL_SCRIPT, List.of(key(id)),
                 "cancel", userId.toString(), "", "", FINISHED, "已取消规划", LIMIT));
     }
-
-    private record LegacyCheckpoint(int next, String summary, List<AttractionInfoVO> attractions,
-                                    List<HotelInfoVO> hotels, TravelItineraryVO itinerary) {}
 
     public record Checkpoint(String workflowVersion, int schemaVersion, String nextStep, String summary,
                              List<AttractionInfoVO> attractions, List<HotelInfoVO> hotels, TravelItineraryVO itinerary,
@@ -425,23 +405,28 @@ public class RedisPlanTaskStore {
     }
 
     private Checkpoint decode(AgentTask task, String payload) {
-        Checkpoint saved;
-        if ("java-legacy".equals(task.getWorkflowVersion()) && fromJson(payload, Map.class).containsKey("next")) {
-            var old = fromJson(payload, LegacyCheckpoint.class);
-            saved = new Checkpoint("java-legacy", 1, PlanStep.legacy(old.next()).name(),
-                    old.summary(), old.attractions(), old.hotels(), old.itinerary(), null);
-        } else {
-            saved = fromJson(payload, Checkpoint.class);
-        }
+        if (!task.executable()) throw new IllegalStateException("检查点版本不支持");
+        var saved = fromJson(payload, Checkpoint.class);
         if (!task.getWorkflowVersion().equals(saved.workflowVersion()) || task.getSchemaVersion() != saved.schemaVersion()
                 || !task.getStep().equals(saved.nextStep())) throw new IllegalStateException("检查点与任务版本不符");
         return saved;
     }
 
     // 同一进程也可能重新接管，故 workerId 不足以隔离旧回调。
-    private static final DefaultRedisScript<Long> RECLAIM = script("""
+    private static final DefaultRedisScript<Long> RECLAIM = script(VERSION + """
+            if redis.call('EXISTS', KEYS[1]) == 0 then
+                redis.call('ZREM', 'plan:active', ARGV[1]) return 0
+            end
+            if not supported() then
+                local v = field('workflowVersion')
+                if (not v and not field('engine') and not field('schemaVersion'))
+                    or (field('schemaVersion') == '1' and ((field('engine') == 'java' and
+                    (v == 'java-legacy' or v == 'java-v1' or v == 'java-select-v1'))
+                    or (field('engine') == 'python' and v == 'python-v1'))) then return 0 end
+                return -1
+            end
             local owner = redis.call('HGET', KEYS[1], 'workerId')
-            if not owner then redis.call('ZREM', 'plan:active', ARGV[1]) return 0 end
+            if not owner or field('taskId') ~= ARGV[1] then return -1 end
             local status = redis.call('HGET', KEYS[1], 'status')
             if status ~= 'PENDING' and status ~= 'PROCESSING' then return 0 end
             redis.call('ZADD', 'plan:active', ARGV[3], ARGV[1])
@@ -458,13 +443,23 @@ public class RedisPlanTaskStore {
             """);
 
     public Set<String> dueTasks() {
-        return redisTemplate.opsForZSet().rangeByScore(ACTIVE, 0, System.currentTimeMillis() - 15000, 0, 100);
+        // 接管会改变分值。先按固定截止时间分页取完，再执行接管，避免旧版本占满第一页。
+        long cutoff = System.currentTimeMillis() - 15000;
+        var due = new java.util.LinkedHashSet<String>();
+        for (long offset = 0; ; offset += 100) {
+            var page = redisTemplate.opsForZSet().rangeByScore(ACTIVE, 0, cutoff, offset, 100);
+            if (page == null) break;
+            due.addAll(page);
+            if (page.size() < 100) break;
+        }
+        return due;
     }
 
     public boolean reclaim(String id) {
         heartbeat();
         Long result = redisTemplate.execute(RECLAIM, List.of(key(id)), id, workerId,
                 Long.toString(System.currentTimeMillis()), "", FINISHED, "规划超时或超过恢复次数，请重新提交", LIMIT);
+        if (Long.valueOf(-1).equals(result)) log.warn("跳过未知规划版本或身份 taskId={}", id);
         return result != null && result >= 2;
     }
 

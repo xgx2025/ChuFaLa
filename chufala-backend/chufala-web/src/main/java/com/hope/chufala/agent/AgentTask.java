@@ -33,13 +33,17 @@ public class AgentTask {
      * 行程规划结果
      */
     private TravelItineraryVO result;
-    private String engine = "java";
-    private String workflowVersion = "java-v1";
+    private String engine = "python";
+    private String workflowVersion = "python-v2";
     private int schemaVersion = 1;
     private int attempt = 1;
     private String step = "FetchCandidates";
     private long createdAt = System.currentTimeMillis();
     private boolean saving;
+
+    public boolean executable() {
+        return "python".equals(engine) && "python-v2".equals(workflowVersion) && schemaVersion == 1;
+    }
 
     public PlanExecution execution() {
         return new PlanExecution(taskId, userId, attempt, step);

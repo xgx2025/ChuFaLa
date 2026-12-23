@@ -48,10 +48,10 @@ public final class TripTiming {
 
     static int slot(AttractionInfoVO stop, int arrival) {
         String hours = stop.getOpenTime();
-        PlanItineraryNode.nextSlot(hours, arrival);
+        ItineraryAssembler.nextSlot(hours, arrival);
         int length = duration(stop);
         if ((hours.contains("全天") || hours.contains("24小时")) && arrival + length <= 1440) return arrival;
-        var match = PlanItineraryNode.HOURS.matcher(hours);
+        var match = ItineraryAssembler.HOURS.matcher(hours);
         int best = Integer.MAX_VALUE;
         while (match.find()) {
             int from = Integer.parseInt(match.group(1)) * 60 + Integer.parseInt(match.group(2));

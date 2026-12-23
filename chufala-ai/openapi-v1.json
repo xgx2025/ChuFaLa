@@ -47,89 +47,6 @@
         }
       }
     },
-    "/internal/v1/plans/select-attractions": {
-      "post": {
-        "summary": "Select",
-        "operationId": "select_internal_v1_plans_select_attractions_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SelectionRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SelectionResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable Entity",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "Bad Gateway",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service Unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "504": {
-            "description": "Gateway Timeout",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      }
-    },
     "/internal/v1/plans/propose": {
       "post": {
         "summary": "Propose Change",
@@ -451,10 +368,7 @@
           },
           "workflowVersion": {
             "type": "string",
-            "enum": [
-              "python-v1",
-              "python-v2"
-            ],
+            "const": "python-v2",
             "title": "Workflowversion"
           },
           "schemaVersion": {
@@ -514,10 +428,7 @@
           },
           "workflowVersion": {
             "type": "string",
-            "enum": [
-              "python-v1",
-              "python-v2"
-            ],
+            "const": "python-v2",
             "title": "Workflowversion"
           },
           "schemaVersion": {
@@ -577,16 +488,10 @@
                 "$ref": "#/components/schemas/TimedRoutes"
               },
               {
-                "$ref": "#/components/schemas/Routes"
-              },
-              {
                 "$ref": "#/components/schemas/Weather"
               },
               {
                 "$ref": "#/components/schemas/Times"
-              },
-              {
-                "$ref": "#/components/schemas/Distances"
               },
               {
                 "$ref": "#/components/schemas/Stays"
@@ -827,70 +732,6 @@
           "suggestion"
         ],
         "title": "Budget"
-      },
-      "Candidate": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^[0-9]{1,19}$",
-            "title": "Id"
-          },
-          "name": {
-            "type": "string",
-            "pattern": "\\S",
-            "title": "Name"
-          },
-          "address": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Address"
-          },
-          "openTime": {
-            "type": "string",
-            "pattern": "\\S",
-            "title": "Opentime"
-          },
-          "tags": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tags"
-          },
-          "priceCents": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pricecents"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "id",
-          "name",
-          "address",
-          "openTime",
-          "tags",
-          "priceCents"
-        ],
-        "title": "Candidate"
       },
       "Candidates": {
         "properties": {
@@ -1193,32 +1034,6 @@
         "type": "object",
         "title": "Constraints"
       },
-      "Distances": {
-        "properties": {
-          "method": {
-            "type": "string",
-            "const": "haversine-10kmh",
-            "title": "Method"
-          },
-          "legs": {
-            "items": {
-              "items": {
-                "$ref": "#/components/schemas/Leg"
-              },
-              "type": "array"
-            },
-            "type": "array",
-            "title": "Legs"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "method",
-          "legs"
-        ],
-        "title": "Distances"
-      },
       "ErrorResponse": {
         "properties": {
           "error": {
@@ -1448,32 +1263,6 @@
         ],
         "title": "Hotel"
       },
-      "Leg": {
-        "properties": {
-          "distance": {
-            "type": "string",
-            "title": "Distance"
-          },
-          "drivingTime": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Drivingtime"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "distance",
-          "drivingTime"
-        ],
-        "title": "Leg"
-      },
       "Plan": {
         "properties": {
           "constraints": {
@@ -1603,23 +1392,6 @@
         ],
         "title": "Proposal"
       },
-      "Routes": {
-        "properties": {
-          "schedules": {
-            "items": {
-              "$ref": "#/components/schemas/Schedule"
-            },
-            "type": "array",
-            "title": "Schedules"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "schedules"
-        ],
-        "title": "Routes"
-      },
       "Schedule": {
         "properties": {
           "attractionIds": {
@@ -1660,116 +1432,6 @@
           "attractionIds"
         ],
         "title": "Schedule"
-      },
-      "SelectionRequest": {
-        "properties": {
-          "taskId": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_-]{1,64}$",
-            "title": "Taskid"
-          },
-          "destination": {
-            "type": "string",
-            "maxLength": 50,
-            "pattern": "\\S",
-            "title": "Destination"
-          },
-          "startDate": {
-            "type": "string",
-            "format": "date",
-            "title": "Startdate"
-          },
-          "dayNum": {
-            "type": "integer",
-            "maximum": 14.0,
-            "minimum": 1.0,
-            "title": "Daynum"
-          },
-          "people": {
-            "type": "integer",
-            "maximum": 30.0,
-            "minimum": 1.0,
-            "title": "People"
-          },
-          "budgetCents": {
-            "type": "integer",
-            "maximum": 9999999900.0,
-            "minimum": 0.0,
-            "title": "Budgetcents"
-          },
-          "preferences": {
-            "items": {
-              "type": "string",
-              "maxLength": 32,
-              "pattern": "\\S"
-            },
-            "type": "array",
-            "maxItems": 12,
-            "title": "Preferences"
-          },
-          "candidates": {
-            "items": {
-              "$ref": "#/components/schemas/Candidate"
-            },
-            "type": "array",
-            "maxItems": 50,
-            "minItems": 1,
-            "title": "Candidates"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "taskId",
-          "destination",
-          "startDate",
-          "dayNum",
-          "people",
-          "budgetCents",
-          "preferences",
-          "candidates"
-        ],
-        "title": "SelectionRequest"
-      },
-      "SelectionResponse": {
-        "properties": {
-          "schedules": {
-            "items": {
-              "$ref": "#/components/schemas/Schedule"
-            },
-            "type": "array",
-            "maxItems": 14,
-            "minItems": 1,
-            "title": "Schedules"
-          },
-          "taskId": {
-            "type": "string",
-            "title": "Taskid"
-          },
-          "model": {
-            "type": "string",
-            "const": "deepseek-flash",
-            "title": "Model"
-          },
-          "promptVersion": {
-            "type": "string",
-            "const": "attractions-v1",
-            "title": "Promptversion"
-          },
-          "usage": {
-            "$ref": "#/components/schemas/Usage"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "schedules",
-          "taskId",
-          "model",
-          "promptVersion",
-          "usage"
-        ],
-        "title": "SelectionResponse"
       },
       "State": {
         "properties": {

@@ -1,42 +1,28 @@
 package com.hope.chufala.agent.node;
 
-import com.hope.chufala.agent.TravelPlanState;
 import com.hope.chufala.model.dto.UserPlanDTO;
 import java.nio.charset.StandardCharsets;
-import java.time.LocalDateTime;
 import com.hope.chufala.model.vo.*;
-import org.bsc.langgraph4j.action.NodeAction;
 import org.junit.jupiter.api.Test;
 
-import java.util.HashMap;
 import java.util.List;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.mock;
 
-/** 六个 Java 节点使用同一份离线数据，覆盖从原始候选到可展示费用的转换。 */
+/** 兼容读取原始 Java 终态快照，逐项校验当时的展示数据。 */
 class HangzhouReplayTest extends HangzhouFixture {
     @Test
     void replay() throws Exception {
         var request = json.treeToValue(read("request"), UserPlanDTO.class);
-        var input = new HashMap<String, Object>();
-        input.put(TravelPlanState.TASK_ID, "hangzhou");
-        input.put(TravelPlanState.USER_PLAN, request);
-        for (NodeAction<TravelPlanState> step : nodes(new JavaAttractionSelector(model))) {
-            input.putAll(step.apply(new TravelPlanState(input)));
-        }
-        var result = new TravelPlanState(input).itinerarySkeleton();
-        // 只固定生成的主键和查询时间，其他字段来自节点和历史服务。
-        var saved = history.addHistory("hangzhou", 17L, LocalDateTime.of(2030, 3, 31, 9, 0),
-                request, new TravelPlanState(input).masterPlan(), result);
-        saved.getDailySchedules().forEach(day -> day.setWeatherQueriedAt("2030-03-31T01:00:00Z"));
+        TravelItineraryVO result;
         try (var stream = getClass().getResourceAsStream("/m0/plan.sse")) {
             assertNotNull(stream);
             String data = new String(stream.readAllBytes(), StandardCharsets.UTF_8).lines()
                     .filter(line -> line.startsWith("data:")).reduce((a, b) -> b).orElseThrow().substring(5);
             var original = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(data);
-            assertEquals(original.put("version",1), json.readTree(json.writeValueAsBytes(saved)));
+            result = json.treeToValue(original, TravelItineraryVO.class);
+            assertEquals("9007199254740993", result.getPlanId());
         }
         var expected = read("expected");
         var days = result.getDailySchedules();

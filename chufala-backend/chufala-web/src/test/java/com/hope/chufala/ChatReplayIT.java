@@ -28,10 +28,6 @@ import java.util.*;
 import java.util.concurrent.*;
 import org.junit.jupiter.api.*;
 import org.mybatis.spring.SqlSessionTemplate;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.model.*;
-import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.core.io.ClassPathResource;
@@ -47,7 +43,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
-import reactor.core.publisher.Flux;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -72,7 +67,6 @@ class ChatReplayIT {
     private final AiServiceImpl uploads = new AiServiceImpl();
     private final AttachmentServiceImpl attachments = new AttachmentServiceImpl();
     private final IUserService users = mock(IUserService.class);
-    private final ChatModel model = mock(ChatModel.class);
     private final long owner = ThreadLocalRandom.current().nextLong(100, Long.MAX_VALUE);
     private StringRedisTemplate redis;
     private ChatStreamManager streams;
@@ -151,13 +145,12 @@ class ChatReplayIT {
         setField(orders, "rabbitTemplate", mock(RabbitTemplate.class));
         var tx = new TransactionInterceptor(new DataSourceTransactionManager(source), new AnnotationTransactionAttributeSource());
         tasks = new RedisPlanTaskStore(redis,json);
-        tasks.configure("python", "java", 100, "", "test-only");
         var map = mock(MapTools.class);
         when(map.getWeather("杭州")).thenReturn(Mono.empty());
         when(map.getWeather("苏州")).thenReturn(Mono.just("""
                 {"casts":[{"date":"2030-04-01","dayweather":"合成晴","daytemp":"20","nighttemp":"15"}]}
                 """));
-        var python = new PythonPlanClient(attractions,lodging,new WeatherInquiryNode(map,json),tasks);
+        var python = new PythonPlanClient(attractions,lodging,new ForecastService(map,json),tasks);
         setField(python,"url",url);
         setField(python,"token","test-only");
         var adjust = new ProxyFactory(new TripAdjustments(plans,session.getMapper(PlanHistoryMapper.class),attractions,python,json));
@@ -168,7 +161,6 @@ class ChatReplayIT {
         setField(controller,"planHistoryService",plans);
         nodes.initialize();
         var worker = new AgentService();
-        HangzhouFixture.installJavaNodes(worker);
         var progress = new PlanProgressStreamManager(tasks);
         setField(worker,"executor",nodes);
         setField(worker,"planTaskStore",tasks);
@@ -198,7 +190,7 @@ class ChatReplayIT {
         when(hotels.getRoomInfo(1L)).thenThrow(new IllegalStateException("private"));
         setField(hotelTools, "hotelService", hotels);
         tools = new ChatTools(streams, orderTools, new AttractionTools(), new UserInfoTools(), hotelTools, new TimeTools(),
-                new LiveTravelTools(new WeatherInquiryNode(map, json), rooms));
+                new LiveTravelTools(new ForecastService(map, json), rooms));
         setField(controller, "aiConversationService", conversations);
         setField(controller, "chatStreamManager", streams);
         setField(controller, "aiService", uploads);
@@ -207,14 +199,8 @@ class ChatReplayIT {
                         new MappingJackson2HttpMessageConverter()).build();
     }
 
-    private void engine(String name) {
-        engine(name, "");
-    }
-
-    private void engine(String name, String allowedUsers) {
-        var java = new JavaChatEngine(Map.of("qwen", ChatClient.create(model)), tools);
-        var engine = new PythonChatEngine(java, tools, streams, conversations, json,
-                url, "python".equals(name) ? "test-only" : "", name, 100, allowedUsers);
+    private void engine(String endpoint) {
+        var engine = new PythonChatEngine(tools, streams, conversations, json, endpoint, "test-only");
         setField(engine,"adjustments",adjustments);
         setField(controller, "chats", new ChatService(engine, new ModelPolicy(users), plans,
                 conversations, attachments, uploads, streams, preferences));
@@ -226,7 +212,7 @@ class ChatReplayIT {
         ThreadLocalUtils.set(claims);
     }
 
-    @BeforeEach void reset() { login(owner); engine("python"); }
+    @BeforeEach void reset() { login(owner); engine(url); }
     @AfterEach void logout() { ThreadLocalUtils.remove(); }
     @AfterAll void close() {
         nodes.shutdown();
@@ -357,19 +343,7 @@ class ChatReplayIT {
         assertTrue(run("按我的偏好推荐景点", "complete").contains("请补充"));
         var restore = Map.of("revision", cleared.get("revision").textValue(), "tags", tags);
         var latest = settings(put(SETTINGS), restore, 200);
-        engine("java");
-        doAnswer(invocation -> {
-            String text = invocation.<Prompt>getArgument(0).getUserMessage().getText();
-            assertEquals("本次可参考的兴趣标签为历史文化。本轮明确要求优先，不复述个人设置，不推断其他偏好。\n按我的偏好推荐景点", text);
-            return Flux.just(new ChatResponse(List.of(new Generation(new AssistantMessage("推荐合成展馆")))));
-        }).when(model).stream(any(Prompt.class));
-        try {
-            assertTrue(run("按我的偏好推荐景点", "complete").contains("合成展馆"));
-            assertTrue(run("查资料 杭州云舟馆建筑特色", "complete").contains("无法核实资料来源"));
-        } finally {
-            org.mockito.Mockito.reset(model);
-            engine("python");
-        }
+        assertTrue(run("按我的偏好推荐景点", "complete").contains("合成展馆"));
         settings(delete(SETTINGS), null, 200);
         settings(delete(SETTINGS), null, 200);
         settings(put(SETTINGS), Map.of("revision", latest.get("revision").textValue(), "tags", tags), 409);
@@ -426,19 +400,15 @@ class ChatReplayIT {
         body.put("budget",2450);
         body.putObject("constraints").put("continuousStay",true).putArray("mustVisit").add("午后展馆");
         checkPlanPreferences(body);
-        // 仅回退聊天。同一账号仍可创建并读回新的 Python 高级行程。
-        engine("java");
-        when(model.stream(any(Prompt.class))).thenReturn(Flux.just(
-                new ChatResponse(List.of(new Generation(new AssistantMessage("本地回复"))))));
-        assertTrue(run("聊天回退", "complete").contains("本地回复"));
-        org.mockito.Mockito.reset(model);
+        engine("http://127.0.0.1:1");
+        assertTrue(run("聊天不可用","failed").contains("回复中断"));
+        engine(url);
         var response = mvc.perform(post("/agent/plan").contentType(MediaType.APPLICATION_JSON).content(body.toString()))
                 .andExpect(status().isOk()).andReturn().getResponse();
         taskId = json.readTree(response.getContentAsByteArray()).path("data").asText();
         var first = plans.findByTaskId(taskId,owner);
         assertNotNull(first,tasks.getReplayState(taskId).failureMessage());
         assertEquals("python-v2", first.getPlanning().workflow());
-        engine("python", String.valueOf(owner));
         tripId = first.getPlanId();
         assertEquals("双人间",first.getDailySchedules().get(0).getRecommendHotels().get(0).getRoomType());
         Files.writeString(Path.of("target/m4-original.json"),json.writeValueAsString(first));
@@ -465,6 +435,9 @@ class ChatReplayIT {
             assertThrows(jakarta.servlet.ServletException.class, () -> decision(accepted,"confirm",1,200));
             assertEquals(0,sql.queryForObject("SELECT COUNT(*) FROM plan_version",Integer.class));
         } finally { sql.execute("DROP TRIGGER fail_update"); }
+        // 独立确认不依赖 Python 或订单工具开关。
+        engine("http://127.0.0.1:1");
+        setField(tools, "orderToolsEnabled", false);
         var pool = Executors.newFixedThreadPool(20);
         try {
             var barrier = new CyclicBarrier(20);
@@ -481,23 +454,16 @@ class ChatReplayIT {
         assertEquals(2,repeated.path("version").asInt());
         assertEquals(1,sql.queryForObject("SELECT COUNT(*) FROM plan_version",Integer.class));
         decision(stale,"confirm",1,409);
-        verifyPlanningRollback();
-        engine("java");
+        setField(tools, "orderToolsEnabled", true);
+        engine(url);
+        verifyPlanReplay(body.toString());
         mvc.perform(get("/agent/plan/"+tripId)).andExpect(jsonPath("$.data.version").value(2))
                 .andExpect(jsonPath("$.data.dailySchedules[1].activities[0].id").value("16"));
         var latest = plans.findByTaskId(taskId,owner);
         assertEquals(2,latest.getVersion());
         for (int index : List.of(0,2)) assertEquals(first.getDailySchedules().get(index),latest.getDailySchedules().get(index));
         assertTrue(plans.getPlanContentById(Long.valueOf(tripId),owner,"几点").contains("丝绸博物馆"));
-        doAnswer(invocation -> {
-            var prompt = invocation.<Prompt>getArgument(0).getInstructions();
-            String input = prompt.get(prompt.size()-1).getText();
-            assertTrue(input.contains("丝绸博物馆") && input.contains("第2天") && input.contains("行程版本 2"));
-            return Flux.just(new ChatResponse(List.of(new Generation(new AssistantMessage("上午参观丝绸博物馆")))));
-        }).when(model).stream(any(Prompt.class));
         assertTrue(finish(tripChat("第二天几点出发",List.of()),"complete").contains("上午参观丝绸博物馆"));
-        org.mockito.Mockito.reset(model);
-        engine("python");
     }
 
     private String replayPlan(String id, String cursor) throws Exception {
@@ -511,23 +477,22 @@ class ChatReplayIT {
         assertTrue(seconds > 6600 && seconds <= 7200, "保留时间异常 " + seconds);
     }
 
-    private void verifyPlanningRollback() throws Exception {
+    private void verifyPlanReplay(String request) throws Exception {
         String original = replayPlan(taskId, "0");
         assertTrue(original.contains("event:complete") && original.contains("id:5\n"));
-        tasks.configure("java", "java", 100, "", "test-only");
         try {
             var response = mvc.perform(post("/agent/plan").contentType(MediaType.APPLICATION_JSON)
-                            .content(Files.readAllBytes(Path.of("src/test/resources/m0/request.json"))))
+                            .content(request))
                     .andExpect(status().isOk()).andReturn().getResponse();
             String next = json.readTree(response.getContentAsByteArray()).get("data").asText();
-            assertEquals("java-v1", tasks.getTask(next).getWorkflowVersion());
+            assertEquals("python-v2", tasks.getTask(next).getWorkflowVersion());
             assertTrue(replayPlan(next, "0").contains("event:complete"));
-            assertEquals("java-v1", plans.findByTaskId(next, owner).getPlanning().workflow());
+            assertEquals("python-v2", plans.findByTaskId(next, owner).getPlanning().workflow());
             assertEquals(original.substring(original.indexOf("id:5\n")), replayPlan(taskId, "4"));
             assertRetained("task:plan:" + taskId);
             assertEquals("python-v2", tasks.getTask(taskId).getWorkflowVersion());
             mvc.perform(get("/agent/plan/task/" + taskId)).andExpect(jsonPath("$.data.version").value(2));
-            assertTrue(run("规划已回退", "complete").contains("仍由内部聊天回复"));
+            assertTrue(run("核对行程", "complete").contains("仍由内部聊天回复"));
             setField(tools, "orderToolsEnabled", false);
             int before = sql.queryForObject("SELECT COUNT(*) FROM hotel_booking_request", Integer.class);
             String disabled = run("订单工具已停用", "failed");
@@ -535,7 +500,6 @@ class ChatReplayIT {
             assertEquals(before, sql.queryForObject("SELECT COUNT(*) FROM hotel_booking_request", Integer.class));
         } finally {
             setField(tools, "orderToolsEnabled", true);
-            tasks.configure("python", "java", 100, "", "test-only");
         }
     }
 
@@ -569,6 +533,9 @@ class ChatReplayIT {
         assertThrows(ResourceNotFoundException.class, () -> controller.getChatById(Long.valueOf(reply.session())));
         assertEquals(0, sql.queryForObject("SELECT COUNT(*) FROM hotel_order",Integer.class));
         assertEquals(0, sql.queryForObject("SELECT COUNT(*) FROM room_daily_stock",Integer.class));
+        // 独立确认不依赖 Python 或订单工具开关。
+        engine("http://127.0.0.1:1");
+        setField(tools, "orderToolsEnabled", false);
         var pool = Executors.newFixedThreadPool(20);
         try {
             var barrier = new CyclicBarrier(20);
@@ -580,6 +547,8 @@ class ChatReplayIT {
             }));
             for (var value : results) assertEquals("123",value.get(30,TimeUnit.SECONDS));
         } finally { pool.shutdownNow(); }
+        setField(tools, "orderToolsEnabled", true);
+        engine(url);
         assertTrue(run("订单","complete").contains("没有该订单"));
         login(owner);
         assertEquals("123",confirm(id));
@@ -617,6 +586,32 @@ class ChatReplayIT {
         assertEquals(4,sql.queryForObject("SELECT COUNT(*) FROM plan_version",Integer.class));
         assertEquals(order,sql.queryForMap("SELECT * FROM hotel_order"));
         assertEquals(2,sql.queryForObject("SELECT COUNT(*) FROM room_daily_stock WHERE available_stock=39",Integer.class));
+        String compatibleJar = System.getenv("CHUFALA_TEST_M6_JAR");
+        if (compatibleJar != null && !compatibleJar.isBlank()) {
+            settings(post(SETTINGS), Map.of("consent", true, "tags", List.of("休闲度假")), 200);
+            // 在同一隔离库上用旧包的业务类读取新记录，并接手一条仅需对账的旧任务。
+            var key = "task:plan:" + taskId;
+            redis.opsForHash().putAll(key, Map.of("engine","java", "workflowVersion","java-v1",
+                    "workerId","expired", "status","PROCESSING", "step","Save", "saving","1"));
+            redis.opsForZSet().add("plan:active", taskId, 0);
+            var before = redis.opsForHash().entries(key);
+            assertFalse(tasks.reclaim(taskId));
+            assertEquals(before, redis.opsForHash().entries(key));
+            var probe = new ProcessBuilder("java", "-Dloader.path=target/test-classes",
+                    "-Dloader.main=com.hope.chufala.M6Readback", "-cp", compatibleJar,
+                    "org.springframework.boot.loader.launch.PropertiesLauncher",
+                    db, Long.toString(owner), taskId, reply.session())
+                    .redirectErrorStream(true).redirectOutput(new java.io.File("target/m6-readback.log")).start();
+            try {
+                assertTrue(probe.waitFor(45,TimeUnit.SECONDS));
+                assertEquals(0,probe.exitValue());
+            } finally {
+                if (probe.isAlive()) probe.destroyForcibly();
+                settings(delete(SETTINGS), null, 200);
+            }
+            assertEquals(TaskStatus.COMPLETED, tasks.getTask(taskId).getStatus());
+            assertEquals(2,tasks.getTask(taskId).getAttempt());
+        }
         redis.delete("task:plan:" + taskId);
         mvc.perform(get("/agent/plan/task/" + taskId)).andExpect(jsonPath("$.data.version").value(5));
         redis.delete("chat:events:" + reply.id());
@@ -657,7 +652,7 @@ class ChatReplayIT {
     }
 
     @Test
-    void contextAcrossFailuresAndRollback() throws Exception {
+    void contextAcrossFailuresAndRestart() throws Exception {
         var first = submit("重试","", List.of());
         assertTrue(finish(first,"complete").contains("已恢复"));
         var session = first.session();
@@ -669,7 +664,6 @@ class ChatReplayIT {
         }
         mvc.perform(post("/agent/chat").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"message\":\"重复\"}")).andExpect(status().isTooManyRequests());
-        engine("java");
         mvc.perform(delete(paused.path())).andExpect(status().isOk());
         assertTrue(finish(paused,"cancelled").contains("保留片段"));
         var tail = mvc.perform(get(paused.path()).header("Last-Event-ID", "1"))
@@ -677,17 +671,13 @@ class ChatReplayIT {
         assertEquals(paused.events().substring(paused.events().indexOf("id:2\n")), tail);
         assertRetained("chat:stream:" + paused.id());
         assertRetained("chat:events:" + paused.id());
-        engine("python");
+        engine(url);
         Files.writeString(Path.of("target/m3-cancelled.sse"),paused.events());
         assertTrue(finish(submit("追问",session,List.of()),"complete").contains("追问成功"));
-        engine("python", String.valueOf(owner + 1)); // 本人未命中，回到 Java 业务消息窗口
-        when(model.stream(any(Prompt.class))).thenAnswer(invocation -> {
-            var prompt = invocation.<Prompt>getArgument(0);
-            assertEquals(List.of("重试","已恢复","追问","追问成功","回退"),
-                    prompt.getInstructions().stream().skip(1).map(m -> m.getText()).toList());
-            return Flux.just(new ChatResponse(List.of(new Generation(new AssistantMessage("继续")))));
-        });
-        assertTrue(finish(submit("回退",session,List.of()),"complete").contains("继续"));
+        engine("http://127.0.0.1:1");
+        assertTrue(finish(submit("断开",session,List.of()),"failed").contains("回复中断"));
+        engine(url);
+        assertTrue(finish(submit("恢复",session,List.of()),"complete").contains("继续"));
         var list = conversations.getConversationById(Long.valueOf(session), owner);
         assertEquals("FAILED",list.get(3).getGenerationStatus());
         assertEquals("CANCELLED",list.get(5).getGenerationStatus());
@@ -745,11 +735,21 @@ class ChatReplayIT {
 
     @Test
     void protocolAndToolFaults() throws Exception {
+        login(owner+1);
+        assertTrue(run("第二账号","complete").contains("已连接"));
+        login(owner);
+        when(users.isVipUser(owner)).thenReturn(true);
+        var vip = mvc.perform(post("/agent/chat").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"message\":\"会员问答\",\"model\":\"deepseek\"}")).andExpect(status().isOk())
+                .andReturn().getResponse();
+        assertTrue(finish(new Reply(vip.getHeader("X-Message-Id"),vip.getHeader("X-Conversation-Id"),vip),
+                "complete").contains("会员回复"));
+        when(users.isVipUser(owner)).thenReturn(false);
         assertTrue(run("工具故障","complete").contains("查询不可用"));
         assertEquals(1,run("重复","complete").lines().filter("event:delta"::equals).count());
-        for (var name : List.of("越权","乱序","伪造","过期批次","超长","伪卡","禁止重试")) {
+        for (var name : List.of("越权","乱序","伪造","过期批次","超长","伪卡","禁止重试","缺终态","错误类型","未知工具")) {
             String failed = run(name,"failed");
-            assertEquals(name.equals("禁止重试"),failed.contains("甲"),name);
+            assertEquals(name.equals("禁止重试") || name.equals("缺终态"),failed.contains("甲"),name);
         }
     }
 

@@ -1,6 +1,6 @@
 # 出发啦内部规划与聊天服务
 
-服务只面向 Java。支持单独选点、按节点规划、流式聊天、时间表、雨天局部调整和可选的景点资料查询。Java 提供候选、天气工具数据和上次已确认的状态，复核关键字段后保存检查点与历史。Python 不连接业务数据库或 Redis，不自行重试、接管或发布浏览器事件。
+服务只面向 Java。支持按节点规划、流式聊天、时间表、雨天局部调整和可选的景点资料查询。Java 提供候选、天气工具数据和上次已确认的状态，复核关键字段后保存检查点与历史。Python 不连接业务数据库或 Redis，不自行重试、接管或发布浏览器事件。
 
 ## 运行
 
@@ -11,20 +11,20 @@ uv sync --frozen
 uv run uvicorn chufala_ai.main:app --host 127.0.0.1 --port 8010 --no-access-log
 ```
 
-也可在本目录执行 `docker build -t chufala-ai:m6 .`，运行时通过环境变量注入上述配置，只在内部网络开放 8010。跨主机使用受保护的服务网络和 TLS。勿开启 SDK 调试或请求正文日志。
+也可在本目录执行 `docker build -t chufala-ai:m7 .`，运行时通过环境变量注入上述配置，只在内部网络开放 8010。跨主机使用受保护的服务网络和 TLS。勿开启 SDK 调试或请求正文日志。
 
-新任务和新消息由 Java 独立分组。账号范围、比例与订单工具开关只配置在 Java，Python 无需用户清单。见 [M6 兼容顺序与保留窗口](../chufala-backend/M6.md)。回退期间仍需支持原有工作流、在途停止和工具结果回传。
+Java 负责权限和订单工具开关。新请求统一进入 Python。仅 M6 兼容组合接手旧执行，见 [M7 版本与保留窗口](../chufala-backend/M7.md)。
 
 - `GET /live` 检查进程。`GET /ready` 检查本地配置和客户端初始化，不消耗模型额度，不保证上游账号可用。
-- `POST /internal/v1/plans/select-attractions` 使用 Bearer 服务凭证。参见 [OpenAPI](openapi-v1.json)、[请求](evaluations/v1/request.json) 和 [响应](evaluations/v1/response.json)。业务编号为字符串，日期为日历日，金额为整数分。缺价为 null，零价为 0。响应中的用量来自上游，未知为 null。
-- `POST /internal/v1/plans/advance` 每次执行 [一个节点](src/chufala_ai/planning/workflow.py)。请求携带 `taskId`、`attempt`、`stepId`、`workflowVersion`、`schemaVersion=1`、绝对截止时间 `deadlineEpochMs`、行程条件和当前步骤所需的快照。响应包含同一身份、状态增量、下一步、展示阶段和模型用量。候选限 50 个景点、20 家酒店。新任务使用 `python-v2`，仅选点调用模型，排序、时间校验、住宿和费用使用确定性规则。保留 `python-v1` 供在途任务恢复。
+- 内部请求使用 Bearer 服务凭证，见 [OpenAPI](openapi-v1.json)。业务编号为字符串，日期为日历日，金额为整数分。缺价为 null，零价为 0。用量未知为 null。
+- `POST /internal/v1/plans/advance` 每次执行 [一个节点](src/chufala_ai/planning/workflow.py)。请求携带 `taskId`、`attempt`、`stepId`、`workflowVersion`、`schemaVersion=1`、绝对截止时间 `deadlineEpochMs`、行程条件和当前步骤所需的快照。响应包含同一身份、状态增量、下一步、展示阶段和模型用量。候选限 50 个景点、20 家酒店。新任务使用 `python-v2`，仅选点调用模型，排序、时间校验、住宿和费用使用确定性规则。工作流版本须为 `python-v2`，旧版本请求返回 422。
 - `POST /internal/v1/plans/propose` 使用相同的服务凭证，根据第二天快照、锁定项、候选、行程编号和基础版本计算雨天替换顺序。只返回编号或无法调整的原因。Java 根据业务快照重建差异，独立处理确认、拒绝与撤销。详见[验收与回退](../chufala-backend/M4.md)。
 - `POST /internal/v1/plans/stop` 使用相同的 Bearer 凭证，正文为 `{"taskId":"example","attempt":1}`。同批次并行请求或已停止的执行返回 409。停止信号保留 310 秒。当前以单进程运行，勿启用多个 Uvicorn worker 或在多个进程间随机分配同一批次的请求。停止在途调用属于尽力操作，Java 独立拒绝迟到结果。两端时钟需同步。
 - 规划内部认证失败返回 401，输入错误 422，配置缺失 503，模型拒绝或输出不合法 502，超时 504。模型只请求一次，总期限 55 秒。上游响应的模型标识必须与获准的 `deepseek-flash` 完全一致。可选提示按位置补空字符串。禁止把模型输出直接当作正式行程。
 
 ## 聊天流
 
-Java 配置 `AI_CHAT_ENGINE=python` 后，沿用 `AI_INTERNAL_URL` 和 `AI_INTERNAL_TOKEN`。Python 聊天与规划独立，`/ready` 只检查规划配置。聊天按 Java 允许的模型调用 OpenAI 兼容流，HTTPX 不读取系统代理，缺少必需密钥时返回 503。请勿把内部端口代理到浏览器。
+Java 使用 `AI_INTERNAL_URL` 和 `AI_INTERNAL_TOKEN`。Python 聊天与规划独立，`/ready` 只检查规划配置。聊天按 Java 允许的模型调用 OpenAI 兼容流，HTTPX 不读取系统代理，缺少必需密钥时返回 503。请勿把内部端口代理到浏览器。
 
 | Java 选择 | Python 进程配置 |
 | --- | --- |
@@ -57,6 +57,6 @@ uv run pyright
 uv run pytest
 ```
 
-使用 JDK 21 和 Maven 执行 `uv run python tests/replay.py` 做 [杭州七组跨语言回放](../chufala-backend/M1.md)。如已缓存 Maven 依赖，追加 `-o`。脚本只在本机临时端口启动 FastAPI，随后执行 Java 规划入口测试，结束时关闭服务。模拟模型只存在于测试脚本中，不接受业务请求切换模拟场景。
+使用 JDK 21 和 Maven。杭州选点样例现通过完整工作流入口验证。模拟模型只存在于测试脚本中。
 
-按 [隔离测试说明](../chufala-backend/REGRESSION.md#复现) 配置专用本机 MySQL 与 Redis 后，执行 `uv run python tests/replay.py --workflow` 运行 M2 故障回放。只用可清空的专用实例，测试会扫描活动任务并在随机测试库内建表，结束后移除该库。执行 `uv run python tests/replay.py --chat` 做 [M3 聊天回放](../chufala-backend/M3.md)，同样需要隔离实例。各项回放均可加 `-o` 让 Maven 离线运行。
+按 [隔离测试说明](../chufala-backend/REGRESSION.md#复现) 配置专用本机 MySQL 与 Redis 后，执行 `uv run python tests/replay.py --workflow` 运行规划故障回放。只用可清空的专用实例，测试会扫描活动任务并在随机测试库内建表，结束后移除该库。执行 `uv run python tests/replay.py --chat` 做 [聊天与工具回放](../chufala-backend/M7.md)，同样需要隔离实例。各项回放均可加 `-o` 让 Maven 离线运行。

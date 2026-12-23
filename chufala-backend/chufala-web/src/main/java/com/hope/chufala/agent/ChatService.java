@@ -181,8 +181,6 @@ public class ChatService {
                         log.error("发布聊天失败事件失败，messageId={}", assistantMessageId);
                     }
                 }, () -> {
-                    log.info("聊天生成完成 messageId={}, elapsedMs={}",
-                            assistantMessageId, System.currentTimeMillis() - startedAt);
                     try {
                         aiConversationService.updateAssistantMessageContent(assistantMessageId,
                                 contentBuilder.toString(), true);
@@ -195,6 +193,8 @@ public class ChatService {
                         }
                         return;
                     }
+                    log.info("聊天生成完成 messageId={}, elapsedMs={}",
+                            assistantMessageId, System.currentTimeMillis() - startedAt);
                     try {
                         chatStreamManager.publish(assistantMessageId, "complete", "");
                     } catch (RuntimeException publishError) {

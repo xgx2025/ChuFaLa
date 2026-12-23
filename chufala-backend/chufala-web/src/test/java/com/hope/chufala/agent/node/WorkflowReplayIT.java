@@ -93,7 +93,7 @@ class WorkflowReplayIT extends HangzhouFixture {
         connection.afterPropertiesSet();
         redis = new StringRedisTemplate(connection);
         tasks = spy(new RedisPlanTaskStore(redis, json));
-        tasks.configure("python", "java", 100, "", "test-only");
+        doReturn(hotels.findHotelSimpleByCity("杭州")).when(hotels).findTripRooms(any());
         pool.initialize();
         worker = worker(tasks);
         var dispatcher = new TravelPlanningEngine() {
@@ -114,7 +114,7 @@ class WorkflowReplayIT extends HangzhouFixture {
 
     private AgentService worker(RedisPlanTaskStore store) {
         var service = new AgentService();
-        var client = new PythonPlanClient(attractions, hotels, new WeatherInquiryNode(maps, json), store);
+        var client = new PythonPlanClient(attractions, hotels, new ForecastService(maps, json), store);
         setField(client, "url", url);
         setField(client, "token", "test-only");
         setField(service, "python", client);
@@ -142,8 +142,6 @@ class WorkflowReplayIT extends HangzhouFixture {
         var run = queue.remove();
         assertEquals(run.id(), json.readTree(response.getContentAsByteArray()).path("data").asText());
         assertEquals("python-v2", tasks.getTask(run.id()).getWorkflowVersion());
-        // Recreate an in-flight M2 task before dispatch, including v1 weather timing.
-        redis.opsForHash().put("task:plan:" + run.id(), "workflowVersion", "python-v1");
         return run;
     }
 
@@ -223,12 +221,18 @@ class WorkflowReplayIT extends HangzhouFixture {
         assertEquals(saved.getPlanId(), actual.path("planId").asText());
         mvc.perform(get("/agent/plan/task/{id}", id)).andExpect(jsonPath("$.data.planId").value(saved.getPlanId()));
         mvc.perform(get("/agent/plan/{id}", saved.getPlanId())).andExpect(jsonPath("$.data.planId").value(saved.getPlanId()));
-        var expected = Files.readAllLines(Path.of("src/test/resources/m0/plan.sse")).stream()
-                .filter(line -> line.startsWith("data:")).reduce((a,b) -> b).orElseThrow().substring(5);
-        assertEquals(1, actual.remove("version").asInt());
-        actual.put("planId", "9007199254740993");
-        actual.get("dailySchedules").forEach(day -> ((ObjectNode) day).put("weatherQueriedAt", "2030-03-31T01:00:00Z"));
-        assertEquals(json.readTree(expected), actual);
+        assertEquals(1, actual.path("version").asInt());
+        assertEquals("python-v2", saved.getPlanning().workflow());
+        assertEquals(1575d, saved.getBudgetSummary().getTotal());
+        assertEquals(2, saved.getBudgetSummary().getRoomNights());
+        var expected = read("expected");
+        for (var day : saved.getDailySchedules()) {
+            int index = day.getDay() - 1;
+            assertEquals(expected.path("dates").get(index).asText(), day.getWeatherDate());
+            assertEquals(expected.path("weather").get(index).asText(), day.getWeather());
+            assertEquals(expected.path("attractions").get(index),
+                    json.valueToTree(day.getActivities().stream().map(AttractionInfoVO::getId).toList()));
+        }
         assertEquals(List.of("candidates", "routes", "logistics", "stays", "budget"),
                 tasks.getStageSnapshot(id).stages().stream().map(s -> s.id()).toList());
         assertTrue(tasks.getStageSnapshot(id).stages().stream().allMatch(s -> s.state().equals("COMPLETED")));
@@ -236,7 +240,7 @@ class WorkflowReplayIT extends HangzhouFixture {
         assertEquals(full.substring(full.indexOf("id:5\n")), stream(id, 4));
         Files.writeString(Path.of("target/m2-" + scenario + ".sse"), full);
         verify(attractions).queryAttractionByCity("杭州");
-        verify(hotels).findHotelSimpleByCity("杭州");
+        verify(hotels).findTripRooms(any());
         verify(maps).getWeather("杭州");
     }
 
@@ -248,6 +252,26 @@ class WorkflowReplayIT extends HangzhouFixture {
         assertThrows(ResourceNotFoundException.class, () -> other.cancel(user + 1, run.id()));
         worker.planTravel(run);
         verifyCompleted(run.id(), "normal");
+    }
+
+    @Test
+    void twoOwnersHaveIndependentPythonTasks() throws Exception {
+        var first = submit(2000);
+        var claims = Jwts.claims();
+        claims.put("userId", user + 1);
+        ThreadLocalUtils.set(claims);
+        var second = submit(2000);
+        assertNotEquals(first.id(), second.id());
+        worker.planTravel(second);
+        worker.planTravel(first);
+        for (var run : List.of(first, second)) {
+            var plan = database.findByTaskId(run.id(), run.userId());
+            assertNotNull(plan);
+            assertEquals("python-v2", plan.getPlanning().workflow());
+            assertEquals(1575d, plan.getBudgetSummary().getTotal());
+        }
+        assertNull(database.findByTaskId(first.id(), user + 1));
+        assertNull(database.findByTaskId(second.id(), user));
     }
 
     private static class WorkerExit extends Error {}
@@ -270,7 +294,7 @@ class WorkflowReplayIT extends HangzhouFixture {
             call.callRealMethod();
             throw new IllegalStateException("模拟写库成功后响应丢失");
         }).when(database).addHistory(anyString(), anyLong(), any(), any(), anyString(), any());
-        var replacement = new RedisPlanTaskStore(redis, json); // 新请求默认已经回退 Java
+        var replacement = new RedisPlanTaskStore(redis, json);
         try {
             var recovery = new PlanRecoveryTask(replacement, worker(replacement));
             redis.opsForZSet().add("plan:active", id, 0);
@@ -300,7 +324,7 @@ class WorkflowReplayIT extends HangzhouFixture {
         var sse = stream(run.id(), 0);
         assertTrue(sse.contains("event:failed") && sse.contains("已取消规划"));
         Files.writeString(Path.of("target/m2-cancel.sse"), sse);
-        verifyNoInteractions(maps);
+        verify(maps).getWeather("杭州");
         assertTrue(database.queryHistory(user).isEmpty());
     }
 
@@ -311,7 +335,7 @@ class WorkflowReplayIT extends HangzhouFixture {
         var sse = stream(run.id(), 0);
         assertTrue(sse.contains("event:failed") && sse.contains("规划失败或依赖超时"));
         Files.writeString(Path.of("target/m2-failed.sse"), sse);
-        verifyNoInteractions(maps);
+        verify(maps).getWeather("杭州");
         assertTrue(database.queryHistory(user).isEmpty());
     }
 
@@ -338,7 +362,7 @@ class WorkflowReplayIT extends HangzhouFixture {
     @Test
     void unavailableWeatherHotelsAndCoordinatesStillAllowAPlan() throws Exception {
         when(maps.getWeather("杭州")).thenReturn(Mono.error(new IllegalStateException()));
-        when(hotels.findHotelSimpleByCity("杭州")).thenReturn(List.of());
+        when(hotels.findTripRooms(any())).thenReturn(List.of());
         var places = List.of(json.treeToValue(read("candidates").get("attractions"), AttractionInfoVO[].class));
         places.get(0).setPosition(null);
         when(attractions.queryAttractionByCity("杭州")).thenReturn(places);
@@ -349,11 +373,11 @@ class WorkflowReplayIT extends HangzhouFixture {
         var day = result.getDailySchedules().get(0);
         assertEquals("暂无预报", day.getWeather());
         assertNull(day.getTemperature());
-        assertEquals("暂无坐标", day.getActivities().get(0).getDistance());
+        assertEquals("暂无坐标，暂留30分钟，待核实", day.getActivities().get(0).getDistance());
         assertNull(day.getActivities().get(0).getDrivingTime());
         assertNull(day.getRecommendHotels());
-        assertEquals(List.of("第1晚房价", "第2晚房价", "餐饮费用"), result.getBudgetSummary().getMissing());
-        assertEquals(220.0, result.getBudgetSummary().getTotal());
+        assertEquals(List.of("第1晚房价", "第2晚房价"), result.getBudgetSummary().getMissing());
+        assertEquals(975.0, result.getBudgetSummary().getTotal());
         Files.writeString(Path.of("target/m2-missing.sse"), stream(run.id(), 0));
     }
 
@@ -383,22 +407,50 @@ class WorkflowReplayIT extends HangzhouFixture {
     @Test
     void unavailableInstanceDefersAndKeepsThePinnedWorkflow() throws Exception {
         var run = submit(2000);
-        var unavailable = mock(PythonPlanClient.class);
-        when(unavailable.advance(any(), any(), anyLong())).thenThrow(new PythonPlanClient.Unavailable());
-        setField(worker, "python", unavailable);
+        var client = (PythonPlanClient) org.springframework.test.util.ReflectionTestUtils.getField(worker,"python");
+        doAnswer(call -> {
+            call.callRealMethod();
+            setField(client, "url", "http://127.0.0.1:1");
+            return null;
+        }).when(tasks).checkpoint(any(), any(), any());
         worker.planTravel(run);
         assertEquals(TaskStatus.PROCESSING, tasks.getTask(run.id()).getStatus());
         var replacement = new RedisPlanTaskStore(redis, json);
         try {
             assertTrue(replacement.reclaim(run.id()));
             var task = replacement.getTask(run.id());
-            assertEquals("python-v1", task.getWorkflowVersion());
-            assertEquals("FetchCandidates", task.getStep());
+            assertEquals("python-v2", task.getWorkflowVersion());
+            assertEquals("PlanItinerary", task.getStep());
             assertEquals(2, task.getAttempt());
             worker(replacement).planTravel(task.execution());
             verifyCompleted(run.id(), "reconnected");
         } finally {
             replacement.stopHeartbeat();
+        }
+    }
+    @Test
+    void offlineBeforeFirstCheckpointFailsAndReleasesUser() throws Exception {
+        var client = org.springframework.test.util.ReflectionTestUtils.getField(worker, "python");
+        setField(client, "url", "http://127.0.0.1:1");
+        var first = submit(2000);
+        worker.planTravel(first);
+        assertTrue(stream(first.id(),0).contains("暂不可用"));
+        var second = submit(2000);
+        assertTrue(tasks.cancel(second.id(), user));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {2100,2101,2102,2103,2104,2105,2106})
+    void selectionFaultsThroughV2(int marker) throws Exception {
+        var run = submit(marker);
+        worker.planTravel(run);
+        var saved = database.findByTaskId(run.id(), user);
+        if (marker == 2100) {
+            assertNotNull(saved);
+            assertEquals("",saved.getDailySchedules().get(0).getActivities().get(0).getTip());
+        } else {
+            assertNull(saved);
+            assertTrue(stream(run.id(),0).contains("event:failed"));
         }
     }
 }

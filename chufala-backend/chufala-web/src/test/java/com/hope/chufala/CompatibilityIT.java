@@ -70,9 +70,14 @@ class CompatibilityIT {
                 try (var app = start()) {
                     origin = "http://127.0.0.1:" + app.getWebServer().getPort();
                     tokens = app.getBean(JwtTokenService.class);
+                    assertEquals(List.of("pythonChatEngine"), List.of(app.getBeanNamesForType(
+                            com.hope.chufala.agent.ChatEngine.class)));
+                    assertEquals(0, app.getBeanNamesForType(org.springframework.ai.chat.model.ChatModel.class).length);
+                    verifyLoginAndAiFailure(sql);
                     verifyHistory();
                     verifyBooking(sql);
                 }
+                if ("1".equals(System.getenv("CHUFALA_TEST_PACKAGED"))) verifyPackagedJar();
             } finally {
                 admin.execute("DROP DATABASE " + upgraded);
             }
@@ -136,9 +141,7 @@ class CompatibilityIT {
                 """);
     }
 
-    private ServletWebServerApplicationContext start() throws Exception {
-        var env = new StandardEnvironment();
-        env.getPropertySources().remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
+    private List<String> arguments() throws Exception {
         var pair = KeyPairGenerator.getInstance("RSA").generateKeyPair();
         var args = new java.util.ArrayList<>(List.of(
                 "--spring.config.location=file:./src/main/resources/application.yml.example[.yaml]",
@@ -147,19 +150,65 @@ class CompatibilityIT {
                 "--MYSQL_USERNAME=root", "--MYSQL_PASSWORD=" + password,
                 "--spring.data.redis.host=127.0.0.1", "--spring.data.redis.port=" + redis,
                 "--spring.rabbitmq.listener.simple.auto-startup=false", "--spring.rabbitmq.dynamic=false",
-                "--spring.rabbitmq.port=1", "--spring.ai.mcp.client.enabled=false",
-                "--AI_INTERNAL_URL=http://127.0.0.1:1", "--alipay.gatewayUrl=https://127.0.0.1:1/gateway.do",
+                "--spring.rabbitmq.port=1", "--AI_CHAT_ENGINE=java", "--AI_PLANNING_ENGINE=java", "--AI_INTERNAL_TOKEN=", "--AI_INTERNAL_URL=",
+                "--alipay.gatewayUrl=https://127.0.0.1:1/gateway.do",
                 "--ALIPAY_MERCHANT_PRIVATE_KEY=" + Base64.getEncoder().encodeToString(pair.getPrivate().getEncoded()),
                 "--ALIPAY_PUBLIC_KEY=" + Base64.getEncoder().encodeToString(pair.getPublic().getEncoded())));
         for (String name : List.of("DRUID_USERNAME","DRUID_PASSWORD","RABBITMQ_USERNAME","RABBITMQ_PASSWORD",
-                "AI_DASHSCOPE_API_KEY","ZHIPU_API_KEY","DEEPSEEK_API_KEY","DOUBAO_API_KEY","AMAP_MAPS_API_KEY",
                 "ALIPAY_APP_ID","ALIPAY_SELLER_ID","ALIPAY_NOTIFY_URL","ALIPAY_RETURN_URL","ALIPAY_FRONTEND_RETURN_URL",
                 "ALIYUN_OSS_ACCESS_KEY_ID","ALIYUN_OSS_ACCESS_KEY_SECRET","SMTP_USER","SMTP_PASSWORD",
                 "JWT_ACCESS_TOKEN_SECRET","JWT_REFRESH_TOKEN_SECRET","PRICE_SIGN_SECRET_KEY")) {
             args.add("--" + name + "=" + suffix + suffix);
         }
+        return args;
+    }
+
+    private ServletWebServerApplicationContext start() throws Exception {
+        var args = arguments();
+        var env = new StandardEnvironment();
+        env.getPropertySources().remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
         return (ServletWebServerApplicationContext) new SpringApplicationBuilder(ChufalaApplication.class)
                 .environment(env).run(args.toArray(String[]::new));
+    }
+
+    // 从打包模板启动同一隔离环境。合成凭证只传入子进程环境，不放在进程参数中。
+    private void verifyPackagedJar() throws Exception {
+        var jar = Path.of("target/chufala-web-0.0.1-SNAPSHOT.jar").toAbsolutePath();
+        assertTrue(Files.isRegularFile(jar));
+        int port;
+        try (var socket = new java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))) {
+            port = socket.getLocalPort();
+        }
+        var builder = new ProcessBuilder("java", "-jar", jar.toString(),
+                "--spring.config.location=classpath:/application.yml.example[.yaml]", "--server.port=" + port);
+        builder.environment().keySet().removeIf(key -> !List.of("PATH","SYSTEMROOT","TEMP","TMP","HOME")
+                .contains(key.toUpperCase(java.util.Locale.ROOT)));
+        var overrides = new java.util.HashMap<String,String>();
+        for (String arg : arguments()) {
+            String[] pair = arg.substring(2).split("=",2);
+            if (pair[0].equals("spring.config.location") || pair[0].equals("server.port")) continue;
+            if (pair[0].contains(".")) overrides.put(pair[0],pair[1]);
+            else builder.environment().put(pair[0],pair[1]);
+        }
+        builder.environment().put("SPRING_APPLICATION_JSON",json.writeValueAsString(overrides));
+        var process = builder.redirectErrorStream(true).redirectOutput(Path.of("target/m7-start.log").toFile()).start();
+        origin = "http://127.0.0.1:" + port;
+        try {
+            for (int i = 0; i < 120 && process.isAlive(); i++) {
+                try {
+                    // 同一合成 JWT 密钥，经过打包服务实际的拦截器、Redis、MyBatis。
+                    verifyHistory();
+                    System.out.println("Packaged application readback passed");
+                    return;
+                } catch (java.net.ConnectException starting) {
+                    Thread.sleep(500);
+                }
+            }
+            fail("打包服务未就绪");
+        } finally {
+            process.destroy();
+            if (!process.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) process.destroyForcibly().waitFor();
+        }
     }
 
     private HttpResponse<String> get(String path, long user) throws Exception {
@@ -174,6 +223,31 @@ class CompatibilityIT {
         var payload = json.readTree(response.body());
         assertEquals(0, payload.path("code").asInt(-1), path);
         return payload.required("data");
+    }
+
+    private void verifyLoginAndAiFailure(JdbcTemplate sql) throws Exception {
+        String pass = UUID.randomUUID().toString();
+        sql.update("INSERT INTO user(id,username,email,password) VALUES(17,'隔离用户','guest@example.invalid',?)",
+                cn.hutool.crypto.digest.BCrypt.hashpw(pass,cn.hutool.crypto.digest.BCrypt.gensalt()));
+        var login = post("/auth/login", json.writeValueAsString(Map.of("email","guest@example.invalid",
+                "password",pass)), null);
+        var token = json.readTree(login.body()).at("/data/accessToken").textValue();
+        assertNotNull(token);
+        var chat = post("/agent/chat","{\"message\":\"杭州景点\"}",token);
+        assertEquals(200,chat.statusCode());
+        assertTrue(chat.headers().firstValue("X-Message-Id").isPresent());
+        assertTrue(chat.body().contains("event:failed") && !chat.body().contains("event:complete"));
+        var task = post("/agent/plan",Files.readString(Path.of("src/test/resources/m0/request.json")),token);
+        var id = json.readTree(task.body()).required("data").asText();
+        var events = get("/agent/progress/" + id,17);
+        assertTrue(events.body().contains("event:failed") && !events.body().contains("event:complete"));
+    }
+
+    private HttpResponse<String> post(String path, String body, String token) throws Exception {
+        var builder = HttpRequest.newBuilder(URI.create(origin + path)).timeout(Duration.ofSeconds(15))
+                .header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(body));
+        if (token != null) builder.header("Authorization","Bearer " + token);
+        return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 
     private void verifyHistory() throws Exception {

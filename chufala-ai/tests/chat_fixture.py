@@ -3,11 +3,16 @@
 import asyncio
 import json
 from collections import Counter
+from pathlib import Path
 from typing import Any
 
 import httpx
 from fastapi.responses import StreamingResponse
 
+REGISTRY = json.loads(
+    (Path(__file__).resolve().parents[2] / "chufala-backend/chufala-web/src/main/resources/chat-tools.json")
+    .read_text(encoding="utf-8")
+)
 calls: Counter[str] = Counter()
 interrupted = asyncio.Event()
 
@@ -45,11 +50,15 @@ async def chat_provider(request: httpx.Request, scenario: str):
     calls[scenario] += 1
     body = json.loads(request.content)
     names = {item["function"]["name"] for item in body["tools"]}
+    assert len(names) == len(body["tools"])
+    for item in body["tools"]:
+        name = item["function"]["name"]
+        assert item == {"type": "function", "function": {"name": name, **REGISTRY[name]}}
     if scenario == "订单工具已停用":
         assert not names.intersection(
             {"queryHotelOrderByUserIdPage", "queryHotelOrderByOrderId", "prepareHotelBooking"}
         )
-        assert "getCityForecast" in names
+        assert len(names) == 10 and "getCityForecast" in names
         # A provider attempting to use a disabled tool must not create a draft.
         return tool(
             "prepareHotelBooking",
@@ -71,11 +80,22 @@ async def chat_provider(request: httpx.Request, scenario: str):
         "getRoomAvailability",
     }
     messages = body["messages"]
-    if scenario == "规划已回退":
+    if scenario == "第二账号":
+        return completion("已连接")
+    if scenario == "会员问答":
+        assert body["model"] == "deepseek-flash"
+        return completion("会员回复")
+    if scenario == "恢复":
+        assert [m["content"] for m in messages[1:]] == ["重试", "已恢复", "追问", "追问成功", "恢复"]
+        return completion("继续")
+    if scenario == "核对行程":
         return completion("仍由内部聊天回复")
     assert "grant" not in body and "userId" not in body
     if scenario == "按我的偏好推荐景点":
         prompt = messages[-1]["content"]
+        if "历史文化" in prompt:
+            assert "本次可参考的兴趣标签为历史文化" in prompt
+            return completion("推荐合成展馆")
         assert "revision" not in prompt and "历史文化" not in prompt
         if "美食探索" in prompt:
             return completion("推荐合成小吃街")
@@ -114,6 +134,9 @@ async def chat_provider(request: httpx.Request, scenario: str):
     if scenario == "重试" and calls[scenario] == 1:
         return httpx.Response(503)
     if scenario == "第二天几点出发":
+        if "行程版本 2" in messages[-1]["content"]:
+            assert "丝绸博物馆" in messages[-1]["content"] and "第2天" in messages[-1]["content"]
+            return completion("上午参观丝绸博物馆")
         assert "茶园" in messages[-1]["content"] and "09:00" in messages[-1]["content"]
         return completion("第二天上午九点游览茶园")
     if scenario == "旧行程预算和天气":
@@ -183,6 +206,9 @@ def chat_stream(body: dict[str, Any]):
         },
     }
     frames = {
+        "缺终态": [first],
+        "未知工具": [{**lookup, "payload": {**lookup["payload"], "name": "confirmDraft"}}],
+        "错误类型": [{**lookup, "payload": {**lookup["payload"], "arguments": {"orderId": 123}}}],
         "重复": [first, first, last],
         "越权": [lookup],
         "乱序": [last],
@@ -204,10 +230,10 @@ def verify_chat(stopped: bool):
     assert stopped and interrupted.is_set()
     assert calls == Counter(
         {
-            "按我的偏好推荐景点": 4,
+            "按我的偏好推荐景点": 5,
             "这次只去自然景点，不按我的偏好推荐": 1,
             "普通旅行问题": 1,
-            "规划已回退": 1,
+            "核对行程": 1,
             "订单工具已停用": 1,
             "苏州四月一日天气": 2,
             "苏州今天天气": 1,
@@ -217,12 +243,18 @@ def verify_chat(stopped: bool):
             "重试": 2,
             "追问": 1,
             "旧行程预算和天气": 1,
-            "第二天几点出发": 1,
+            "第二天几点出发": 2,
             "停止": 1,
             "图片": 1,
             "订单": 2,
             "工具故障": 2,
             "中断": 1,
+            "第二账号": 1,
+            "会员问答": 1,
+            "恢复": 1,
+            "缺终态": 1,
+            "未知工具": 1,
+            "错误类型": 1,
             "重复": 1,
             "越权": 1,
             "乱序": 1,

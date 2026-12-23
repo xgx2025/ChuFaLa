@@ -3,7 +3,6 @@ package com.hope.chufala.agent.tool;
 import com.hope.chufala.model.entity.Hotel;
 import com.hope.chufala.model.entity.Room;
 import com.hope.chufala.service.IHotelService;
-import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -26,7 +25,6 @@ public class HotelInfoTools {
                 room.getBed(), room.getPeople());
     }
 
-    @Tool(description = "根据酒店ID查询酒店与房型列表，房价单位分")
     public HotelInfo getHotelRoomsByHotelId(String hotelId) {
         Hotel hotel = hotelService.getHotelDetail(Long.valueOf(hotelId));
         if (hotel == null) return null;
@@ -35,7 +33,6 @@ public class HotelInfoTools {
                         hotel.getRoomList().stream().limit(50).map(this::room).toList());
     }
 
-    @Tool(description = "根据房型ID查询房型，房价单位分")
     public RoomInfo getRoomInfoByRoomId(String roomId) {
         Room room = hotelService.getRoomInfo(Long.valueOf(roomId));
         return room == null ? null : room(room);

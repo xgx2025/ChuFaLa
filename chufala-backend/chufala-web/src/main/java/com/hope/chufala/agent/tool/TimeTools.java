@@ -1,6 +1,5 @@
 package com.hope.chufala.agent.tool;
 
-import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.stereotype.Component;
 
 /**
@@ -16,7 +15,6 @@ public class TimeTools {
      *
      * @return 当前时间的字符串表示
      */
-    @Tool(description = "获取当前真实时间")
     public String getCurrentTime() {
         return java.time.LocalDateTime.now().toString();
     }

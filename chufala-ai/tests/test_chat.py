@@ -169,3 +169,51 @@ def test_inflight_timeout():
             ]
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("fault", ["connect", "timeout", 429, 503])
+def test_provider_unavailable(fault):
+    def provider(_: httpx.Request):
+        if fault == "connect":
+            raise httpx.ConnectError("unreachable")
+        if fault == "timeout":
+            raise httpx.ReadTimeout("first delta")
+        return httpx.Response(fault)
+
+    with TestClient(create_app(SETTINGS, httpx.MockTransport(provider))) as client:
+        event = json.loads(client.post(BASE + "stream", json=request(), headers=AUTH).text)
+        assert (event["type"], event["payload"]) == ("failed", "unavailable")
+
+
+def test_no_empty_success_after_tool_failure():
+    responses = iter(
+        [
+            chunk(
+                {
+                    "tool_calls": [
+                        {"id": "c", "index": 0, "function": {"name": "lookup", "arguments": "{}"}}
+                    ]
+                },
+                "tool_calls",
+            ),
+            chunk({}, "stop"),
+        ]
+    )
+
+    async def run():
+        chat = Chat.model_validate(
+            request(tools=[{"name": "lookup", "description": "test", "parameters": {}}])
+        )
+        session = Session(chat)
+        transport = httpx.MockTransport(lambda _: next(responses))
+        async with httpx.AsyncClient(transport=transport) as client:
+            types = []
+            async for raw in session.stream(client, SETTINGS):
+                event = json.loads(raw)
+                types.append(event["type"])
+                if event["type"] == "toolCall":
+                    session.pending["c"].set_result('{"error":"tool_unavailable"}')
+            assert types == ["toolCall", "failed"]
+            assert not session.pending
+
+    asyncio.run(run())

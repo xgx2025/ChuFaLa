@@ -8,7 +8,6 @@ import com.hope.chufala.model.entity.UploadedFile;
 import com.hope.chufala.service.*;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Flux;
 
@@ -26,9 +25,7 @@ class ChatServiceTest {
             mock(IAttachmentService.class), files, streams, mock(TravelPreferenceService.class));
 
     @Test
-    void planAndIntentDoNotInheritChatPermissions() {
-        assertEquals("qwen", ModelPolicy.INTENT);
-        assertEquals("deepseek", ModelPolicy.STRUCTURED_PLANNING);
+    void modelPermissions() {
         assertEquals("qwen", policy.chat(7L, "", false));
         assertEquals("qwen", policy.chat(7L, null, false));
         assertThrows(ForbiddenException.class, () -> policy.chat(7L, "deepseek", false));
@@ -37,15 +34,16 @@ class ChatServiceTest {
         assertEquals("deepseek", policy.chat(7L, "deepseek", false));
         assertEquals("doubao", policy.chat(7L, "deepseek", true));
         assertThrows(IllegalArgumentException.class, () -> policy.chat(7L, "zhipu", false));
-        assertThrows(IllegalStateException.class, () -> new JavaChatEngine(Map.of(), null)
-                .stream(new ChatEngine.Request(7L, "1", "2", "qwen", "test", List.of(), ChatContext.from(List.of(), ""), 0, null)));
+        var engine = new PythonChatEngine(null, streams, conversations, null, "", "");
+        assertThrows(RuntimeException.class, () -> engine.stream(new ChatEngine.Request(7L, "1", "2",
+                "qwen", "test", List.of(), ChatContext.from(List.of(), ""), 0, null)).blockLast());
     }
 
     @Test
     void registeredToolsIncludeDraftButCannotConfirmOrPay() {
         var tools = new ChatTools(streams, new OrderTools(), new AttractionTools(),
                 new UserInfoTools(), new HotelInfoTools(), new TimeTools(), new LiveTravelTools(null, null));
-        var names = Arrays.stream(tools.forMessage("2")).map(t -> t.getToolDefinition().name()).toList();
+        var names = Arrays.stream(tools.forMessage("2")).map(t -> t.definition().name()).toList();
         assertTrue(names.contains("prepareHotelBooking"));
         assertTrue(names.contains("findAttractionByCity"));
         assertTrue(names.contains("getHotelRoomsByHotelId"));
@@ -90,7 +88,7 @@ class ChatServiceTest {
         var tools = new ChatTools(streams, new OrderTools(), new AttractionTools(),
                 new UserInfoTools(), new HotelInfoTools(), new TimeTools(), new LiveTravelTools(null, null));
         org.springframework.test.util.ReflectionTestUtils.setField(tools, "orderToolsEnabled", false);
-        var names = Arrays.stream(tools.forMessage("42")).map(c -> c.getToolDefinition().name()).toList();
+        var names = Arrays.stream(tools.forMessage("42")).map(c -> c.definition().name()).toList();
         assertTrue(names.contains("getCityForecast"));
         assertFalse(names.contains("prepareHotelBooking"));
         assertFalse(names.contains("queryHotelOrderByOrderId"));
@@ -98,20 +96,47 @@ class ChatServiceTest {
     }
 
     @Test
+    void draftIsValidatedBeforePublicationAndOnlyCentsReachProvider() throws Exception {
+        var orders = mock(OrderTools.class);
+        var tools = new ChatTools(streams, orders, null, null, null, null, null);
+        var quote = Arrays.stream(tools.forMessage("42")).filter(tool ->
+                tool.definition().name().equals("prepareHotelBooking")).findFirst().orElseThrow();
+        var evidence = new LiveEvidence("房价多少", false);
+        var context = new com.hope.chufala.security.ToolUserContext(7L, "42", "c", Long.MAX_VALUE, evidence);
+        when(streams.belongsTo("42", 7L)).thenReturn(true);
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var args = json.readTree("""
+                {"checkIn":"2030-04-01","checkOut":"2030-04-02","roomCount":1,"roomTypeId":"1"}
+                """);
+        var card = new com.hope.chufala.model.vo.HotelBookingDraftVO("draft", "2", "1", "大床房",
+                java.time.LocalDate.parse("2030-04-01"), java.time.LocalDate.parse("2030-04-02"),
+                1, new java.math.BigDecimal("12.34"), Long.MAX_VALUE);
+        when(orders.prepareHotelBooking(any(), any(), eq(1), eq("1"), isNull(), eq(context)))
+                .thenReturn(null).thenReturn(card);
+        assertThrows(IllegalStateException.class, () -> quote.call(args, context));
+        verify(streams, never()).publish(any(), any(), any());
+        var result = json.readTree(quote.call(args, context));
+        assertEquals(1234, result.required("totalPriceCents").intValue());
+        assertFalse(result.has("roomType"));
+        verify(streams).publish(eq("42"), eq("bookingDraft"), contains("大床房"));
+        assertEquals("已核实", evidence.guard(Flux.just("已核实")).blockLast());
+    }
+
+    @Test
     void callbackAuthorityAndQuotaAreShared() {
         var tools = new ChatTools(streams, new OrderTools(), new AttractionTools(),
                 new UserInfoTools(), new HotelInfoTools(), new TimeTools(), new LiveTravelTools(null, null));
         var callbacks = Arrays.stream(tools.forMessage("42")).collect(java.util.stream.Collectors.toMap(
-                cb -> cb.getToolDefinition().name(), cb -> cb));
+                cb -> cb.definition().name(), cb -> cb));
         var time = callbacks.get("getCurrentTime");
-        var auth = new org.springframework.ai.chat.model.ToolContext(Map.of("userId", 7L));
-        assertThrows(RuntimeException.class, () -> time.call("{}"));
-        assertThrows(IllegalStateException.class, () -> time.call("{}", auth));
+        var auth = new com.hope.chufala.security.ToolUserContext(7L,"42","c",Long.MAX_VALUE,null);
+        assertThrows(RuntimeException.class, () -> time.call(null,null));
+        assertThrows(IllegalStateException.class, () -> time.call(null, auth));
         when(streams.belongsTo("42", 7L)).thenReturn(true);
-        assertThrows(IllegalStateException.class, () -> time.call("{}",
-                new org.springframework.ai.chat.model.ToolContext(Map.of("userId", 7L, "deadlineMs", 1L))));
-        for (int i = 0; i < 8; i++) assertNotNull(time.call("{}", auth));
-        assertThrows(IllegalStateException.class, () -> callbacks.get("prepareHotelBooking").call("{}", auth));
+        assertThrows(IllegalStateException.class, () -> time.call(null,
+                new com.hope.chufala.security.ToolUserContext(7L,"42","c",1L,null)));
+        for (int i = 0; i < 8; i++) assertNotNull(time.call(null, auth));
+        assertThrows(IllegalStateException.class, () -> callbacks.get("prepareHotelBooking").call(null, auth));
         verify(streams, never()).publish(any(), any(), any());
     }
 

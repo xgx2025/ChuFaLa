@@ -127,9 +127,9 @@ public class TripAdjustments {
                 LocalDate.parse(trip.getCheckIn()),LocalDate.parse(trip.getCheckOut()),trip.getPlanning().constraints());
         var estimates = trip.getBudgetSummary().getBreakdown().stream()
                 .filter(b -> List.of("交通费用","餐饮费用").contains(b.getCategory()))
-                .map(b -> new CalculateBudgetNode.TravelBudget.Budget(b.getCategory(), b.getAmount())).toList();
+                .map(b -> new TripBudget.TravelBudget.Budget(b.getCategory(), b.getAmount())).toList();
         var state = new TravelPlanState(Map.of(TravelPlanState.USER_PLAN,input,TravelPlanState.ITINERARY_SKELETON,trip));
-        trip.setBudgetSummary(CalculateBudgetNode.calculate(state,new CalculateBudgetNode.TravelBudget(estimates)));
+        trip.setBudgetSummary(TripBudget.calculate(state,new TripBudget.TravelBudget(estimates)));
         TripTiming.describe(trip);
     }
 

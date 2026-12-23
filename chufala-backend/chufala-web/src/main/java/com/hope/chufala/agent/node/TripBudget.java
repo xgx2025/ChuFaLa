@@ -1,62 +1,19 @@
 package com.hope.chufala.agent.node;
 
-import com.hope.chufala.agent.ModelPolicy;
 import com.hope.chufala.agent.TravelPlanState;
 import com.hope.chufala.model.vo.*;
-import jakarta.annotation.Resource;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import lombok.AllArgsConstructor;
 import lombok.Data;
-import lombok.extern.slf4j.Slf4j;
 import lombok.NoArgsConstructor;
-import org.bsc.langgraph4j.action.NodeAction;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.stereotype.Component;
 
-/** 门票按人计费，住宿按首选酒店的间夜估价计费。 */
-@Slf4j
-@Component
-public class CalculateBudgetNode implements NodeAction<TravelPlanState> {
-    @Resource(name = ModelPolicy.STRUCTURED_PLANNING)
-    private ChatClient chatClient;
-
-    /**
-     * 计算行程预算并写回行程骨架。
-     *
-     * <p>交通和餐饮按分类名称识别；模型漏掉任一分类时保留已有费用，不因列表长度中断规划。
-     *
-     * @param state 规划状态（需含 masterPlan 与 itinerarySkeleton）
-     * @return 含更新后 itinerarySkeleton 的状态增量
-     * @throws Exception 节点执行异常
-     */
-    @Override
-    public Map<String, Object> apply(TravelPlanState state) throws Exception {
-        log.info("===CalculateBudgetNode节点===");
-        log.info("开始计算旅游预算");
-        //大模型预算餐饮、交通费用
-        String userPrompt =
-            """
-            这是行程计划：%s，人数：%s,游玩天数：%s。预算一下交通费用和餐饮费用。
-            请填充category字段（分类选择为“交通费用”、“餐饮费用”）和amount字段（分类的费用）。
-            请严格按照纯json格式返回。
-            """
-            .formatted(state.masterPlan(), state.userPlan().getPeople(), state.userPlan().getDayNum());
-        var call = chatClient.prompt()
-                .system("你是一位旅游预算师。")
-                .user(userPrompt)
-                .call();
-        var response = PlanModelUsage.read(call, TravelBudget.class, state.taskId());
-        var itinerary = state.itinerarySkeleton();
-        var summary = calculate(state, response);
-        itinerary.setBudgetSummary(summary);
-        return Map.of(TravelPlanState.ITINERARY_SKELETON, itinerary);
-    }
+final class TripBudget {
+    private TripBudget() {}
 
     static BudgetSummaryVO calculate(TravelPlanState state, TravelBudget response) {
         var plan = state.userPlan();

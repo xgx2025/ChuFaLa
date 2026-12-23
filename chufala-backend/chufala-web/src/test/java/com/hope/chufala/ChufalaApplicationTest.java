@@ -12,19 +12,12 @@ import com.hope.chufala.agent.AgentService;
 import com.hope.chufala.service.impl.HotelServiceImpl;
 
 import com.hope.chufala.agent.tool.AttractionTools;
-import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
-import org.bsc.langgraph4j.GraphStateException;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.converter.BeanOutputConverter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.core.io.UrlResource;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.http.MediaType;
 
-import java.net.MalformedURLException;
 import java.text.DecimalFormat;
 import java.time.LocalDate;
 import java.util.List;
@@ -52,9 +45,6 @@ public class ChufalaApplicationTest {
     private AgentService agentService;
     @Autowired
     private HotelServiceImpl hotelService;
-
-    @Resource(name = "doubao")
-    private ChatClient chatClient;
 
     @Autowired
     private AttractionTools attractionTools;
@@ -99,14 +89,6 @@ public class ChufalaApplicationTest {
 //    }
 
     @Test
-    void testStructuredOutput(){
-        BeanOutputConverter<TravelItineraryVO> converter = new BeanOutputConverter<>(TravelItineraryVO.class);
-        String format = converter.getFormat();
-        System.out.println(format);
-
-    }
-
-    @Test
     void testGetNow(){
         LocalDate now = LocalDate.now();
         System.out.println(now.toString());
@@ -138,35 +120,6 @@ public class ChufalaApplicationTest {
     void testCandidateHotel(){
         List<HotelInfoVO> hotelInfoList = hotelService.findHotelSimpleByCity("张家界");
         System.out.println(hotelInfoList);
-    }
-
-    @Test //图像识别
-    void testImageRecognition(){
-        String response = chatClient
-                .prompt()
-                .user("图片中展示的是哪里：\n" +
-                        "https://chufala.oss-cn-shenzhen.aliyuncs.com/ec165819-b89a-4f8c-8c28-c6b42a400c8a.jpg")
-                .call()
-                .content();
-        System.out.println("识别结果："+response);
-    }
-
-    @Test
-    void testImageRecognition2(){
-        UrlResource resource = null;
-        try {
-             resource = new UrlResource("https://chufala.oss-cn-shenzhen.aliyuncs.com/ec165819-b89a-4f8c-8c28-c6b42a400c8a.jpg");
-        } catch (MalformedURLException e) {
-            log.error("图片地址错误",e);
-            throw new RuntimeException(e);
-        }
-        UrlResource finalResource = resource;
-        String response = chatClient
-                .prompt()
-                .user(u->u.text("请识别下面图片中的景点名称：").media(MediaType.IMAGE_JPEG,finalResource))
-                .call()
-                .content();
-        System.out.println("识别结果："+response);
     }
 
     @Test

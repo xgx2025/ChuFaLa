@@ -3,8 +3,6 @@ package com.hope.chufala;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.hope.chufala.payment.adapter.HotelPaymentAdapter;
 import com.hope.chufala.payment.adapter.MembershipPaymentAdapter;
-import com.hope.chufala.agent.tool.OrderTools;
-import com.hope.chufala.agent.tool.UserInfoTools;
 import com.hope.chufala.common.exception.ForbiddenException;
 import com.hope.chufala.common.exception.ResourceNotFoundException;
 import com.hope.chufala.mapper.AiConversationMapper;
@@ -25,11 +23,9 @@ import com.hope.chufala.service.impl.AiServiceImpl;
 import com.hope.chufala.service.impl.HotelOrderServiceImpl;
 import com.hope.chufala.service.impl.PlanHistoryServiceImpl;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.test.util.ReflectionTestUtils;
-import org.springframework.ai.support.ToolCallbacks;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -39,7 +35,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
-import java.util.Map;
 
 /**
  * 越权访问回归测试。
@@ -126,10 +121,10 @@ class AuthorizationRegressionTest {
 
     @Test
     void agentToolsUseServerProvidedIdentity() {
-        assertEquals(202L, ToolUserContext.getUserId(new ToolContext(Map.of("userId", 202L))));
+        assertEquals(202L, ToolUserContext.getUserId(new ToolUserContext(202L,"1","c",1,null)));
         assertThrows(ForbiddenException.class,
-                () -> ToolUserContext.getUserId(new ToolContext(Map.of())));
-        assertEquals(4, ToolCallbacks.from(new OrderTools(), new UserInfoTools()).length);
+                () -> ToolUserContext.getUserId(new ToolUserContext(null,"1","c",1,null)));
+        assertThrows(ForbiddenException.class, () -> ToolUserContext.getUserId(null));
     }
 
     @Test

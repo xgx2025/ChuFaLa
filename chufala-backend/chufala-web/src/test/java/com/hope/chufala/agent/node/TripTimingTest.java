@@ -21,7 +21,7 @@ class TripTimingTest {
         b.setPosition(new Double[]{120.051,30d});
         a.setOpenTime("09:00-10:00");
         b.setOpenTime(a.getOpenTime());
-        assertEquals(540, PlanItineraryNode.nextSlot(b.getOpenTime(), PlanItineraryNode.nextSlot(a.getOpenTime(),0)));
+        assertEquals(540, ItineraryAssembler.nextSlot(b.getOpenTime(), ItineraryAssembler.nextSlot(a.getOpenTime(),0)));
         var stops = List.of(a,b);
         assertThrows(PlanConstraintException.class, () -> TripTiming.project(stops, TripConstraints.DEFAULT, Map.of()));
         b.setOpenTime("09:00-11:30 13:00-18:00");

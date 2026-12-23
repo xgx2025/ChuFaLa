@@ -51,7 +51,7 @@ class PlanEvaluationTest {
         plan.setPeople(people);
         plan.setRoomCount(rooms);
         plan.validate();
-        var summary = CalculateBudgetNode.calculate(fixture(ticket, price), null);
+        var summary = TripBudget.calculate(fixture(ticket, price), null);
         assertEquals(expected, summary.getTotal());
         assertEquals((days - 1) * rooms, summary.getRoomNights());
     }
@@ -72,7 +72,7 @@ class PlanEvaluationTest {
     @ParameterizedTest
     @CsvSource({",300,600,5", "50,,300,4", ",,0,7", "-1,100,200,5", "20,-1,120,4"})
     void missingOrNegativePricesDoNotBecomeFree(Double ticket, Double price, double subtotal, int missing) {
-        var result = CalculateBudgetNode.calculate(fixture(ticket, price), null);
+        var result = TripBudget.calculate(fixture(ticket, price), null);
         assertEquals(subtotal, result.getTotal());
         assertEquals(missing, result.getMissing().size());
         assertTrue(result.getBreakdown().stream().allMatch(item -> item.getAmount() > 0));
@@ -95,9 +95,9 @@ class PlanEvaluationTest {
         };
         when(maps.getWeather("杭州")).thenReturn(response);
         var state = fixture(0.0, 300.0);
-        new WeatherInquiryNode(maps, new ObjectMapper()).apply(state);
+        IncompleteModelOutputTest.applyWeather(new ForecastService(maps, new ObjectMapper()),state);
         assertTrue(state.itinerarySkeleton().getDailySchedules().stream()
                 .allMatch(day -> "暂无预报".equals(day.getWeather()) && day.getTemperature() == null));
-        assertEquals(600.0, CalculateBudgetNode.calculate(state, null).getTotal());
+        assertEquals(600.0, TripBudget.calculate(state, null).getTotal());
     }
 }

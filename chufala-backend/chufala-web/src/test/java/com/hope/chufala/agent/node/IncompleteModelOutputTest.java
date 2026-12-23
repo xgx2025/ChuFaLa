@@ -13,9 +13,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.client.ResponseEntity;
-import org.springframework.test.util.ReflectionTestUtils;
 import reactor.core.publisher.Mono;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -28,59 +25,47 @@ class IncompleteModelOutputTest {
     @Test
     void fewerWeatherDaysLeaveMissingDaysUnspecified() throws Exception {
         var maps = mock(MapTools.class);
-        WeatherInquiryNode node = new WeatherInquiryNode(maps, new ObjectMapper());
+        ForecastService node = new ForecastService(maps, new ObjectMapper());
         when(maps.getWeather("杭州")).thenReturn(Mono.just("""
                 {"forecasts":[{"casts":[{"date":"2026-10-21","dayweather":"晴天","daytemp":"20","nighttemp":"10"}]}]}
                 """));
         var itinerary = itinerary(2);
-        node.apply(state(itinerary));
+        applyWeather(node,state(itinerary));
         assertEquals("暂无预报", itinerary.getDailySchedules().get(0).getWeather());
         assertEquals("晴天", itinerary.getDailySchedules().get(1).getWeather());
         assertEquals("10～20℃", itinerary.getDailySchedules().get(1).getTemperature());
         assertNotNull(itinerary.getDailySchedules().get(1).getWeatherQueriedAt());
         when(maps.getWeather("杭州")).thenReturn(Mono.error(new IllegalStateException()));
-        node.apply(state(itinerary));
+        applyWeather(node,state(itinerary));
         assertNull(itinerary.getDailySchedules().get(1).getTemperature());
     }
 
     @Test
     void fewerHotelDaysDoNotInterruptBudgetStage() throws Exception {
-        ChatClient client = mock(ChatClient.class, RETURNS_DEEP_STUBS);
-        RecommendHotelNode node = new RecommendHotelNode();
-        ReflectionTestUtils.setField(node, "chatClient", client);
-        when(client.prompt().system(anyString()).user(anyString()).call()
-                .responseEntity(RecommendHotelNode.HotelList.class))
-                .thenReturn(new ResponseEntity<>(null, new RecommendHotelNode.HotelList(List.of(
-                        new RecommendHotelNode.DailyHotel(List.of("1"), List.of("酒店"))))));
+        var result = new HotelAssignment.HotelList(List.of(
+                new HotelAssignment.DailyHotel(List.of("1"), List.of("酒店"))));
         TravelItineraryVO itinerary = itinerary(2);
 
         HotelInfoVO candidate = new HotelInfoVO();
         candidate.setId(1L);
-        var input = new TravelPlanState(Map.of(TravelPlanState.TASK_ID, "task-1", TravelPlanState.USER_PLAN, plan,
-                TravelPlanState.ITINERARY_SKELETON, itinerary, TravelPlanState.CANDIDATE_HOTELS, List.of(candidate)));
-        node.apply(input);
+        var nights = itinerary.getDailySchedules().subList(0,1);
+        HotelAssignment.assign(nights,Map.of("1",candidate),result);
 
         assertEquals(1, itinerary.getDailySchedules().get(0).getRecommendHotels().size());
         assertNull(itinerary.getDailySchedules().get(1).getRecommendHotels());
         candidate.setId(2L);
-        assertThrows(PlanConstraintException.class, () -> node.apply(input));
+        assertThrows(PlanConstraintException.class, () -> HotelAssignment.assign(nights,Map.of("2",candidate),result));
     }
 
     @Test
     void singleBudgetCategoryStillProducesFiniteTotal() throws Exception {
-        ChatClient client = mock(ChatClient.class, RETURNS_DEEP_STUBS);
-        CalculateBudgetNode node = new CalculateBudgetNode();
-        ReflectionTestUtils.setField(node, "chatClient", client);
-        when(client.prompt().system(anyString()).user(anyString()).call()
-                .responseEntity(CalculateBudgetNode.TravelBudget.class))
-                .thenReturn(new ResponseEntity<>(null, new CalculateBudgetNode.TravelBudget(List.of(
-                        new CalculateBudgetNode.TravelBudget.Budget("交通费用", 100.0)))));
         TravelItineraryVO itinerary = itinerary(1);
         AttractionInfoVO attraction = new AttractionInfoVO();
         attraction.setPrice(50.0);
         itinerary.getDailySchedules().get(0).setActivities(List.of(attraction));
 
-        node.apply(state(itinerary));
+        itinerary.setBudgetSummary(TripBudget.calculate(state(itinerary),
+                new TripBudget.TravelBudget(List.of(new TripBudget.TravelBudget.Budget("交通费用", 100.0)))));
 
         assertEquals(200.0, itinerary.getBudgetSummary().getTotal());
         assertTrue(itinerary.getBudgetSummary().getMissing().contains("第1晚房价"));
@@ -95,7 +80,7 @@ class IncompleteModelOutputTest {
         var hotel = new HotelInfoVO();
         hotel.setPrice(300.0);
         itinerary.getDailySchedules().forEach(d -> d.setRecommendHotels(List.of(hotel)));
-        assertEquals(600.0, CalculateBudgetNode.calculate(state(itinerary), null).getTotal());
+        assertEquals(600.0, TripBudget.calculate(state(itinerary), null).getTotal());
         plan.setRoomCount(2);
         plan.setCheckIn(plan.getStartDate().plusDays(1));
         plan.setCheckOut(plan.getStartDate().plusDays(2));
@@ -104,18 +89,17 @@ class IncompleteModelOutputTest {
         cheap.setPrice(200.0);
         var input = new TravelPlanState(Map.of(TravelPlanState.USER_PLAN, plan,
                 TravelPlanState.ITINERARY_SKELETON, itinerary, TravelPlanState.CANDIDATE_HOTELS, List.of(cheap)));
-        var estimate = CalculateBudgetNode.calculate(input, null);
+        var estimate = TripBudget.calculate(input, null);
         assertEquals(400.0, estimate.getTotal());
         assertEquals(100, estimate.getOverBudget().intValueExact());
         assertTrue(estimate.isHotelAdjusted());
     }
 
     @Test
-    void distanceUsesMinutesAndPreservesRemainder() {
-        assertEquals("1分钟", DistanceCalculationNode.estimateTime(0));
-        assertEquals("6分钟", DistanceCalculationNode.estimateTime(1));
-        assertEquals("10分钟", DistanceCalculationNode.estimateTime(10.0 / 6));
-        assertEquals("1小时6分钟", DistanceCalculationNode.estimateTime(11));
+    void centsRoundOnceAndUnknownIsNotFree() {
+        assertNull(PythonPlanClient.cents(null));
+        assertEquals(0L,PythonPlanClient.cents(0d));
+        assertEquals(101L,PythonPlanClient.cents(1.005));
     }
 
     private TravelPlanState state(TravelItineraryVO itinerary) {
@@ -135,5 +119,15 @@ class IncompleteModelOutputTest {
         TravelItineraryVO itinerary = new TravelItineraryVO();
         itinerary.setDailySchedules(schedules);
         return itinerary;
+    }
+    static void applyWeather(ForecastService service, TravelPlanState state) {
+        var forecast = service.query(state);
+        for (var day : state.itinerarySkeleton().getDailySchedules()) {
+            var date = state.userPlan().getStartDate().plusDays(day.getDay()-1).toString();
+            var cast = forecast.get(date);
+            PythonPlanClient.setForecast(day, date, "高德地图 MCP", "2030-01-01T00:00:00Z", cast == null ? null :
+                    new TravelPlanState.Forecast(date,cast.get("dayweather").asText(),cast.get("daytemp").asText(),
+                            cast.get("nighttemp").asText()));
+        }
     }
 }

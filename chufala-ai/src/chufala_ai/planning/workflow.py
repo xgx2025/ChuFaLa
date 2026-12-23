@@ -1,11 +1,8 @@
 """One edge per HTTP request. Only Java may commit a transition or retry a step."""
 
 import asyncio
-import json
-import math
 import time
 from datetime import timedelta
-from decimal import ROUND_HALF_UP, Decimal
 
 from pydantic import ValidationError
 
@@ -15,21 +12,16 @@ from chufala_ai.api.advance import (
     Amount,
     Budget,
     Candidates,
-    Distances,
     Hotel,
-    Leg,
-    Routes,
-    Stays,
+    TimedRoutes,
     Times,
     Weather,
     WeatherDay,
-    valid_night,
 )
-from chufala_ai.api.contracts import Candidate, Contract, Id, SelectionRequest, Usage
+from chufala_ai.api.contracts import Candidate, SelectionRequest, Usage
 from chufala_ai.models.deepseek import DeepSeek, SelectionFailure
 from chufala_ai.planning.selection import select_attractions
-from chufala_ai.planning.timetable import HOURS, arrange, distance, nearby_stays, schedule
-from chufala_ai.prompts import planning_v1
+from chufala_ai.planning.timetable import HOURS, arrange, nearby_stays, schedule
 
 
 def next_slot(hours: str | None, earliest: int = 0) -> int | None:
@@ -55,10 +47,9 @@ def candidates(req: Advance) -> Candidates:
         if (a.name or "").strip() and next_slot(a.openTime) is not None
     ]
     places.sort(key=lambda a: -score((a.name or "") + (a.tags or "")))
-    if req.workflowVersion == "python-v2":
-        rules = req.plan.constraints
-        places = [a for a in places if a.name not in rules.avoid]
-        places.sort(key=lambda a: a.name not in rules.mustVisit)
+    rules = req.plan.constraints
+    places = [a for a in places if a.name not in rules.avoid]
+    places.sort(key=lambda a: a.name not in rules.mustVisit)
     hotels = [h for h in req.state.hotels if (h.name or "").strip()]
     hotels.sort(key=lambda h: not score(h.name or ""))
     return Candidates(
@@ -66,7 +57,7 @@ def candidates(req: Advance) -> Candidates:
     )
 
 
-async def routes(req: Advance, model: DeepSeek, usage: Usage) -> Routes:
+async def routes(req: Advance, model: DeepSeek, usage: Usage) -> TimedRoutes:
     places = {a.id: a for a in req.state.attractions}
     if len(places) < req.plan.dayNum:
         raise SelectionFailure("insufficient_attractions")
@@ -84,16 +75,7 @@ async def routes(req: Advance, model: DeepSeek, usage: Usage) -> Routes:
     )
     check_deadline(req)
     result = await select_attractions(selection, model, usage)
-    if req.workflowVersion == "python-v2":
-        return arrange(req, result.schedules)
-    for day in result.schedules:
-        earliest = 0
-        for item in day.attractionIds:
-            slot = next_slot(places[item].openTime, earliest)
-            if slot is None:
-                raise SelectionFailure("opening_hours")
-            earliest = slot
-    return Routes(schedules=result.schedules)
+    return arrange(req, result.schedules)
 
 
 def weather(req: Advance) -> Weather:
@@ -115,76 +97,7 @@ def weather(req: Advance) -> Weather:
     return Weather(source="高德地图 MCP", queriedAt=req.state.queriedAt or "", days=days)
 
 
-def leg(origin: list[float] | None, destination: list[float] | None) -> Leg:
-    km = distance(origin, destination)
-    if km is None:
-        return Leg(distance="暂无坐标", drivingTime=None)
-    hours, minutes = divmod(max(1, math.floor(km * 6 + 0.5)), 60)
-    duration = (f"{hours}小时" if hours else "") + (f"{minutes}分钟" if minutes else "")
-    rounded = Decimal(str(km)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    return Leg(distance=f"{rounded}km（直线估算）", drivingTime=duration)
-
-
-def distances(req: Advance) -> Distances:
-    positions = {a.id: a.position for a in req.state.attractions}
-    return Distances(
-        method="haversine-10kmh",
-        legs=[
-            [leg(positions[day[i - 1]], positions[day[i]]) for i in range(1, len(day))]
-            for day in req.state.routes
-        ],
-    )
-
-
-class Night(Contract):
-    ids: list[Id]
-    reasons: list[str] | None = None
-
-
-class Recommendations(Contract):
-    dailyHotels: list[Night]
-
-
-class Estimate(Contract):
-    category: str | None = None
-    amountCents: int | None = None
-
-
-class Estimates(Contract):
-    budgetList: list[Estimate | None] | None = None
-
-
-def itinerary(req: Advance) -> dict[str, object]:
-    names = {a.id: a.name for a in req.state.attractions}
-    return {
-        "destination": req.plan.destination,
-        "people": req.plan.people,
-        "routes": [[names[item] for item in day] for day in req.state.routes],
-    }
-
-
-async def stays(req: Advance, model: DeepSeek, usage: Usage) -> Stays:
-    nights = list(req.plan.nights())
-    ids = {h.id for h in req.state.hotels}
-    if not nights or not ids:
-        return Stays(stays=[[] for _ in nights], missing=bool(nights))
-    data = dict(
-        itinerary(req),
-        nights=nights,
-        roomCount=req.plan.roomCount,
-        budgetCents=req.plan.budgetCents,
-        preferences=req.plan.preferences,
-        hotels=[h.model_dump(exclude={"position"}) for h in req.state.hotels],
-    )
-    check_deadline(req)
-    raw = await model.complete(planning_v1.HOTELS, json.dumps(data, ensure_ascii=False), usage)
-    options = Recommendations.model_validate_json(raw).dailyHotels
-    if len(options) != len(nights) or any(not valid_night(n.ids, ids) for n in options):
-        raise SelectionFailure("invalid_hotels")
-    return Stays(stays=[n.ids for n in options], missing=False)
-
-
-def budget(req: Advance, estimates: Estimates) -> Budget:
+def budget(req: Advance) -> Budget:
     plan = req.plan
     places = {a.id: a for a in req.state.attractions}
     hotels = {h.id: h for h in req.state.hotels}
@@ -210,14 +123,9 @@ def budget(req: Advance, estimates: Estimates) -> Budget:
             missing.append(f"第{day}晚房价")
         else:
             costs["住宿费用"] = costs.get("住宿费用", 0) + price * plan.roomCount
-    for item in estimates.budgetList or []:
-        if (
-            item
-            and item.category in ("交通费用", "餐饮费用")
-            and item.amountCents is not None
-            and item.amountCents >= 0
-        ):
-            costs.setdefault(item.category, item.amountCents)
+    for category, amount in req.state.estimates.items():
+        if category in ("交通费用", "餐饮费用"):
+            costs[category] = amount
     missing.extend(c for c in ("交通费用", "餐饮费用") if c not in costs)
     total = sum(costs.values())
     adjusted = False
@@ -277,45 +185,16 @@ async def advance(req: Advance, model: DeepSeek, usage: Usage) -> Advanced:
                 case "WeatherInquiry":
                     return result("DistanceCalculation", "logistics", weather(req))
                 case "DistanceCalculation":
-                    if req.workflowVersion == "python-v2":
-                        places = {a.id: a for a in req.state.attractions}
-                        starts = [
-                            schedule([places[i] for i in row], req.plan.constraints) or []
-                            for row in req.state.routes
-                        ]
-                        return result("RecommendHotel", "logistics", Times(starts=starts))
-                    return result("RecommendHotel", "logistics", distances(req))
+                    places = {a.id: a for a in req.state.attractions}
+                    starts = [
+                        schedule([places[i] for i in row], req.plan.constraints) or []
+                        for row in req.state.routes
+                    ]
+                    return result("RecommendHotel", "logistics", Times(starts=starts))
                 case "RecommendHotel":
-                    if req.workflowVersion == "python-v2":
-                        return result("CalculateBudget", "stays", nearby_stays(req))
-                    choices = await stays(req, model, usage)
-                    return result(
-                        "CalculateBudget",
-                        "stays",
-                        choices,
-                        bool(choices.stays and not choices.missing),
-                    )
+                    return result("CalculateBudget", "stays", nearby_stays(req))
                 case "CalculateBudget":
-                    if req.workflowVersion == "python-v2":
-                        return result(
-                            "Save",
-                            "budget",
-                            budget(
-                                req,
-                                Estimates(
-                                    budgetList=[
-                                        Estimate(category=k, amountCents=v)
-                                        for k, v in req.state.estimates.items()
-                                    ]
-                                ),
-                            ),
-                        )
-                    raw = await model.complete(
-                        planning_v1.BUDGET, json.dumps(itinerary(req), ensure_ascii=False), usage
-                    )
-                    return result(
-                        "Save", "budget", budget(req, Estimates.model_validate_json(raw)), True
-                    )
+                    return result("Save", "budget", budget(req))
     except TimeoutError as exc:
         raise SelectionFailure("deadline", 504) from exc
     except ValidationError as exc:

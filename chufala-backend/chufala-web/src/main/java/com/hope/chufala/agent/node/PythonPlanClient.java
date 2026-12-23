@@ -1,5 +1,14 @@
 package com.hope.chufala.agent.node;
 
+import com.fasterxml.jackson.core.StreamReadFeature;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.MapperFeature;
+import com.fasterxml.jackson.databind.cfg.CoercionAction;
+import com.fasterxml.jackson.databind.cfg.CoercionInputShape;
+import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.databind.type.LogicalType;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.hope.chufala.agent.PlanExecution;
 import com.hope.chufala.agent.PlanStep;
@@ -10,8 +19,7 @@ import com.hope.chufala.model.dto.TripConstraints;
 import com.hope.chufala.model.dto.UserPlanDTO;
 import com.hope.chufala.model.vo.TravelItineraryVO;
 import java.util.concurrent.CompletableFuture;
-import com.hope.chufala.agent.node.CalculateBudgetNode.TravelBudget;
-import com.hope.chufala.agent.node.PythonAttractionSelector.Usage;
+import com.hope.chufala.agent.node.TripBudget.TravelBudget;
 import com.hope.chufala.infra.task.RedisPlanTaskStore;
 import com.hope.chufala.model.vo.AttractionInfoVO;
 import com.hope.chufala.model.vo.DailyScheduleVO;
@@ -34,8 +42,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import static com.hope.chufala.agent.node.PythonAttractionSelector.JSON;
-import static com.hope.chufala.agent.node.PythonAttractionSelector.cents;
 
 /** Java 批量提供工具数据，Python 返回当前节点的增量。展示资料与核算价格只取 Java 快照。 */
 @Component
@@ -44,7 +50,7 @@ import static com.hope.chufala.agent.node.PythonAttractionSelector.cents;
 public class PythonPlanClient {
     private final IAttractionService attractions;
     private final IHotelService hotels;
-    private final WeatherInquiryNode weather;
+    private final ForecastService weather;
     private final RedisPlanTaskStore tasks;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
     @Value("${ai.internal.url:http://127.0.0.1:8010}")
@@ -52,13 +58,31 @@ public class PythonPlanClient {
     @Value("${ai.internal.token:}")
     private String token;
 
+    static final JsonMapper JSON = JsonMapper.builder()
+            .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .enable(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES)
+            .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
+            .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
+            .withCoercionConfig(LogicalType.Textual, config -> {
+                for (var shape : List.of(CoercionInputShape.Integer, CoercionInputShape.Float, CoercionInputShape.Boolean)) {
+                    config.setCoercion(shape, CoercionAction.Fail);
+                }
+            }).build();
+    record Usage(Integer inputTokens, Integer outputTokens) {}
+    static Long cents(Double yuan) {
+        if (yuan == null || !Double.isFinite(yuan) || yuan < 0) return null;
+        return BigDecimal.valueOf(yuan).movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValueExact();
+    }
+
+
     record Key(String taskId, int attempt) {}
     record Plan(String destination, String startDate, int dayNum, int people, long budgetCents,
                 List<String> preferences, int roomCount, String checkIn, String checkOut, TripConstraints constraints) {}
     public record Attraction(String id, String name, String address, String openTime, String tags,
                       Long priceCents, Double[] position, String rating, int duration, String setting) {}
     record Hotel(String id, String name, Long priceCents, String rating, Double[] position) {}
-    record Ordered(List<PlanItineraryNode.PlanVo.Schedule> schedules, List<Integer> repairs, Integer conflictDay) {}
+    record Ordered(List<ItineraryAssembler.PlanVo.Schedule> schedules, List<Integer> repairs, Integer conflictDay) {}
     record State(List<Attraction> attractions, List<Hotel> hotels, List<List<String>> routes,
                  List<List<String>> stays, List<Forecast> forecasts, String queriedAt, Map<String, Long> estimates) {}
     record Request(String taskId, int attempt, String workflowVersion, int schemaVersion, String stepId,
@@ -68,19 +92,27 @@ public class PythonPlanClient {
     record Candidates(List<String> attractionIds, List<String> hotelIds) {}
     record WeatherDay(String date, String weather, String temperature) {}
     record Weather(String source, String queriedAt, List<WeatherDay> days) {}
-    record Leg(String distance, String drivingTime) {}
     record Times(List<List<Integer>> starts) {}
-    record Distances(String method, List<List<Leg>> legs) {}
     record Stays(List<List<String>> stays, boolean missing) {}
     record Amount(String category, long amountCents) {}
     record Budget(List<Amount> breakdown, long totalCents, long overBudgetCents, List<String> missing,
                   int roomNights, boolean hotelAdjusted, List<List<String>> stays, String suggestion) {}
 
+    private URI endpoint() throws Unavailable {
+        try {
+            var base = URI.create(url);
+            if (base.getHost() == null || base.getUserInfo() != null || base.getFragment() != null
+                    || base.getQuery() != null || !List.of("http", "https").contains(base.getScheme())
+                    || !token.matches("[!-~]+")) throw new Unavailable();
+            return base;
+        } catch (IllegalArgumentException invalid) {
+            throw new Unavailable();
+        }
+    }
+
     private HttpRequest post(String action, Object data, long timeout) throws IOException {
-        var base = URI.create(url);
-        if (base.getHost() == null || base.getUserInfo() != null || base.getFragment() != null
-                || base.getQuery() != null || !List.of("http", "https").contains(base.getScheme())
-                || !token.matches("[!-~]+") || timeout <= 0) throw new IOException("内部服务不可用");
+        var base = endpoint();
+        if (timeout <= 0) throw new IOException("内部服务已超时");
         return HttpRequest.newBuilder(base.resolve("/internal/v1/plans/" + action))
                 .timeout(Duration.ofMillis(timeout))
                 .header("Authorization", "Bearer " + token).header("Content-Type", "application/json")
@@ -139,34 +171,31 @@ public class PythonPlanClient {
     }
 
     public Map<String, Object> advance(PlanExecution run, TravelPlanState state, long deadline) throws Exception {
+        endpoint(); // 缺少配置时不查询候选或天气。
         var step = PlanStep.valueOf(run.step());
         var plan = state.userPlan();
         var places = state.candidateAttractions();
         var lodging = state.candidateHotels();
-        boolean timed = "python-v2".equals(state.workflow());
         Outlook cast = state.outlook();
         if (step == PlanStep.FetchCandidates) {
-            var weatherCall = timed ? CompletableFuture.supplyAsync(() -> outlook(state)) : null;
-            var rooms = timed ? CompletableFuture.supplyAsync(() -> plan.getCheckIn().equals(plan.getCheckOut())
-                    ? List.<HotelInfoVO>of() : hotels.findTripRooms(plan)) : null;
+            var weatherCall = CompletableFuture.supplyAsync(() -> outlook(state));
+            var rooms = CompletableFuture.supplyAsync(() -> plan.getCheckIn().equals(plan.getCheckOut())
+                    ? List.<HotelInfoVO>of() : hotels.findTripRooms(plan));
             places = attractions.queryAttractionByCity(plan.getDestination()).stream()
                     .filter(a -> a.getId() != null && !a.getId().isBlank()).toList();
             tasks.checkRunning(run);
-            lodging = (timed ? rooms.get() : hotels.findHotelSimpleByCity(plan.getDestination()))
+            lodging = rooms.get()
                     .stream().filter(h -> h.getId() != null).toList();
-            if (timed) {
-                places = eligible(places, plan);
-                cast = weatherCall.get();
-            }
+            places = eligible(places, plan);
+            cast = weatherCall.get();
         }
-        if (!timed && step == PlanStep.WeatherInquiry) cast = outlook(state);
         var days = state.itinerarySkeleton() == null ? List.<DailyScheduleVO>of() : state.itinerarySkeleton().getDailySchedules();
         var input = new State(places.stream().map(PythonPlanClient::candidate).toList(),
                 lodging.stream().map(h -> new Hotel(h.getId().toString(), h.getName(), cents(h.getPrice()), h.getRating(),
                         h.getLongitude() == null || h.getLatitude() == null ? null : new Double[]{h.getLongitude(),h.getLatitude()})).toList(),
                 days.stream().map(day -> day.getActivities().stream().map(AttractionInfoVO::getId).toList()).toList(),
                 step == PlanStep.CalculateBudget ? selected(state) : List.of(), cast == null ? List.of() : cast.forecasts(),
-                cast == null ? null : cast.queriedAt(), timed ? TripTiming.estimates(plan) : Map.of());
+                cast == null ? null : cast.queriedAt(), TripTiming.estimates(plan));
         var request = new Request(run.id(), run.attempt(), state.workflow(), 1, run.step(), deadline,
                 new Plan(plan.getDestination(), plan.getStartDate().toString(), plan.getDayNum(), plan.getPeople(),
                         cents(plan.getBudget()), plan.getPreferences(), plan.getRoomCount(),
@@ -176,58 +205,46 @@ public class PythonPlanClient {
         switch (step) {
             case FetchCandidates -> {
                 var ids = JSON.treeToValue(delta, Candidates.class);
-                var checked = FetchCandidatesNode.filter(places, lodging, plan.getPreferences(), timed ? plan.rules().mustVisit() : List.of());
+                var checked = CandidateFilter.filter(places, lodging, plan.getPreferences(), plan.rules().mustVisit());
                 var snapshot = new TravelPlanState(checked);
                 require(snapshot.candidateAttractions().stream().map(AttractionInfoVO::getId).toList().equals(ids.attractionIds())
                         && snapshot.candidateHotels().stream().map(h -> h.getId().toString()).toList().equals(ids.hotelIds()));
-                if (timed) {
-                    for (var name : plan.rules().mustVisit()) {
-                        if (snapshot.candidateAttractions().stream().noneMatch(a -> name.equals(a.getName())))
-                            throw new PlanConstraintException("必去景点 " + name + " 闭馆、开放时段不明或未进入候选，请核实日期和开放时间");
-                    }
-                    var saved = new java.util.HashMap<>(checked);
-                    saved.put("outlook", cast);
-                    return saved;
+                for (var name : plan.rules().mustVisit()) {
+                    if (snapshot.candidateAttractions().stream().noneMatch(a -> name.equals(a.getName())))
+                        throw new PlanConstraintException("必去景点 " + name + " 闭馆、开放时段不明或未进入候选，请核实日期和开放时间");
                 }
-                return checked;
+                var saved = new java.util.HashMap<>(checked);
+                saved.put("outlook", cast);
+                return saved;
             }
             case PlanItinerary -> {
-                if (timed) {
-                    var order = JSON.treeToValue(delta, Ordered.class);
-                    if (order.conflictDay() != null) throw new PlanConstraintException("第" + order.conflictDay()
-                            + "天开放时段、停留、坐标或交通约束冲突。"
-                            + (plan.rules().mustVisit().isEmpty() ? "" : "必去项 " + String.join("、", plan.rules().mustVisit()) + " 已保留。")
-                            + "请核实坐标、换站或改日");
-                    require(order.repairs().size() == plan.getDayNum() && order.repairs().stream().allMatch(n -> n >= 0 && n <= 2));
-                    var assembled = PlanItineraryNode.assemble(state, (id, p, candidates) -> new PlanItineraryNode.PlanVo(order.schedules()));
-                    var trip = (TravelItineraryVO) assembled.get(TravelPlanState.ITINERARY_SKELETON);
-                    require(trip.getDailySchedules().stream().flatMap(d -> d.getActivities().stream())
-                            .map(AttractionInfoVO::getName).toList().containsAll(plan.rules().mustVisit()));
-                    for (var day : trip.getDailySchedules()) TripTiming.project(day.getActivities(), plan.rules(), Map.of());
-                    trip.setPlanning(new TravelItineraryVO.PlanningInfo(state.workflow(), "deepseek-flash", "attractions-v1",
-                            plan.getPreferences(), plan.rules(), order.repairs(), List.of(), TripTiming.ranges(plan)));
-                    return assembled;
-                }
-                var routes = JSON.treeToValue(delta, PlanItineraryNode.PlanVo.class);
-                return PlanItineraryNode.assemble(state, (id, p, candidates) -> routes);
+                var order = JSON.treeToValue(delta, Ordered.class);
+                if (order.conflictDay() != null) throw new PlanConstraintException("第" + order.conflictDay()
+                        + "天开放时段、停留、坐标或交通约束冲突。"
+                        + (plan.rules().mustVisit().isEmpty() ? "" : "必去项 " + String.join("、", plan.rules().mustVisit()) + " 已保留。")
+                        + "请核实坐标、换站或改日");
+                require(order.repairs().size() == plan.getDayNum() && order.repairs().stream().allMatch(n -> n >= 0 && n <= 2));
+                var assembled = ItineraryAssembler.assemble(state, new ItineraryAssembler.PlanVo(order.schedules()));
+                var trip = (TravelItineraryVO) assembled.get(TravelPlanState.ITINERARY_SKELETON);
+                require(trip.getDailySchedules().stream().flatMap(d -> d.getActivities().stream())
+                        .map(AttractionInfoVO::getName).toList().containsAll(plan.rules().mustVisit()));
+                for (var day : trip.getDailySchedules()) TripTiming.project(day.getActivities(), plan.rules(), Map.of());
+                trip.setPlanning(new TravelItineraryVO.PlanningInfo(state.workflow(), "deepseek-flash", "attractions-v1",
+                        plan.getPreferences(), plan.rules(), order.repairs(), List.of(), TripTiming.ranges(plan)));
+                return assembled;
             }
             case WeatherInquiry -> applyWeather(state, input, JSON.treeToValue(delta, Weather.class));
             case DistanceCalculation -> {
-                if (!timed) applyDistances(days, JSON.treeToValue(delta, Distances.class));
-                else {
-                    var times = JSON.treeToValue(delta, Times.class);
-                    require(days.stream().map(d -> d.getActivities().stream().map(TripTiming::start).toList()).toList()
-                            .equals(times.starts()));
-                }
+                var times = JSON.treeToValue(delta, Times.class);
+                require(days.stream().map(d -> d.getActivities().stream().map(TripTiming::start).toList()).toList()
+                        .equals(times.starts()));
             }
             case RecommendHotel -> applyHotels(state, JSON.treeToValue(delta, Stays.class));
             case CalculateBudget -> {
                 var budget = JSON.treeToValue(delta, Budget.class);
-                if (timed) {
-                    for (var entry : input.estimates().entrySet())
-                        require(budget.breakdown().contains(new Amount(entry.getKey(), entry.getValue())));
-                    TripTiming.describe(state.itinerarySkeleton());
-                }
+                for (var entry : input.estimates().entrySet())
+                    require(budget.breakdown().contains(new Amount(entry.getKey(), entry.getValue())));
+                TripTiming.describe(state.itinerarySkeleton());
                 applyBudget(state, budget);
             }
             default -> throw new IllegalStateException();
@@ -241,14 +258,7 @@ public class PythonPlanClient {
     private JsonNode call(Request request, PlanStep step) throws Exception {
         long start = System.currentTimeMillis();
         var usage = new Usage(null, null);
-        String prompt = switch (step) {
-            case PlanItinerary -> "attractions-v1";
-            case RecommendHotel -> request.state().hotels().isEmpty()
-                    || request.plan().checkIn().equals(request.plan().checkOut()) ? null : "hotels-v1";
-            case CalculateBudget -> "budget-v1";
-            default -> null;
-        };
-        if ("python-v2".equals(request.workflowVersion()) && step != PlanStep.PlanItinerary) prompt = null;
+        String prompt = step == PlanStep.PlanItinerary ? "attractions-v1" : null;
         String failure = "transport";
         try {
             var outbound = post("advance", request, request.deadlineEpochMs() - start);
@@ -307,34 +317,18 @@ public class PythonPlanClient {
             require(match.map(Forecast::dayweather).orElse("暂无预报").equals(cast.weather())
                     && java.util.Objects.equals(match.map(f -> f.nighttemp() + "～" + f.daytemp() + "℃").orElse(null),
                     cast.temperature()));
-            day.setWeatherDate(cast.date());
-            day.setWeatherQueriedAt(forecast.queriedAt());
-            day.setWeatherSource(forecast.source());
-            day.setWeather(cast.weather());
-            day.setTemperature(cast.temperature());
+            setForecast(day, cast.date(), forecast.source(), forecast.queriedAt(),
+                    match.orElse(null));
         }
     }
 
-    private static void applyDistances(List<DailyScheduleVO> days, Distances distances) {
-        require("haversine-10kmh".equals(distances.method()) && days.size() == distances.legs().size());
-        for (var day : days) {
-            var legs = distances.legs().get(day.getDay() - 1);
-            var places = day.getActivities();
-            require(legs.size() == places.size() - 1);
-            for (int i = 0; i < legs.size(); i++) {
-                var from = places.get(i);
-                var leg = legs.get(i);
-                if (from.getPosition() == null || places.get(i + 1).getPosition() == null) {
-                    require("暂无坐标".equals(leg.distance()) && leg.drivingTime() == null);
-                } else {
-                    require(leg.distance().matches("[0-9]+[.][0-9]{2}km（直线估算）")
-                            && leg.drivingTime() != null && leg.drivingTime().matches("([0-9]+小时)?([0-9]+分钟)?")
-                            && !leg.drivingTime().isEmpty());
-                }
-                from.setDistance(leg.distance());
-                from.setDrivingTime(leg.drivingTime());
-            }
-        }
+    static void setForecast(DailyScheduleVO day, String date, String source, String queriedAt, Forecast forecast) {
+        day.setWeatherDate(date);
+        day.setWeatherQueriedAt(queriedAt);
+        day.setWeatherSource(source);
+        day.setWeather(forecast == null ? "暂无预报" : forecast.dayweather());
+        day.setTemperature(forecast == null ? null : forecast.nighttemp()
+                + "～" + forecast.daytemp() + "℃");
     }
 
     private static List<DailyScheduleVO> nights(TravelPlanState state) {
@@ -356,15 +350,15 @@ public class PythonPlanClient {
             require(stays.stays().stream().allMatch(List::isEmpty));
             return;
         }
-        var choices = stays.stays().stream().map(ids -> new RecommendHotelNode.DailyHotel(ids, List.of())).toList();
-        RecommendHotelNode.assign(days, options, new RecommendHotelNode.HotelList(choices));
+        var choices = stays.stays().stream().map(ids -> new HotelAssignment.DailyHotel(ids, List.of())).toList();
+        HotelAssignment.assign(days, options, new HotelAssignment.HotelList(choices));
     }
 
     static void applyBudget(TravelPlanState state, Budget budget) {
         var estimates = budget.breakdown().stream()
                 .filter(a -> List.of("交通费用", "餐饮费用").contains(a.category()))
                 .map(a -> new TravelBudget.Budget(a.category(), a.amountCents() / 100.0)).toList();
-        var checked = CalculateBudgetNode.calculate(state, new TravelBudget(estimates));
+        var checked = TripBudget.calculate(state, new TravelBudget(estimates));
         require(cents(checked.getTotal()) == budget.totalCents()
                 && checked.getOverBudget().movePointRight(2).longValueExact() == budget.overBudgetCents()
                 && checked.getRoomNights() == budget.roomNights() && checked.isHotelAdjusted() == budget.hotelAdjusted()
