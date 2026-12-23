@@ -1,4 +1,6 @@
 # ===== 本地助手与个人文件 =====
+.codex/
+.workbuddy/
 .workbuddy-ai/
 .trae/
 .planning/
