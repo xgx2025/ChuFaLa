@@ -1,6 +1,6 @@
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 import { createPinia, setActivePinia } from 'pinia'
@@ -19,6 +19,38 @@ const { parseProposal, restoreDrafts, streamReply, followChatStream } = await vi
 const { lastTravelDate, validatePlan, budgetLabel, budgetComparison } = await vite.ssrLoadModule('/src/utils/plan.ts')
 const { useTokenStore } = await vite.ssrLoadModule('/src/stores/token.ts')
 useTokenStore().accessToken = 'offline'
+
+test('按天气名称匹配本地图标，保留晴阴别名，缺少图片时只展示文字', async () => {
+  const { weatherIcon } = await vite.ssrLoadModule('/src/utils/weather.ts')
+  assert.equal(weatherIcon(' 薄雾 '), '/weather/薄雾.png')
+  assert.equal(weatherIcon('晴'), '/weather/晴天.png')
+  assert.equal(weatherIcon('阴'), '/weather/阴天.png')
+  for (const file of readdirSync(new URL('../public/weather/', import.meta.url))) {
+    if (file.endsWith('.png')) assert.equal(weatherIcon(file.slice(0, -4)), '/weather/' + file)
+  }
+  assert.equal(weatherIcon('暂无预报'), null)
+  assert.equal(weatherIcon(), null)
+})
+
+test('一句话只预填明确的字段，模糊日期、超范围数字和人均金额需确认', async () => {
+  const { parseBrief } = await vite.ssrLoadModule('/src/utils/tripBrief.ts')
+  const draft = parseBrief('清明想和女朋友去杭州三天，预算五千，喜欢拍照和美食，不想早起')
+  assert.equal(draft.destination, '杭州')
+  assert.equal(draft.startDate, undefined)
+  assert.equal(draft.days, 3)
+  assert.equal(draft.budget, 5000)
+  assert.equal(draft.people, undefined)
+  assert.deepEqual(draft.preferences, ['美食探索'])
+  assert.ok(draft.note)
+  const exact = parseBrief('2030年4月1日去杭州十四天，两人，预算12000元')
+  assert.equal(exact.startDate, '2030-04-01')
+  assert.equal(exact.days, 14)
+  assert.equal(exact.people, 2)
+  assert.equal(exact.budget, 12000)
+  const invalid = parseBrief('2030-02-30 去杭州15天，31人，人均预算1000元')
+  for (const field of ['startDate','days','people','budget']) assert.equal(invalid[field], undefined)
+  assert.equal(parseBrief('预算1,200元').budget, undefined)
+})
 
 function fragmented(raw) {
   const bytes = new TextEncoder().encode(raw.replace(/\r?\n/g, '\r\n'))
@@ -144,6 +176,8 @@ test('提案只从独立事件读取，断线补发不覆盖历史中已确认�
   assert.equal(reply.proposal, undefined)
   await consume(frame(2, 'tripProposal') + frame(3, 'tripProposal'))
   assert.deepEqual(reply.proposal, card)
+  for (const day of [1, 3, 14]) assert.equal(parseProposal({ ...card, diff: { ...card.diff, day } })?.diff.day, day)
+  for (const day of [0, 15, 2.1, '2']) assert.equal(parseProposal({ ...card, diff: { ...card.diff, day } }), undefined)
   reply.proposal.status = 'APPLIED'
   await consume(frame(2, 'tripProposal'))
   assert.equal(reply.proposal.status, 'APPLIED')

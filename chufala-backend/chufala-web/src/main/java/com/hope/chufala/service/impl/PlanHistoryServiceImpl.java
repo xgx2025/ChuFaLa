@@ -79,8 +79,20 @@ public class PlanHistoryServiceImpl implements IPlanHistoryService {
 
     // 以数据库行的身份和请求字段为准，兼容没有 planId 和 task_id 的历史 JSON。
     private TravelItineraryVO resultOf(PlanHistory history) {
+        return resultOf(history, planHistoryMapper.latest(history.getId()));
+    }
+
+    @Override
+    public TravelItineraryVO queryVersion(Long id, Long userId, int version) {
+        var history = requireHistory(id, userId);
+        if (version == 1) return resultOf(history, null);
+        String snapshot = version > 1 ? planHistoryMapper.snapshot(id, version) : null;
+        if (snapshot == null) throw new ResourceNotFoundException("行程版本不存在");
+        return resultOf(history, new PlanHistoryMapper.Revision(version, snapshot));
+    }
+
+    private TravelItineraryVO resultOf(PlanHistory history, PlanHistoryMapper.Revision latest) {
         var result = history.getPlanResult();
-        var latest = planHistoryMapper.latest(history.getId());
         if (latest != null) {
             try {
                 result = com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler.getObjectMapper()

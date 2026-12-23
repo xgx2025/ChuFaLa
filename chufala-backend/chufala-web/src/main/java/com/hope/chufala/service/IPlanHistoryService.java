@@ -43,6 +43,9 @@ public interface IPlanHistoryService {
      */
     TravelItineraryVO queryPlanResult(Long id, Long userId);
 
+    /** 只读比较已保存的版本，归属条件与当前行程相同。 */
+    TravelItineraryVO queryVersion(Long id, Long userId, int version);
+
     /**
      * 读取指定行程的路线、住宿和费用，供关联追问使用（校验归属）。
      *

@@ -92,6 +92,24 @@ class PlanHistoryResultTest {
     }
 
     @Test
+    void onlyOwnerCanCompareOriginalAndCommittedVersions() {
+        history.addHistory("task", 17L, LocalDateTime.now(), plan, "路线", new TravelItineraryVO());
+        long id = row.get().getId();
+        when(mapper.latest(id)).thenReturn(new PlanHistoryMapper.Revision(3, "{}"));
+        when(mapper.snapshot(id, 2)).thenReturn("{\"destination\":\"已过期\",\"roomCount\":2}");
+        assertEquals(1, ((TravelItineraryVO) controller.queryPlanVersion(id, 1).getData()).getVersion());
+        assertThrows(ResourceNotFoundException.class, () -> history.queryVersion(id, 18L, 2));
+        verify(mapper, never()).snapshot(id, 2);
+        var previous = (TravelItineraryVO) controller.queryPlanVersion(id, 2).getData();
+        assertEquals(2, previous.getVersion());
+        assertEquals("杭州", previous.getDestination());
+        assertEquals(2, previous.getRoomCount());
+        assertThrows(ResourceNotFoundException.class, () -> history.queryVersion(id, 17L, 0));
+        assertThrows(ResourceNotFoundException.class, () -> history.queryVersion(id, 17L, 4));
+        assertEquals(3, history.queryPlanResult(id, 17L).getVersion());
+    }
+
+    @Test
     void oldHistoryRetainsItsIdentityAndSuppliesHotelAndMissingExpenses() {
         var hotel = new HotelInfoVO();
         hotel.setName("湖滨客舍");

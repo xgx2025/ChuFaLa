@@ -47,7 +47,8 @@ export function parseProposal(raw: unknown): TripProposal | undefined {
     if (!card || typeof card.planId !== 'string' || !/^\d{1,19}$/.test(card.planId)
       || typeof card.proposalId !== 'string' || !/^[\da-f-]{36}$/.test(card.proposalId)
       || !Number.isSafeInteger(card.baseVersion) || card.baseVersion < 1
-      || !['PENDING', 'APPLIED', 'REJECTED', 'UNDONE'].includes(card.status) || card.diff?.day !== 2) return
+      || !['PENDING', 'APPLIED', 'REJECTED', 'UNDONE'].includes(card.status)
+      || !Number.isInteger(card.diff?.day) || card.diff.day < 1 || card.diff.day > 14) return
     for (const view of [card.diff.before, card.diff.after]) {
       if (!Number.isFinite(view.total) || !Array.isArray(view.stops) || !view.stops.length ||
           !Array.isArray(view.hotels) || !Array.isArray(view.missing) ||

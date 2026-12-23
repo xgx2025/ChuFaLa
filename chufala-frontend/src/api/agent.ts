@@ -45,6 +45,21 @@ export const getPlanHistoryService = ()=>{
 export const getPlanWeather = (id: string) =>
   request.get(`/agent/plan/${encodeURIComponent(id)}/weather`)
 
+export const getPlanVersion = (id: string, version: number) =>
+  request.get(`/agent/plan/${encodeURIComponent(id)}/versions/${version}`)
+
+export const getEditOptions = (id: string) => request.get(`/agent/plan/${encodeURIComponent(id)}/options`)
+
+interface Edit {
+  baseVersion: number
+  lockedIds: string[]
+  days: { id: string, minutes: number }[][]
+}
+export const previewTripEdit = (id: string, edit: Edit) =>
+  request.post(`/agent/plan/${encodeURIComponent(id)}/edits/preview`, edit)
+export const confirmTripEdit = (id: string, edit: Edit, requestId: string, fingerprint: string) =>
+  request.post(`/agent/plan/${encodeURIComponent(id)}/edits/confirm`, { ...edit, requestId, fingerprint, confirmed: true })
+
 export const getHistoricalItineraryService = (id:any)=>{
     return request.get(`/agent/plan/${id}`);
 }

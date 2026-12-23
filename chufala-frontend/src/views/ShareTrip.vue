@@ -38,7 +38,7 @@
       <!-- 行程标题区 -->
       <div class="trip-header">
         <div class="header-content">
-          <span v-if="travelForm.days" class="trip-eyebrow">YOUR JOURNEY · {{ travelForm.days }} DAYS</span>
+          <span v-if="travelForm.days" class="trip-eyebrow">已保存的行程快照 <template v-if="version">· 第 {{ version }} 版</template></span>
           <h1 class="trip-title">{{ travelForm.destination || '精彩' }} · {{ travelForm.days }}日探索之旅</h1>
           <div class="trip-route-mark" aria-hidden="true"><span></span><span></span><span></span></div>
           <div class="trip-meta">
@@ -89,7 +89,6 @@
                   <div class="day-weather" v-if="day.weather">
                     <img v-if="weatherIcon(day.weather)" :src="weatherIcon(day.weather)" class="weather-icon" alt="">
                     <span class="weather-text">{{ day.temperature }} {{ day.weather }}</span>
-                    <WeatherCredits :day="day" />
                   </div>
                 </div>
 
@@ -125,6 +124,7 @@
                 </div>
               </el-timeline-item>
             </el-timeline>
+            <WeatherCredits :days="itinerary" />
           </div>
         </div>
 
@@ -237,6 +237,7 @@ onUnmounted(() => {
   cancelAnimationFrame(scrollFrame);
 });
 
+const version = ref(null)
 const loadData = async (id) => {
   try {
     const result = await getHistoricalItineraryService(id);
@@ -246,6 +247,7 @@ const loadData = async (id) => {
 
     // 填充行程数据
     itinerary.value = data.dailySchedules || [];
+    version.value = data.version;
     planning.value = data.planning;
     budgetSummary.value = data.budgetSummary;
     

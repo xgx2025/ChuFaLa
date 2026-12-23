@@ -2,6 +2,8 @@ package com.hope.chufala.controller;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.hope.chufala.agent.node.TripAdjustments;
+import com.hope.chufala.agent.node.TripEdits;
+import com.hope.chufala.agent.node.PlanConstraintException;
 import com.hope.chufala.agent.node.ForecastService;
 import com.hope.chufala.agent.ChatService;
 import com.hope.chufala.agent.PlanningService;
@@ -56,7 +58,29 @@ public class AgentController {
     @Autowired
     private TripAdjustments adjustments;
     @Autowired
+    private TripEdits edits;
+    @Autowired
     private ForecastService weather;
+
+    @GetMapping("/plan/{planId}/options")
+    public Result editOptions(@PathVariable Long planId) {
+        return Result.ok(edits.options(userId(), planId));
+    }
+
+    @PostMapping("/plan/{planId}/edits/{action:preview|confirm}")
+    public ResponseEntity<Result> edit(@PathVariable Long planId, @PathVariable String action,
+                                       @RequestBody TripEdits.Edit edit) {
+        try {
+            if ("preview".equals(action)) return ResponseEntity.ok(Result.ok(edits.preview(userId(), planId, edit)));
+            return ResponseEntity.ok(Result.ok(edits.confirm(userId(), planId, edit)));
+        } catch (TripAdjustments.Conflict changed) {
+            return ResponseEntity.status(409).body(Result.fail(ResultCode.FAIL, "行程或景点资料已更新，请重新预览"));
+        } catch (IllegalArgumentException | PlanConstraintException invalid) {
+            return ResponseEntity.badRequest().body(Result.fail(ResultCode.FAIL, invalid.getMessage()));
+        } catch (ResourceNotFoundException missing) {
+            return ResponseEntity.notFound().build();
+        }
+    }
 
     @GetMapping("/plan/{id}/weather")
     public Result planWeather(@PathVariable Long id) {
@@ -157,6 +181,11 @@ public class AgentController {
         Long userId = userId();
         TravelItineraryVO planResult = planHistoryService.queryPlanResult(id, userId);
         return Result.ok(planResult);
+    }
+
+    @GetMapping("/plan/{id}/versions/{version}")
+    public Result queryPlanVersion(@PathVariable Long id, @PathVariable int version) {
+        return Result.ok(planHistoryService.queryVersion(id, userId(), version));
     }
 
     /**

@@ -17,6 +17,7 @@ public final class TripTiming {
     private static final Pattern DURATION = Pattern.compile("建议(?:游玩|游览|停留)\\s*[:：]?\\s*(\\d{1,3})\\s*(分钟|小时)");
 
     static int duration(AttractionInfoVO stop) {
+        if (stop.getVisit() != null && "手动设置".equals(stop.getVisit().source())) return stop.getVisit().minutes();
         return suggestedMinutes(stop).orElse(60);
     }
 
@@ -94,8 +95,10 @@ public final class TripTiming {
                     stop.setDrivingTime(rules.transport() + "约" + travel + "分钟");
                 }
             }
+            String source = stop.getVisit() != null && "手动设置".equals(stop.getVisit().source())
+                    ? "手动设置" : suggestedMinutes(stop).isEmpty() ? "默认估算" : "景点介绍建议";
             stop.setVisit(new AttractionInfoVO.Visit(clock(visit), clock(visit + length), length,
-                    suggestedMinutes(stop).isEmpty() ? "默认估算" : "景点介绍建议", setting(stop), travel, rest));
+                    source, setting(stop), travel, rest));
             arrival = visit + length + (travel == null ? 0 : travel) + rest;
         }
     }

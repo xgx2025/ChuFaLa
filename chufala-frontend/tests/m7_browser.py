@@ -32,7 +32,7 @@ def run(browser, width, widget):
             return route.abort()
         url = unquote(urlsplit(request.url).path)
         if not url.startswith("/api/"):
-            file = DIST / ("index.html" if url == "/guide" else url[1:])
+            file = DIST / ("index.html" if url in ("/guide", "/flight") else url[1:])
             if file.is_file() and file.resolve().is_relative_to(DIST.resolve()):
                 mime = "application/javascript" if file.suffix == ".js" else mimetypes.guess_type(file)[0]
                 return route.fulfill(path=file, content_type=mime)
@@ -66,13 +66,13 @@ def run(browser, width, widget):
 
     context.route("**/*", handle)
     try:
-        page.goto(ORIGIN + "/guide")
+        page.goto(ORIGIN + ("/flight" if widget else "/guide"))
         page.wait_for_load_state("networkidle")
-        root = page.locator(".smart-assistant" if widget else ".chat-mode-container")
+        root = page.locator(".smart-assistant" if widget else ".chat-main")
         if widget:
             root.locator(".floating-btn").click()
         else:
-            page.get_by_text("AI 旅行顾问", exact=True).first.click()
+            page.get_by_role("button", name="旅行顾问", exact=True).click()
         entry = root.locator("input[type=text]").last
         questions = ["测试不可用", "停止本次回答", "核对酒店"]
         for question, status in zip(questions, ["生成失败", "已取消", "已完成"]):

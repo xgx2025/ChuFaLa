@@ -12,7 +12,7 @@ from chufala_ai.planning.timetable import schedule
 class Scope(Contract):
     planId: Id
     baseVersion: int = Field(ge=1)
-    day: Literal[2]
+    day: int = Field(strict=True, ge=1, le=14)
     window: Literal["rain-morning-outdoor"]
 
 

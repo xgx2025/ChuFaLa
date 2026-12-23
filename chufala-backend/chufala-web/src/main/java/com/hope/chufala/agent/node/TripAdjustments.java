@@ -32,8 +32,7 @@ public class TripAdjustments {
     public record Decision(String status, Integer version, TravelItineraryVO plan) {}
     public static class Conflict extends RuntimeException {}
 
-    private static TripProposal.View view(TravelItineraryVO trip) {
-        var day = trip.getDailySchedules().get(1);
+    private static TripProposal.View view(TravelItineraryVO trip, DailyScheduleVO day) {
         var stops = day.getActivities().stream().map(p -> new TripProposal.Stop(p.getId(), p.getName(),
                 p.getVisit().start(), p.getVisit().end(), p.getDistance(), p.getVisit().transitMinutes(),
                 p.getVisit().restMinutes(), p.getPrice())).toList();
@@ -42,7 +41,7 @@ public class TripAdjustments {
         return new TripProposal.View(stops, hotels, trip.getBudgetSummary().getTotal(), trip.getBudgetSummary().getMissing());
     }
 
-    public TripProposal propose(long user, long message, Selection selection) throws IOException, InterruptedException {
+    public TripProposal propose(long user, long message, Selection selection, int number) throws IOException, InterruptedException {
         if (selection == null || selection.planId() == null || selection.planId().isBlank())
             throw new PlanConstraintException("请先在规划页选择要调整的行程");
         long plan = Long.parseLong(selection.planId());
@@ -50,9 +49,15 @@ public class TripAdjustments {
         if (selection.baseVersion() != null && !selection.baseVersion().equals(trip.getVersion()))
             throw new PlanConstraintException("行程已更新，请重新打开最新版并比较");
         if (trip.getPlanning() == null || !"python-v2".equals(trip.getPlanning().workflow())
-                || trip.getDailySchedules() == null || trip.getDailySchedules().size() < 2 || trip.getBudgetSummary() == null)
-            throw new PlanConstraintException("此行程没有第二天的完整时间表，无法确定上午范围，原行程已保留");
-        var route = trip.getDailySchedules().get(1).getActivities();
+                || number < 1 || number > 14 || trip.getDayNum() == null || number > trip.getDayNum()
+                || trip.getDailySchedules() == null || trip.getDailySchedules().size() < number
+                || trip.getDailySchedules().stream().anyMatch(d -> d == null || d.getActivities() == null)
+                || trip.getDailySchedules().get(number - 1).getDay() != number
+                || trip.getPlanning().constraints() == null || trip.getBudgetSummary() == null
+                || trip.getBudgetSummary().getBreakdown() == null)
+            throw new PlanConstraintException("此行程没有第" + number + "天的完整时间表，无法确定上午范围，原行程已保留");
+        var dayPlan = trip.getDailySchedules().get(number - 1);
+        var route = dayPlan.getActivities();
         var rules = trip.getPlanning().constraints();
         var used = trip.getDailySchedules().stream().flatMap(day -> day.getActivities().stream())
                 .map(AttractionInfoVO::getId).toList();
@@ -72,13 +77,13 @@ public class TripAdjustments {
                 targets.add(stop.getId());
             } else locked.add(stop.getId());
         }
-        if (targets.isEmpty()) throw new PlanConstraintException("第二天上午未找到明确的室外景点，请核实场所类型");
+        if (targets.isEmpty()) throw new PlanConstraintException("第" + number + "天上午未找到明确的室外景点，请核实场所类型");
         var options = places.queryAttractionByCity(trip.getDestination()).stream()
                 .filter(p -> p.getId() != null && p.getName() != null && !p.getName().isBlank()
                         && !used.contains(p.getId()) && !rules.avoid().contains(p.getName())
                         && "indoor".equals(TripTiming.setting(p)))
                 .collect(Collectors.toMap(AttractionInfoVO::getId, p -> p, (a,b) -> a, LinkedHashMap::new));
-        var request = new PythonPlanClient.Change(trip.getPlanId(),trip.getVersion(),2,"rain-morning-outdoor",
+        var request = new PythonPlanClient.Change(trip.getPlanId(),trip.getVersion(),number,"rain-morning-outdoor",
                 route.stream().map(PythonPlanClient::candidate).toList(),starts,List.copyOf(locked),used,
                 options.values().stream().map(PythonPlanClient::candidate).toList(),rules);
         var answer = python.propose(request);
@@ -87,7 +92,7 @@ public class TripAdjustments {
         if (!"ready".equals(answer.reason()) || answer.ids().size() != route.size()
                 || new HashSet<>(answer.ids()).size() != route.size()) throw new IllegalStateException("提案范围无效");
 
-        var before = view(trip);
+        var before = view(trip, dayPlan);
         var fixed = new HashMap<>(starts);
         var changed = new ArrayList<AttractionInfoVO>();
         for (int i = 0; i < route.size(); i++) {
@@ -112,16 +117,16 @@ public class TripAdjustments {
         TripTiming.project(changed,rules,fixed);
         if (changed.stream().anyMatch(p -> !fixed.containsKey(p.getId())
                 && TripTiming.start(p) + p.getVisit().minutes() > 720)) throw new IllegalStateException("超出上午范围");
-        trip.getDailySchedules().get(1).setActivities(changed);
+        dayPlan.setActivities(changed);
         recalculate(trip);
-        var diff = new TripProposal.Diff(2,before,view(trip));
+        var diff = new TripProposal.Diff(number, before, view(trip, dayPlan));
         String id = UUID.randomUUID().toString();
         plans.propose(id,plan,user,message,trip.getVersion(),json.writeValueAsString(diff),json.writeValueAsString(trip));
         return new TripProposal(id,trip.getPlanId(),trip.getVersion(),"PENDING",null,null,diff);
     }
 
     // 不提供其他酒店候选，避免预算核算改动已选住宿。
-    private void recalculate(TravelItineraryVO trip) {
+    static void recalculate(TravelItineraryVO trip) {
         var input = new UserPlanDTO(trip.getDestination(),trip.getPeople(), LocalDate.parse(trip.getStartDate()),
                 trip.getDayNum(),trip.getPlanning().preferences(),trip.getBudget(),trip.getRoomCount(),
                 LocalDate.parse(trip.getCheckIn()),LocalDate.parse(trip.getCheckOut()),trip.getPlanning().constraints());

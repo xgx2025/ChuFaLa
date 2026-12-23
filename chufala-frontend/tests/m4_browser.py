@@ -2,6 +2,7 @@
 
 import json
 import mimetypes
+import os
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -9,7 +10,7 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "chufala-backend/chufala-web/target"
-DIST = ROOT / "chufala-frontend/dist"
+DIST = ROOT / "chufala-frontend" / os.getenv("GUIDE_DIST", "dist")
 ORIGIN = "http://127.0.0.1:17821"
 
 
@@ -110,7 +111,7 @@ def run(browser, width, widget, mode):
                     if mode == "retry" and len(actions) == 1:
                         return route.abort()
             return route.fulfill(json={"code": 0, "data": data})
-        file = DIST / ("index.html" if url in ("/guide", "/share") else url[1:])
+        file = DIST / ("index.html" if url in ("/guide", "/share", "/flight") else url[1:])
         if file.is_file() and file.resolve().is_relative_to(DIST.resolve()):
             return route.fulfill(
                 path=file,
@@ -141,24 +142,26 @@ def run(browser, width, widget, mode):
             fields.last.fill("")
             page.locator(".constraints input[type=checkbox]").check()
             page.locator(".generate-btn").click()
-            page.locator(".timing").first.wait_for()
+            page.locator(".time").first.wait_for()
             assert (
                 len(submissions) == 1
                 and submissions[0]["constraints"] == plan["planning"]["constraints"]
             )
         else:
             page.locator(".history-btn").click()
-            page.locator(".history-item .history-dest").first.click()
-        page.locator(".timing").first.wait_for()
-        assert "09:00" in page.locator(".activity-time").first.inner_text()
+            page.locator(".history-item").first.click()
+        page.locator(".time").first.wait_for()
+        assert "09:00" in page.locator(".time").first.inner_text()
         assert "餐饮费用" in page.locator(".notes").inner_text()
-        page.locator("#itinerary-day-1 .timing input").last.check()
-        root = page.locator(".smart-assistant" if widget else ".chat-mode-container")
+        page.locator(".day-nav nav button").nth(1).click()
+        page.locator("#itinerary-day-1 input[type=checkbox]").last.check()
+        root = page.locator(".smart-assistant" if widget else ".chat-main")
         if widget:
+            page.locator('.footer__link[href="/flight"]').click()
             root.locator(".floating-btn").click()
             root.locator(".trip-link input").check()
         else:
-            page.locator(".result-banner__chat").click()
+            page.locator(".day-nav .primary").click()
         entry = root.locator("input[type=text]").last
         entry.fill("第二天下雨，只换上午的室外景点")
         entry.press("Enter")
@@ -186,13 +189,15 @@ def run(browser, width, widget, mode):
         )
         assert diff.evaluate("e => e.scrollWidth <= e.clientWidth + 1")
         if mode == "reject":
-            diff.get_by_text("拒绝提案").click()
+            diff.get_by_text("保留原安排").click()
             diff.get_by_text("已拒绝", exact=False).wait_for()
             assert actions == [("reject", {"confirmed": True, "baseVersion": 1})]
         else:
             diff.get_by_text("确认调整").click()
             if mode == "stale":
                 diff.get_by_text("打开最新行程", exact=True).click()
+                if widget:
+                    page.locator('.footer__link[href="/guide"]').click()
                 page.locator(".result-banner").get_by_text("第 2 版").wait_for(
                     state="attached"
                 )
@@ -207,7 +212,7 @@ def run(browser, width, widget, mode):
                 if widget:
                     root.locator(".floating-btn").click()
                 else:
-                    page.get_by_text("AI 旅行顾问", exact=True).first.click()
+                    page.get_by_role("button", name="旅行顾问", exact=True).click()
                 diff.get_by_text("撤销调整").click()
                 diff.get_by_text("已撤销", exact=False).wait_for()
                 assert actions[-1] == ("undo", {"confirmed": True, "baseVersion": 2})

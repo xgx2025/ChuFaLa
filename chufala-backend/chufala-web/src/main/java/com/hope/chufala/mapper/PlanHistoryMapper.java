@@ -27,6 +27,9 @@ public interface PlanHistoryMapper extends BaseMapper<PlanHistory> {
     @Select("SELECT plan_result FROM plan_version WHERE plan_id=#{plan} AND version_no=#{version}")
     String snapshot(@Param("plan") long plan, @Param("version") int version);
 
+    @Select("SELECT version_no FROM plan_version WHERE plan_id=#{plan} AND operation='edit' AND proposal_id=#{requestId}")
+    Integer editedVersion(@Param("plan") long plan, @Param("requestId") String requestId);
+
     @Insert("""
             INSERT INTO plan_proposal(id,plan_id,user_id,message_id,base_version,diff,proposed_result)
             VALUES(#{id},#{plan},#{user},#{message},#{base},#{diff},#{result})

@@ -174,7 +174,7 @@
       </div>
     </el-dialog>
 
-    <SmartAssistant />
+    <SmartAssistant v-show="$route.path !== '/guide'" />
   </div>
 </template>
 
@@ -246,7 +246,8 @@ onMounted(() => {
   } else {
     userInfoStore.removeInfo();
   }
-  geoStore.getCityByBrowser();
+  // 行程手册与今日模式只使用行程目的地，不需要访客位置。
+  if (router.currentRoute.value.path !== '/guide') geoStore.getCityByBrowser();
 });
 
 onUnmounted(() => {

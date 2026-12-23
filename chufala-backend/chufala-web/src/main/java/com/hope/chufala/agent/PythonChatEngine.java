@@ -58,19 +58,31 @@ public class PythonChatEngine implements ChatEngine {
                 .defaultHeaders(h -> h.setBearerAuth(token)).build();
     }
 
+    private static final java.util.regex.Pattern RAIN_REQUEST = java.util.regex.Pattern.compile(
+            "(?s).*第([1-9]|1[0-4]|[一二三四五六七八九]|十[一二三四]?)天(?:会|有|可能|预计|要)?"
+            + "(?:下|有)?(?:小|大|暴|中)?雨[，, 。]*只(?:换|改|替换|更换)(?:掉)?上午(?:的)?(?:室外|户外)(?:的)?景点[。！!？? ]*");
+
+    static int rainDay(String question) {
+        var match = RAIN_REQUEST.matcher(question);
+        if (!match.matches()) return 0;
+        String number = match.group(1);
+        if (Character.isDigit(number.charAt(0))) return Integer.parseInt(number);
+        return List.of("", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二", "十三", "十四").indexOf(number);
+    }
+
     @Override
     public Flux<String> stream(Request request) {
         log.info("chat_route messageId={} engine=python model={}", request.messageId(), request.model());
         if (client == null) return Flux.error(new Unavailable());
         // Explicit, narrowly scoped command. Arbitrary model text cannot publish a proposal.
-        if (request.files().isEmpty() && request.question().matches(
-                "(?s).*第[二2]天(?:会|有|可能|预计|要)?(?:下|有)?(?:小|大|暴|中)?雨[，, 。]*只(?:换|改|替换|更换)(?:掉)?上午(?:的)?(?:室外|户外)(?:的)?景点[。！!？? ]*")) {
+        int day = request.files().isEmpty() ? rainDay(request.question()) : 0;
+        if (day > 0) {
             return Mono.fromCallable(() -> {
                 try {
-                    var card = adjustments.propose(request.userId(),Long.parseLong(request.messageId()),request.selection());
+                    var card = adjustments.propose(request.userId(), Long.parseLong(request.messageId()), request.selection(), day);
                     if (streams.isCancelled(request.messageId())) throw new CancellationException();
                     streams.publish(request.messageId(),"tripProposal",json.writeValueAsString(card));
-                    return "我按你说的雨天情况拟了第二天上午的替换方案。请核对差异，确认前不会改变行程。";
+                    return "我按你说的雨天情况拟了第" + day + "天上午的替换方案。请核对差异，确认前不会改变行程。";
                 } catch (PlanConstraintException reason) {
                     return reason.getMessage();
                 }

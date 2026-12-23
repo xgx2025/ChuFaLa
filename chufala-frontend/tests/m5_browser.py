@@ -32,7 +32,7 @@ def run(browser, width, mode):
             return route.abort()
         path = unquote(urlsplit(req.url).path)
         if not path.startswith("/api/"):
-            file = DIST / ("index.html" if path == "/guide" else path[1:])
+            file = DIST / ("index.html" if path in ("/guide", "/flight") else path[1:])
             if file.is_file() and file.resolve().is_relative_to(DIST.resolve()):
                 return route.fulfill(
                     path=file,
@@ -81,11 +81,12 @@ def run(browser, width, mode):
 
     ctx.route("**/*", handle)
     try:
-        page.goto(ORIGIN + "/guide")
+        page.goto(ORIGIN + ("/flight" if mode == "widget" else "/guide"))
         page.wait_for_load_state("networkidle")
         assert not methods
         if mode == "settings":
             panel = page.locator(".travel-settings")
+            page.locator(".interests > summary").click()
             panel.locator("summary").click()
             panel.get_by_text("重新读取", exact=True).click()
             save = panel.get_by_text("授权并保存", exact=True)
@@ -97,6 +98,7 @@ def run(browser, width, mode):
             expect(panel.locator("legend")).to_contain_text("已授权 · 历史文化")
             page.reload()
             page.wait_for_load_state("networkidle")
+            page.locator(".interests > summary").click()
             panel.locator("summary").click()
             expect(panel.get_by_label("历史文化")).to_be_checked()
             panel.get_by_label("历史文化").uncheck()
@@ -104,7 +106,7 @@ def run(browser, width, mode):
             panel.get_by_text("保存修改").click()
             expect(panel.locator("legend")).to_contain_text("美食探索")
             assert panel.evaluate("e => e.scrollWidth <= e.clientWidth + 1")
-            panel.screenshot(path=OUT / f"m5-panel-{width}.png")
+            panel.screenshot(path=OUT / f"guide-preferences-{width}.png")
             current = page.locator(".input-card .el-checkbox-group")
             current.get_by_text("自然风光").click()
             use = panel.get_by_label("本次使用已保存标签", exact=False)
@@ -115,8 +117,12 @@ def run(browser, width, mode):
             expect(use).not_to_be_checked()
             use.check()
             page.locator(".generate-btn").click()
-            page.locator(".timing").first.wait_for()
+            page.locator(".time").first.wait_for()
             assert plans == [("v2", [])]
+            page.get_by_role("button", name="新建行程").click()
+            page.locator(".interests > summary").click()
+            current.get_by_text("自然风光").click()
+            panel.locator("summary").click()
             expect(use).not_to_be_checked()
             panel.get_by_text("清除标签", exact=True).click()
             panel.get_by_text("确认清除").click()
@@ -132,13 +138,13 @@ def run(browser, width, mode):
                 page.locator(".generate-btn").click()
             page.wait_for_load_state("networkidle")
             assert plans[-1] == (None, ["自然风光"])
-            assert methods == ["GET", "GET", "POST", "GET", "PUT", "PUT", "DELETE"]
+            assert methods == ["GET", "GET", "POST", "GET", "PUT", "GET", "PUT", "DELETE"]
         else:
-            root = page.locator(".smart-assistant" if mode == "widget" else ".chat-mode-container")
+            root = page.locator(".smart-assistant" if mode == "widget" else ".chat-main")
             if mode == "widget":
                 root.locator(".floating-btn").click()
             else:
-                page.get_by_text("AI 旅行顾问", exact=True).first.click()
+                page.get_by_role("button", name="旅行顾问", exact=True).click()
             entry = root.locator("input[type=text]").last
             entry.fill("查资料 杭州云舟馆建筑特色")
             entry.press("Enter")

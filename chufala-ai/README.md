@@ -18,7 +18,7 @@ Java 负责权限和订单工具开关。新请求统一进入 Python。仅 M6 �
 - `GET /live` 检查进程。`GET /ready` 检查本地配置和客户端初始化，不消耗模型额度，不保证上游账号可用。
 - 内部请求使用 Bearer 服务凭证，见 [OpenAPI](openapi-v1.json)。业务编号为字符串，日期为日历日，金额为整数分。缺价为 null，零价为 0。用量未知为 null。
 - `POST /internal/v1/plans/advance` 每次执行 [一个节点](src/chufala_ai/planning/workflow.py)。请求携带 `taskId`、`attempt`、`stepId`、`workflowVersion`、`schemaVersion=1`、绝对截止时间 `deadlineEpochMs`、行程条件和当前步骤所需的快照。响应包含同一身份、状态增量、下一步、展示阶段和模型用量。候选限 50 个景点、20 家酒店。新任务使用 `python-v2`，仅选点调用模型，排序、时间校验、住宿和费用使用确定性规则。工作流版本须为 `python-v2`，旧版本请求返回 422。
-- `POST /internal/v1/plans/propose` 使用相同的服务凭证，根据第二天快照、锁定项、候选、行程编号和基础版本计算雨天替换顺序。只返回编号或无法调整的原因。Java 根据业务快照重建差异，独立处理确认、拒绝与撤销。详见[验收与回退](../chufala-backend/M4.md)。
+- `POST /internal/v1/plans/propose` 使用相同的服务凭证，根据指定日快照、锁定项、候选、行程编号和基础版本计算上午避雨替换顺序。日期序号为 1 至 14，Java 另行核对实际天数。只返回编号或无法调整的原因。Java 根据业务快照重建差异，独立处理确认、拒绝与撤销。旧 Python 仅接受第二天，升级时先更新 Python。详见[原版验收与回退](../chufala-backend/M4.md)。
 - `POST /internal/v1/plans/stop` 使用相同的 Bearer 凭证，正文为 `{"taskId":"example","attempt":1}`。同批次并行请求或已停止的执行返回 409。停止信号保留 310 秒。当前以单进程运行，勿启用多个 Uvicorn worker 或在多个进程间随机分配同一批次的请求。停止在途调用属于尽力操作，Java 独立拒绝迟到结果。两端时钟需同步。
 - 规划内部认证失败返回 401，输入错误 422，配置缺失 503，模型拒绝或输出不合法 502，超时 504。模型只请求一次，总期限 55 秒。上游响应的模型标识必须与获准的 `deepseek-flash` 完全一致。可选提示按位置补空字符串。禁止把模型输出直接当作正式行程。
 

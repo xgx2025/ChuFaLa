@@ -1,0 +1,653 @@
+"""Run against local Vite with Python Playwright and Chrome. All business traffic is intercepted."""
+
+import json
+import os
+import pathlib
+from urllib.parse import urlparse
+
+from playwright.sync_api import expect, sync_playwright
+
+fixture = pathlib.Path("../chufala-backend/chufala-web/src/test/resources/m0/plan.sse").read_text(
+    encoding="utf8"
+)
+trip = json.loads(fixture.split("event:complete\ndata:")[1].splitlines()[0])
+history = [dict(trip, id=trip["planId"], createTime="2030-02-01", preferences=["自然风光"])]
+history.append(
+    {
+        "id": "4567",
+        "destination": "杭州",
+        "startDate": "2030-04-05",
+        "dayNum": 1,
+        "people": 2,
+        "budget": 3000,
+        "createTime": "2030-02-01",
+    }
+)
+history.append(
+    {
+        "id": "1234",
+        "createTime": "2030-02-01",
+        "destination": "大理",
+        "startDate": "2030-04-01",
+        "dayNum": 1,
+        "people": 1,
+        "budget": 1000,
+    }
+)
+url = "http://127.0.0.1:" + os.getenv("GUIDE_PORT", "18911")
+
+
+def summary(changed):
+    return {
+        "stops": [
+            {
+                "id": "22" if changed else "13",
+                "name": "丝绸博物馆" if changed else "茶园",
+                "start": "09:00",
+                "end": "10:00",
+                "restMinutes": 0,
+                "price": None,
+            }
+        ],
+        "hotels": ["茶山小院"],
+        "total": 870,
+        "missing": ["餐饮费用"],
+    }
+
+
+def scheduled(version=1, changed=False):
+    data = json.loads(json.dumps(trip))
+    data.update(
+        version=version,
+        planning={
+            "workflow": "python-v2",
+            "constraints": {"pace": "标准", "avoid": [], "mustVisit": []},
+            "notes": [],
+            "ranges": [],
+        },
+    )
+    for day in data["dailySchedules"]:
+        day["weatherAttributions"] = ["示例气象站", "https://example.test/forecast"]
+        for i, stop in enumerate(day["activities"]):
+            stop["visit"] = {
+                "start": "09:00" if not i else "14:00",
+                "end": "10:00" if not i else "15:00",
+                "minutes": 60,
+                "source": "默认估算",
+                "restMinutes": 10,
+            }
+    data["dailySchedules"][-1]["weatherAttributions"].append("第三天补充说明")
+    data["dailySchedules"][1]["weather"] = "薄雾"
+    data["dailySchedules"][1]["activities"][0].update(summary(changed)["stops"][0])
+    return data
+
+
+def handle(route):
+    req = route.request
+    u = urlparse(req.url)
+    if u.path == "/screenshot":
+        assert "id=" + trip["planId"] in u.query
+        return route.fulfill(
+            headers={"Access-Control-Allow-Origin": url},
+            content_type="image/png" if state.get("image") else "text/html",
+            body=state.get("image", "not ready"),
+        )
+    if u.netloc != urlparse(url).netloc:
+        return route.abort()
+    if not u.path.startswith("/api/"):
+        return route.continue_()
+    path = u.path[4:]
+    requests.append((req.method, path))
+    data = {
+        "/agent/plan/history": history,
+        "/agent/plan/" + trip["planId"]: state["detail"],
+        "/user/info": {"id": "100", "vip": 1, "nickname": "游客"},
+    }.get(path, [])
+    if path == "/agent/plan/" + trip["planId"] and state.pop("unavailable", False):
+        return route.fulfill(status=503, json={})
+    if path == "/agent/plan/4567":
+        data = dict(
+            trip,
+            planId="4567",
+            dayNum=1,
+            dailySchedules=[{"day": 1, "activities": [{"id": "98", "name": "音乐厅"}]}],
+        )
+    if path == "/agent/plan/1234":
+        data = state["detail"]
+    if path.endswith("/weather") and state.get("rain"):
+        data = [
+            {
+                "day": 1,
+                "weather": "小雨",
+                "weatherDate": "2030-04-01",
+                "temperature": "10～15℃",
+                "weatherSource": "本地样例",
+                "weatherQueriedAt": "2030-04-01T01:00:00Z",
+            }
+        ]
+    if path.endswith("/options"):
+        data = [{"id": "99", "name": "美术馆", "minutes": 45}]
+    if "/edits/" in path:
+        body = req.post_data_json
+        assert body["days"][0][0] == {"id": "12", "minutes": 90}
+        assert body["days"][0][2] == {"id": "99", "minutes": 45}
+        plan = scheduled(4, True)
+        first = plan["dailySchedules"][0]["activities"]
+        first.reverse()
+        first[0]["visit"].update(minutes=90)
+        first.append({"id": "99", "name": "美术馆", "visit": first[1]["visit"]})
+        data = {"plan": plan, "requestId": "change", "fingerprint": "preview"}
+        if path.endswith("/confirm"):
+            assert body["confirmed"] and body["fingerprint"] == "preview"
+            state["detail"] = data = dict(plan, version=5)
+    if "/versions/" in path:
+        data = scheduled(int(path.split("/")[-1]))
+    if "/proposals/" in path:
+        action = path.split("/")[-1]
+        state["decisions"].append((action, req.post_data_json))
+        if state.pop("conflict", False):
+            return route.fulfill(status=409, json={})
+        if state.pop("lost", False):
+            return route.fulfill(status=503, json={})
+        version = req.post_data_json["baseVersion"] + 1
+        data = {"status": {"confirm": "APPLIED", "undo": "UNDONE", "reject": "REJECTED"}[action]}
+        if action != "reject":
+            state["detail"] = scheduled(version, action == "confirm")
+            data.update(version=version, plan=state["detail"])
+    if path == "/agent/chat-image":
+        data = ["155"]
+    if path == "/agent/chat":
+        state["chat"] = req.post_data_json
+        event = ""
+        if state["chat"].get("fileIds"):
+            event = "event:delta\ndata:去杭州三天，预算五千，喜欢美食。\n\n"
+        if "只换上午" in state["chat"]["message"]:
+            if "13" in state["chat"]["lockedIds"]:
+                event = "event:delta\ndata:茶园已锁定\n\n"
+            elif state.pop("no_option", False):
+                event = "event:delta\ndata:没有合适的室内候选\n\n"
+            else:
+                card = {
+                    "planId": trip["planId"],
+                    "proposalId": "00000000-0000-4000-8000-000000000017",
+                    "baseVersion": state["chat"]["baseVersion"],
+                    "status": "PENDING",
+                    "diff": {"day": 2, "before": summary(False), "after": summary(True)},
+                }
+                event = "event:tripProposal\ndata:" + json.dumps(card) + "\n\n"
+        return route.fulfill(
+            content_type="text/event-stream",
+            headers={"X-Conversation-Id": "42", "X-Message-Id": "43"},
+            body=event + "event:delta\ndata:请带伞\n\nevent:complete\ndata:ok\n\n",
+        )
+    if path == "/agent/plan" and req.method == "POST":
+        state["submitted"] = req.post_data_json
+        data = "plan-1"
+    if path == "/agent/progress/plan-1":
+        state["cursor"] = req.headers.get("last-event-id")
+        if state["stream"] == "drop":
+            return route.fulfill(
+                content_type="text/event-stream",
+                body='id:7\nevent:progress\ndata:{"node":"fetchCandidate"}\n\n',
+            )
+        if state["stream"] == "expired":
+            return route.fulfill(status=404, body="")
+        if state["stream"] == "failed":
+            return route.fulfill(
+                content_type="text/event-stream", body="event:failed\ndata:没有符合条件的候选\n\n"
+            )
+        return route.fulfill(content_type="text/event-stream", body=fixture)
+    if path == "/agent/plan/plan-1" and req.method == "DELETE":
+        data = None
+    if path == "/agent/plan/task/plan-1":
+        data = trip
+    route.fulfill(json={"code": 0, "data": data})
+
+
+def shot(name):
+    if os.getenv("GUIDE_SHOTS"):
+        page.screenshot(path=pathlib.Path(os.environ["GUIDE_SHOTS"]) / f"{name}-{w}.png")
+
+
+def check_size():
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), w
+
+
+def close_drawer():
+    page.keyboard.press("Escape")
+    L(".el-drawer:visible").first.wait_for(state="hidden")
+
+
+def see_plan():
+    expect(L(".result-banner")).to_contain_text("杭州")
+    assert pos(".activity-item h3") < h
+    check_size()
+
+
+def check_weather_credits(root):
+    credits = root.locator(".weather-credits")
+    expect(credits).to_have_count(1)
+    expect(credits).to_be_visible()
+    expect(root.locator(".forecast .weather-credits, .day-weather .weather-credits")).to_have_count(0)
+    assert credits.inner_text().count("高德地图 MCP") == 1
+    assert credits.inner_text().count("示例气象站") == 1
+    expect(credits).to_contain_text("第三天补充说明")
+    expect(credits.locator("a")).to_have_attribute("href", "https://example.test/forecast")
+
+
+def check_mist_icon(forecast):
+    expect(forecast).to_contain_text("薄雾")
+    icon = forecast.locator("img")
+    expect(icon).to_have_attribute("src", "/weather/薄雾.png")
+    expect(icon).to_be_visible()
+    assert icon.evaluate("async img => { await img.decode(); return img.naturalWidth }") > 0
+
+
+def test_export():
+    click("导出图片")
+    expect(L(".el-drawer:visible")).to_contain_text("当前第 4 版")
+    click("生成图片")
+    expect(page.get_by_text("暂时无法生成图片", exact=False)).to_be_visible()
+    capture = page.context.new_page()
+    capture.route("**/*", handle)
+    capture.goto(url + "/share?id=" + trip["planId"] + "&capture=1")
+    capture.wait_for_function("window.screenshotReady === true")
+    card = capture.locator("#share-card")
+    expect(card).to_contain_text("第 4 版")
+    check_weather_credits(card)
+    check_mist_icon(card.locator("#share-day-1 .day-weather"))
+    state["image"] = card.screenshot()
+    capture.close()
+    with page.expect_download() as download:
+        click("生成图片")
+    file = download.value
+    assert file.suggested_filename == "trip-" + trip["planId"] + ".png"
+    assert file.path().read_bytes() == state["image"]
+    close_drawer()
+
+
+def test_proposals():
+    state.update(detail=scheduled(), decisions=[])
+    L(".history-btn").click()
+    L(".history-item").first.click()
+    expect(L(".result-banner")).to_contain_text("第 1 版")
+    check_weather_credits(page)
+    L(".day-nav nav button").nth(1).click()
+    check_mist_icon(L("#itinerary-day-1 .forecast"))
+    shot("mist")
+    lock = L("#itinerary-day-1 input")
+    lock.check()
+    click("旅行顾问")
+    preview = "预览第 2 天上午避雨方案"
+    click(preview)
+    expect(L(".chat-body")).to_contain_text("茶园已锁定")
+    assert state["chat"]["lockedIds"] == ["13"]
+    close_drawer()
+    lock.uncheck()
+    state["no_option"] = True
+    click("旅行顾问")
+    click(preview)
+    expect(L(".chat-body")).to_contain_text("没有合适的室内候选")
+    click(preview)
+    expect(L(".proposal")).to_contain_text("丝绸博物馆")
+    page.wait_for_timeout(180)
+    assert L(".proposal").bounding_box()["width"] >= (w - 50 if w <= 390 else 400)
+    shot("proposal")
+    expect(L("#itinerary-day-1")).to_contain_text("茶园")
+    click("保留原安排")
+    expect(L(".proposal")).to_contain_text("已拒绝")
+    click(preview)
+    state["lost"] = True
+    click("确认调整")
+    click("重试确认调整")
+    expect(L("#itinerary-day-1")).to_contain_text("丝绸博物馆")
+    assert state["decisions"][1] == state["decisions"][2]
+    click("撤销调整")
+    expect(L(".result-banner")).to_contain_text("第 3 版")
+    expect(L("#itinerary-day-1")).to_contain_text("茶园")
+    click(preview)
+    state.update(conflict=True, detail=scheduled(4, True))
+    click("确认调整")
+    click("打开最新行程")
+    expect(L(".result-banner")).to_contain_text("第 4 版")
+    expect(page.get_by_role("button", name=preview)).to_be_visible()
+    close_drawer()
+    expect(L("[aria-current=date]")).to_contain_text("第 2 天")
+    click("行程对比")
+    L(".el-drawer select").select_option("v1")
+    expect(L(".columns")).to_contain_text("茶园")
+    expect(L(".columns")).to_contain_text("丝绸博物馆")
+    shot("compare")
+    close_drawer()
+    expect(L(".result-banner")).to_contain_text("第 4 版")
+    if w >= 960:
+        page.evaluate("""() => {
+          window.AMap = {
+            Map: class {
+              constructor(el) { this.el = el }
+              on(name, cb) { cb() }
+              add(markers) { markers.forEach(m => this.el.append(m.el)) }
+              setZoomAndCenter(z, p) { window.center = p }
+              setFitView() {}
+              destroy() { this.el.replaceChildren() }
+            },
+            Marker: class {
+              constructor(config) { this.el = config.content }
+              on(name, cb) { this.el.onclick = cb }
+            }
+          }
+        }""")
+        L(".day-nav nav button").first.click()
+        click("地图")
+        L(".guide-pin").last.click()
+        expect(L("article.selected")).to_contain_text("南岸展馆")
+        L(".activity-content h3").first.click()
+        expect(L(".guide-pin.selected")).to_contain_text("湖畔步道")
+        assert page.evaluate("window.center") == [120.15, 30.25]
+        click("手册")
+    if w == 1440:
+        test_export()
+    click("编辑路线")
+    L(".editor label").filter(has_text="按日组合").locator("select").select_option("4567")
+    page.get_by_role("button", name="替换本日景点").last.click()
+    expect(L(".editor .day").last).to_contain_text("音乐厅")
+    close_drawer()
+    click("编辑路线")
+    L(".editor summary").click()
+    L(".editor details").get_by_text("上午", exact=True).first.click()
+    L(".editor details").get_by_text("全天", exact=True).nth(1).click()
+    click("向顾问提问")
+    prompt = L(".chat-main .chat-input input[type=text]").input_value()
+    expect(L(".chat-main .chat-input input[type=text]")).to_be_focused()
+    assert "第1天湖畔步道" in prompt and "第2天丝绸博物馆" in prompt
+    close_drawer()
+    click("编辑路线")
+    shot("editor")
+    L(".editor .day").first.get_by_text("下移").first.click()
+    L(".editor input[type=number]").first.fill("1.2")
+    click("复核整份行程")
+    expect(L(".editor")).to_contain_text("整数分钟")
+    L(".editor input[type=number]").first.fill("90")
+    L(".editor select[aria-label=添加景点]").first.select_option("99")
+    click("复核整份行程")
+    expect(L(".editor")).to_contain_text("核对新安排")
+    expect(L(".result-banner")).to_contain_text("第 4 版")
+    click("确认保存新版")
+    expect(L(".result-banner")).to_contain_text("第 5 版")
+    expect(L(".chapters")).to_contain_text("美术馆")
+    state["rain"] = True
+    click("刷新天气")
+    expect(L(".weather-credits")).to_contain_text("本地样例")
+    expect(L(".weather-credits")).to_contain_text("高德地图 MCP")
+    expect(L(".weather-credits .source").first).to_contain_text("第 1 天")
+    expect(L(".weather-credits .source").last).to_contain_text("第 2、3 天")
+    L(".day-nav nav button").first.click()
+    click("今日模式")
+    expect(L(".daily")).to_contain_text("小雨")
+    expect(L(".weather .weather-credits")).to_have_count(0)
+    expect(L(".weather-credits")).to_contain_text("本地样例")
+    expect(L(".weather-credits")).not_to_contain_text("高德地图 MCP")
+    expect(L(".daily")).to_contain_text("原预报为")
+    click("标记完成")
+    expect(L(".daily h2")).to_contain_text("湖畔步道")
+    click("撤回完成")
+    L(".daily label input").uncheck()
+    expect(L(".daily .notice")).to_have_count(0)
+    L(".day-nav nav button").nth(1).click()
+    expect(L(".daily h2")).to_contain_text("丝绸博物馆")
+    check_mist_icon(L(".daily .weather"))
+    expect(L(".weather-credits")).to_contain_text("高德地图 MCP")
+    expect(L(".weather-credits")).not_to_contain_text("本地样例")
+    check_size()
+    assert 120 <= pos(".daily h2") < 380
+    L(".journal-toast").first.wait_for(state="hidden")
+    shot("today")
+    click("返回手册")
+    expect(L("[aria-current=date]")).to_contain_text("第 2 天")
+    state["detail"] = dict(
+        trip, planId="1234", destination="大理", dayNum=1, dailySchedules=[{"day": 1}]
+    )
+    L(".history-btn").click()
+    L(".history-item").last.click()
+    expect(L(".result-banner")).to_contain_text("大理")
+    expect(L(".chapters")).to_contain_text("暂无景点安排")
+    expect(L(".weather-credits")).to_have_count(0)
+    click("旅行顾问")
+    expect(L(".chat-main")).to_contain_text("大理")
+    assert "茶园" not in L(".chat-main").inner_text()
+    close_drawer()
+    print("proposals, editing and today PASS", w, flush=True)
+
+
+def test_guide():
+    page.goto(url + "/guide", wait_until="networkidle", timeout=45000)
+    expect(L(".generate-btn")).to_be_visible(timeout=15000)
+    print("width", w, "submit", pos(".generate-btn"), flush=True)
+    assert pos(".generate-btn") + 50 <= h
+    check_size()
+    shot("new")
+    page.evaluate("""() => {
+      window.voiceStarts = 0
+      window.SpeechRecognition = class {
+        static async available({langs, processLocally}) {
+          return processLocally && langs[0] === 'zh-CN' && window.allowVoice ? 'available' : 'downloadable'
+        }
+        get processLocally() { return this.local }
+        set processLocally(v) { this.local = v }
+        start() {
+          window.voiceStarts++
+          if (!this.local || this.lang !== 'zh-CN') throw Error('must be local')
+          if (window.voiceStarts === 1) this.onerror({error:'not-allowed'})
+          else this.onresult({results:[[{transcript:'去杭州三天，预算五千，喜欢美食'}]]})
+          this.onend()
+        }
+        abort() {}
+      }
+    }""")
+    click("一句话规划")
+    expect(page.get_by_text("本机中文听写")).to_have_count(0)
+    close_drawer()
+    page.evaluate("window.allowVoice = true")
+    click("一句话规划")
+    assert page.evaluate("window.voiceStarts") == 0
+    click("本机中文听写")
+    expect(L(".el-drawer:visible")).to_contain_text("请检查麦克风权限")
+    click("本机中文听写")
+    expect(L(".el-drawer textarea")).to_have_value("去杭州三天，预算五千，喜欢美食")
+    L(".el-drawer input[type=file]:visible").set_input_files(
+        {
+            "name": "guide.md",
+            "mimeType": "text/markdown",
+            "buffer": "去杭州三天，预算五千，喜欢美食".encode(),
+        }
+    )
+    shot("brief")
+    click("用顾问识别图片")
+    L(".chat-uploader input[type=file]").set_input_files("public/weather/晴天.png")
+    expect(L(".preview-item .loading-mask")).to_have_count(0)
+    click("发送")
+    click("提取旅行需求")
+    assert state["chat"]["fileIds"] == ["155"]
+    click("填入表单并核对")
+    expect(L(".destination input")).to_have_value("杭州")
+    expect(L(".notice")).to_contain_text("出发日期")
+    state["unavailable"] = True
+    L(".history-btn").click()
+    expect(L(".history-item").first).to_be_visible()
+    shot("history")
+    L(".history-item").first.click()
+    click("重新加载")
+    see_plan()
+    L(".el-message").first.wait_for(state="hidden")
+    shot("guide")
+    expect(L(".weather-credits")).to_have_count(1)
+    expect(L(".forecast").first).to_contain_text("12～21℃")
+    expect(L(".forecast").first).not_to_contain_text("高德地图 MCP")
+    print("overview", pos(".result-banner"), "first", pos(".activity-item"), flush=True)
+    if w > 960:
+        L(".route-index button").last.click()
+        expect(L("[aria-current=date]")).to_contain_text("第 1 天")
+        assert 110 < pos("#stop-0-1") < 180
+        page.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+    click("修改需求")
+    L(".destination input").fill("大理")
+    click("返回原行程")
+    see_plan()
+    assert not any(m == "POST" and path == "/agent/plan" for m, path in requests)
+    L(".day-nav nav button").nth(1).click()
+    expect(L("[aria-current=date]")).to_contain_text("第 2 天")
+    y = page.evaluate("scrollY")
+    assert pos(".day-nav") == 64
+    click("旅行顾问")
+    expect(L(".chat-main")).to_contain_text("杭州 · 第 2 天")
+    shot("advisor")
+    assert "张家界" not in L(".chat-main").inner_text()
+    L(".quick-actions button").filter(has_text="上午下雨怎么办").click()
+    expect(L(".message-row.ai:visible").last).to_contain_text("请带伞")
+    assert state["chat"]["planId"] == trip["planId"] and "第2天" in state["chat"]["message"]
+    L(".reference button").first.click()
+    L(".el-drawer:visible").first.wait_for(state="hidden")
+    assert abs(page.evaluate("scrollY") - y) < 3
+    click("旅行顾问")
+    click("取消引用")
+    expect(L(".chat-main")).to_contain_text("按我的偏好推荐景点")
+    close_drawer()
+    L(".day-nav nav button").first.click()
+    click("地图")
+    expect(L(".route-map")).to_contain_text("地图暂不可用")
+    L(".point").last.click()
+    expect(L(".selected")).to_contain_text("南岸展馆")
+    page.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+    click("刷新天气")
+    expect(page.get_by_text("暂未查到行程日期的预报", exact=False)).to_be_visible()
+    L(".summary button").click()
+    expect(L(".budget-details")).to_contain_text("餐饮费用")
+    close_drawer()
+    click("修改需求")
+    L(".constraints summary").click()
+    L(".must").fill("西湖")
+    L(".avoid").fill("西湖")
+    L(".constraints summary").click()
+    L(".generate-btn").click()
+    expect(L(".must")).to_be_focused()
+    L(".avoid").fill("")
+    L(".generate-btn").click()
+    expect(L(".loading-state")).to_contain_text("没有符合条件的候选")
+    assert state["submitted"]["destination"] == "杭州"
+    shot("failed")
+    state["stream"] = "drop"
+    click("重新生成行程")
+    expect(L(".loading-state")).to_contain_text("正在恢复进度连接")
+    shot("recovering")
+    click("取消规划")
+    expect(L(".loading-state")).to_contain_text("已取消规划")
+    state["stream"] = "ok"
+    click("重新生成行程")
+    see_plan()
+    state["stream"] = "drop"
+    click("修改需求")
+    L(".generate-btn").click()
+    expect(L(".loading-state")).to_contain_text("正在恢复进度连接")
+    state["stream"] = "expired"
+    page.reload(wait_until="networkidle", timeout=45000)
+    see_plan()
+    assert state["cursor"] == "7"
+    assert requests.count(("DELETE", "/agent/plan/plan-1")) == 1
+    assert requests.count(("POST", "/agent/plan")) == 4
+    assert ("GET", "/agent/plan/task/plan-1") in requests
+    state["detail"] = dict(
+        trip,
+        dayNum=14,
+        dailySchedules=[
+            {"day": i, "activities": [{"id": str(i), "name": "站点" + str(i)}]} for i in range(1, 15)
+        ],
+    )
+    L(".history-btn").click()
+    L(".history-item").first.click()
+    expect(L(".day-nav nav button")).to_have_count(14)
+    L(".day-nav nav button").last.click()
+    expect(L("[aria-current=date]")).to_contain_text("第 14 天")
+    check_size()
+    page.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+    expect(L("[aria-current=date]")).to_contain_text("第 1 天")
+    state["detail"] = dict(trip, dayNum=1, dailySchedules=[], checkOut=trip["startDate"])
+    L(".history-btn").click()
+    L(".history-item").first.click()
+    expect(L(".el-empty")).to_contain_text("暂无每日安排")
+    click("修改需求")
+    expect(L(".stay summary")).to_contain_text("0 晚")
+    test_proposals()
+    state["stream"] = "drop"
+    click("新建行程")
+    L(".destination input").fill("杭州")
+    L(".generate-btn").click()
+    expect(L(".loading-state")).to_contain_text("正在恢复进度连接")
+    L(".loading-state input").check()
+    L('.footer__link[href="/flight"]').click()
+    page.wait_for_url("**/flight")
+    state["stream"] = "ok"
+    L(".el-notification").get_by_text("点击查看杭州行程").click()
+    page.wait_for_url("**/guide")
+    see_plan()
+    if w == 1440:
+        # Open both drawers after resizing while they were hidden.
+        page.set_viewport_size({"width": 375, "height": 667})
+        expect(L(".folio")).to_be_hidden()
+        state["detail"] = trip
+        L(".history-btn").click()
+        expect(L(".history-item").first).to_be_in_viewport()
+        L(".history-item").first.click()
+        L(".el-drawer:visible").first.wait_for(state="hidden")
+        click("旅行顾问")
+        expect(L(".reference")).to_be_in_viewport()
+        close_drawer()
+        page.set_viewport_size({"width": w, "height": h})
+        expect(L(".folio")).to_be_visible()
+    assert page.evaluate("window.geoRequests") == 0
+    assert not errors, errors
+    print("PASS", w, flush=True)
+
+
+with sync_playwright() as p:
+    browser = p.chromium.launch(channel="chrome", headless=True, args=["--no-proxy-server"])
+    for w, h in [(1440, 900), (390, 844), (320, 844)]:
+        requests, errors = [], []
+        state = {"stream": "failed", "detail": trip}
+        context = browser.new_context(viewport={"width": w, "height": h}, reduced_motion="reduce")
+        page = context.new_page()
+        page.set_default_timeout(6500)
+        page.on("pageerror", lambda e, caught=errors: caught.append(str(e)))
+        page.on(
+            "response",
+            lambda r: (
+                print(r.status, urlparse(r.url).path, flush=True)
+                if r.status >= 400 and r.request.resource_type == "script"
+                else None
+            ),
+        )
+        page.route("**/*", handle)
+        page.add_init_script("""
+            localStorage.token=JSON.stringify({accessToken:'local-fixture'})
+            window.geoRequests = 0
+            navigator.geolocation.getCurrentPosition = (_, denied) => {
+              window.geoRequests++
+              denied({code:1,message:'denied'})
+            }
+        """)
+        L = page.locator
+
+        def pos(sel, locator=L):
+            return round(locator(sel).first.bounding_box()["y"])
+
+        def click(label, tab=page):
+            tab.get_by_role("button", name=label, exact=True).click()
+
+        try:
+            test_guide()
+        except Exception:
+            print(errors, L("body").inner_text()[:600])
+            shot("error")
+            raise
+        finally:
+            context.close()
+    browser.close()

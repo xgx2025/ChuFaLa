@@ -774,7 +774,8 @@
           },
           "day": {
             "type": "integer",
-            "const": 2,
+            "maximum": 14.0,
+            "minimum": 1.0,
             "title": "Day"
           },
           "window": {
@@ -1353,7 +1354,8 @@
           },
           "day": {
             "type": "integer",
-            "const": 2,
+            "maximum": 14.0,
+            "minimum": 1.0,
             "title": "Day"
           },
           "window": {
