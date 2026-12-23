@@ -33,6 +33,7 @@
 
 - 支持 1 至 14 天、1 至 30 人。房间数默认 1，日期默认首日入住、末日退房，同日入住退房按零晚计。住宿取每晚首选酒店的估价。超预算时最多进行一轮低价住宿替换，保留景点。结果中的 `budgetSummary.total` 是已知费用小计，缺价项目在 `missing`，超额在 `overBudget`。Java 复核完整时段与费用。Python 规划支持[时间约束、局部调整和版本确认](M4.md)。
 - 行程详情和按任务查询都返回本人最新版，旧行程视为第 1 版。已结束的规划 SSE 仍重放当时的结果。聊天中的 `tripProposal` 只供比较，历史消息可通过 `proposal` 恢复。确认、拒绝和撤销分别使用 `POST /agent/plan/{planId}/proposals/{proposalId}/{confirm|reject|undo}`，正文如 `{"confirmed":true,"baseVersion":1}`。撤销传被撤销的已确认版本号。冲突返回 HTTP 409，应重新读取行程后比较。
+- `GET /agent/plan/{id}/weather` 按本人行程的目的地和日期查询[和风天气](../README.md#和风天气)。只返回有完整预报的日期，字段包含 `day`、`weatherDate`、`weather`、`temperature`、`weatherSource`、`weatherQueriedAt` 和可选的 `weatherAttributions`。无匹配预报时 `data` 为空数组。其他账号或不存在的行程返回 404。读取不修改版本或数据库。离线测试见 `QWeatherClientTest` 和 `AgentProgressReplayTest`。
 - `GET /agent/progress/{taskId}` 支持续传。每个用户同时可运行一个规划和一个聊天。规划按节点保存检查点，进程失联后最多接管两次，单节点等待 75 秒，任务超时由定时扫描处理。已写入历史时按任务编号取回结果。中断节点尚未保存时，恢复可能再次调用模型。
 - `complete` 和 `GET /agent/plan/{id}` 的结果均含字符串 `planId`。旧行程使用历史表主键。进度过期或旧事件缺少 ID 时用 `GET /agent/plan/task/{taskId}` 找回本人的提交结果，任务仍存在但尚未写入时 `data` 为空，无归属或找不到任务及历史时返回 404。
 - `DELETE /agent/plan/{taskId}` 保存前取消成功时返回空数据，SSE 沿用 `failed` 并标明已取消。已开始保存时返回 `data: "SAVING"`，已结束时返回任务状态。此时应保留订阅并按原编号查询结果。断开连接本身不取消任务。

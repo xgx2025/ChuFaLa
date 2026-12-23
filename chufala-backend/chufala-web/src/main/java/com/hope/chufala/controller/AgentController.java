@@ -2,6 +2,7 @@ package com.hope.chufala.controller;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.hope.chufala.agent.node.TripAdjustments;
+import com.hope.chufala.agent.node.ForecastService;
 import com.hope.chufala.agent.ChatService;
 import com.hope.chufala.agent.PlanningService;
 import com.hope.chufala.agent.TravelPreferenceService;
@@ -54,6 +55,13 @@ public class AgentController {
     private ChatService chats;
     @Autowired
     private TripAdjustments adjustments;
+    @Autowired
+    private ForecastService weather;
+
+    @GetMapping("/plan/{id}/weather")
+    public Result planWeather(@PathVariable Long id) {
+        return Result.ok(weather.forTrip(planHistoryService.queryPlanResult(id, userId())));
+    }
 
     @PostMapping("/plan/{planId}/proposals/{proposalId}/{action:confirm|reject|undo}")
     public ResponseEntity<Result> decide(@PathVariable Long planId, @PathVariable String proposalId,

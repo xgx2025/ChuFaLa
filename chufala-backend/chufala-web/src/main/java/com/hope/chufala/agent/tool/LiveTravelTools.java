@@ -17,16 +17,14 @@ public class LiveTravelTools {
     public record Forecast(String date, String daytime, String high, String low) {}
     public record Availability(int availableRooms, Long nightlyPriceCents) {}
 
-    public List<Forecast> getCityForecast(String city) {
+    public List<Forecast> getCityForecast(String city, LiveEvidence evidence) {
         if (city == null || !city.matches("[\\p{IsHan}·]{2,24}")) {
             throw new IllegalArgumentException("请提供城市名");
         }
-        return weather.forecasts(city).entrySet().stream().sorted(java.util.Map.Entry.comparingByKey())
-                .limit(7).map(entry -> {
-                    var day = entry.getValue();
-                    return new Forecast(entry.getKey(), day.path("dayweather").asText(),
-                            day.path("daytemp").asText(), day.path("nighttemp").asText());
-                }).toList();
+        var outlook = weather.forecasts(city);
+        if (evidence != null && !outlook.forecasts().isEmpty()) evidence.weatherCredits(outlook.attributions());
+        return outlook.forecasts().stream().limit(7)
+                .map(day -> new Forecast(day.date(), day.dayweather(), day.daytemp(), day.nighttemp())).toList();
     }
 
     public Availability getRoomAvailability(String roomTypeId, LocalDate checkIn, LocalDate checkOut) {

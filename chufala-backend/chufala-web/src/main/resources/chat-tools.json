@@ -172,7 +172,7 @@
     }
   },
   "getCityForecast" : {
-    "description" : "按城市向高德地图查询最近天气预报，空列表或未覆盖日期表示暂无预报",
+    "description" : "按城市向和风天气查询最近 7 天的逐日预报，high 是最高温，low 是最低温，单位为摄氏度，空列表或未覆盖日期表示暂无预报",
     "parameters" : {
       "$schema" : "https://json-schema.org/draft/2020-12/schema",
       "type" : "object",

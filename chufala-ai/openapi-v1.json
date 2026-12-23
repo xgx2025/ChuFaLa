@@ -1496,6 +1496,15 @@
               }
             ],
             "title": "Queriedat"
+          },
+          "weatherSource": {
+            "type": "string",
+            "enum": [
+              "和风天气",
+              "高德地图 MCP"
+            ],
+            "title": "Weathersource",
+            "default": "高德地图 MCP"
           }
         },
         "additionalProperties": false,
@@ -1760,7 +1769,10 @@
         "properties": {
           "source": {
             "type": "string",
-            "const": "高德地图 MCP",
+            "enum": [
+              "和风天气",
+              "高德地图 MCP"
+            ],
             "title": "Source"
           },
           "queriedAt": {

@@ -108,6 +108,7 @@ class State(Contract):
     stays: list[list[Id]]
     forecasts: list[Forecast]
     queriedAt: str | None
+    weatherSource: Literal["和风天气", "高德地图 MCP"] = "高德地图 MCP"
 
 
 class Advance(StepKey):
@@ -169,7 +170,7 @@ class WeatherDay(Contract):
 
 
 class Weather(Contract):
-    source: Literal["高德地图 MCP"]
+    source: Literal["和风天气", "高德地图 MCP"]
     queriedAt: str
     days: list[WeatherDay]
 

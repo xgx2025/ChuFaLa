@@ -8,7 +8,7 @@ import java.util.List;
 public enum PlanStep {
     FetchCandidates("candidates", "正在搜集目的地的景点和酒店"),
     PlanItinerary("routes", "正在编排每日路线和景点"),
-    WeatherInquiry("logistics", "正在查询高德天气"),
+    WeatherInquiry("logistics", "正在匹配逐日天气"),
     DistanceCalculation("logistics", "正在计算景点间距离和路程时间"),
     RecommendHotel("stays", "正在匹配每日住宿"),
     CalculateBudget("budget", "正在核算门票、住宿、交通和餐饮费用"),
@@ -47,9 +47,10 @@ public enum PlanStep {
             case PlanItinerary -> new Progress("每日路线已编排", "已安排 " + days.size() + " 天的游览路线");
             case WeatherInquiry -> {
                 var preview = days.stream().filter(d -> d.getTemperature() != null)
-                        .map(d -> new WeatherPreview(d.getDay(), d.getWeather(), d.getTemperature())).toList();
+                        .map(d -> new WeatherPreview(d.getDay(), d.getWeather(), d.getTemperature(),
+                                d.getWeatherSource(), d.getWeatherAttributions())).toList();
                 yield new Progress("天气查询结束，正在计算景点间路程",
-                        "高德地图 " + days.get(0).getWeatherQueriedAt() + "，查到 " + preview.size() + " 天预报", preview);
+                        days.get(0).getWeatherSource() + " " + days.get(0).getWeatherQueriedAt() + "，查到 " + preview.size() + " 天预报", preview);
             }
             case DistanceCalculation -> {
                 long count = days.stream().filter(d -> d.getTemperature() != null).count();

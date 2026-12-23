@@ -32,7 +32,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -84,7 +83,8 @@ public class PythonPlanClient {
     record Hotel(String id, String name, Long priceCents, String rating, Double[] position) {}
     record Ordered(List<ItineraryAssembler.PlanVo.Schedule> schedules, List<Integer> repairs, Integer conflictDay) {}
     record State(List<Attraction> attractions, List<Hotel> hotels, List<List<String>> routes,
-                 List<List<String>> stays, List<Forecast> forecasts, String queriedAt, Map<String, Long> estimates) {}
+                 List<List<String>> stays, List<Forecast> forecasts, String queriedAt, String weatherSource,
+                 Map<String, Long> estimates) {}
     record Request(String taskId, int attempt, String workflowVersion, int schemaVersion, String stepId,
                    long deadlineEpochMs, Plan plan, State state) {}
     record Response(String taskId, int attempt, String workflowVersion, int schemaVersion, String stepId,
@@ -153,12 +153,6 @@ public class PythonPlanClient {
                 cents(a.getPrice()), position(a), a.getRating(), TripTiming.duration(a), TripTiming.setting(a));
     }
 
-    private Outlook outlook(TravelPlanState state) {
-        return new Outlook(Instant.now().toString(), weather.query(state).entrySet().stream()
-                .map(e -> new Forecast(e.getKey(), e.getValue().path("dayweather").asText(),
-                        e.getValue().path("daytemp").asText(), e.getValue().path("nighttemp").asText())).toList());
-    }
-
     private static List<AttractionInfoVO> eligible(List<AttractionInfoVO> all, UserPlanDTO plan) {
         var rules = plan.rules();
         var result = all.stream().filter(a -> a.getName() != null && !rules.avoid().contains(a.getName()))
@@ -178,7 +172,7 @@ public class PythonPlanClient {
         var lodging = state.candidateHotels();
         Outlook cast = state.outlook();
         if (step == PlanStep.FetchCandidates) {
-            var weatherCall = CompletableFuture.supplyAsync(() -> outlook(state));
+            var weatherCall = CompletableFuture.supplyAsync(() -> weather.forecasts(plan.getDestination()));
             var rooms = CompletableFuture.supplyAsync(() -> plan.getCheckIn().equals(plan.getCheckOut())
                     ? List.<HotelInfoVO>of() : hotels.findTripRooms(plan));
             places = attractions.queryAttractionByCity(plan.getDestination()).stream()
@@ -195,7 +189,8 @@ public class PythonPlanClient {
                         h.getLongitude() == null || h.getLatitude() == null ? null : new Double[]{h.getLongitude(),h.getLatitude()})).toList(),
                 days.stream().map(day -> day.getActivities().stream().map(AttractionInfoVO::getId).toList()).toList(),
                 step == PlanStep.CalculateBudget ? selected(state) : List.of(), cast == null ? List.of() : cast.forecasts(),
-                cast == null ? null : cast.queriedAt(), TripTiming.estimates(plan));
+                cast == null ? null : cast.queriedAt(), cast == null ? ForecastService.SOURCE : cast.source(),
+                TripTiming.estimates(plan));
         var request = new Request(run.id(), run.attempt(), state.workflow(), 1, run.step(), deadline,
                 new Plan(plan.getDestination(), plan.getStartDate().toString(), plan.getDayNum(), plan.getPeople(),
                         cents(plan.getBudget()), plan.getPreferences(), plan.getRoomCount(),
@@ -308,7 +303,7 @@ public class PythonPlanClient {
     }
 
     private static void applyWeather(TravelPlanState state, State input, Weather forecast) {
-        require("高德地图 MCP".equals(forecast.source()) && input.queriedAt().equals(forecast.queriedAt())
+        require(input.weatherSource().equals(forecast.source()) && input.queriedAt().equals(forecast.queriedAt())
                 && forecast.days().size() == state.userPlan().getDayNum());
         for (var day : state.itinerarySkeleton().getDailySchedules()) {
             var cast = forecast.days().get(day.getDay() - 1);
@@ -317,18 +312,8 @@ public class PythonPlanClient {
             require(match.map(Forecast::dayweather).orElse("暂无预报").equals(cast.weather())
                     && java.util.Objects.equals(match.map(f -> f.nighttemp() + "～" + f.daytemp() + "℃").orElse(null),
                     cast.temperature()));
-            setForecast(day, cast.date(), forecast.source(), forecast.queriedAt(),
-                    match.orElse(null));
+            ForecastService.setForecast(day, cast.date(), state.outlook());
         }
-    }
-
-    static void setForecast(DailyScheduleVO day, String date, String source, String queriedAt, Forecast forecast) {
-        day.setWeatherDate(date);
-        day.setWeatherQueriedAt(queriedAt);
-        day.setWeatherSource(source);
-        day.setWeather(forecast == null ? "暂无预报" : forecast.dayweather());
-        day.setTemperature(forecast == null ? null : forecast.nighttemp()
-                + "～" + forecast.daytemp() + "℃");
     }
 
     private static List<DailyScheduleVO> nights(TravelPlanState state) {

@@ -157,7 +157,7 @@ class RedisPlanTaskStoreTest {
         stored.put("stage:logistics:weatherDays", "[{\"day\":1,\"weather\":\"晴天\",\"temperature\":\"20℃\"}]");
         when(hashes.entries("task:plan:task-1")).thenReturn(stored);
         RedisPlanTaskStore queue = new RedisPlanTaskStore(redis, mapper);
-        List<RedisPlanTaskStore.WeatherPreview> days = List.of(new RedisPlanTaskStore.WeatherPreview(1, "晴天", "20℃"));
+        List<RedisPlanTaskStore.WeatherPreview> days = List.of(new RedisPlanTaskStore.WeatherPreview(1, "晴天", "20℃", null, null));
 
         assertEquals(days, new RedisPlanTaskStore(redis, mapper).getStageSnapshot("task-1")
                 .stages().get(2).weatherDays());

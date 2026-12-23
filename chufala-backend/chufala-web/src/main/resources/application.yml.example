@@ -98,9 +98,15 @@ jwt:
 sign:
   price-secret-key: ${PRICE_SIGN_SECRET_KEY}
 
-# 高德地图（MCP 工具调用）
-amap:
-  api-key: ${AMAP_MAPS_API_KEY:}
+# 城市搜索和逐日预报。JWT 与 API KEY 二选一，私钥文件置于仓库外。
+qweather:
+  host: ${QWEATHER_HOST:}
+  days: ${QWEATHER_DAYS:7}
+  developer-id: ${QWEATHER_DEVELOPER_ID:}
+  project-id: ${QWEATHER_PROJECT_ID:}
+  key-id: ${QWEATHER_KEY_ID:}
+  private-key-path: ${QWEATHER_PRIVATE_KEY_PATH:}
+  api-key: ${QWEATHER_API_KEY:}
 
 # 仅管理员 /rag/test 使用，集合固定为 test_vector_store。
 rag:
@@ -119,5 +125,3 @@ ai:
 logging:
   level:
     root: INFO
-    # 避免 SDK 转换失败时将模型原文或请求体写入日志
-    io.modelcontextprotocol: "OFF"

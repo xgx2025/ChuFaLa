@@ -1,0 +1,68 @@
+{
+  "days": [
+    {
+      "forecastStartTime": "2030-03-31T00:00+08:00",
+      "daytime": {
+        "condition": {
+          "text": "大雨"
+        }
+      },
+      "temperatureMin": {
+        "value": 5,
+        "unit": "°C"
+      },
+      "temperatureMax": {
+        "value": 11,
+        "unit": "°C"
+      }
+    },
+    {
+      "forecastStartTime": "2030-04-03T00:00+08:00",
+      "daytime": {
+        "condition": {
+          "text": "小雨"
+        }
+      },
+      "temperatureMin": {
+        "value": 11,
+        "unit": "°C"
+      },
+      "temperatureMax": {
+        "value": 17,
+        "unit": "°C"
+      }
+    },
+    {
+      "forecastStartTime": "2030-04-01T00:00+08:00",
+      "daytime": {
+        "condition": {
+          "text": "晴天"
+        }
+      },
+      "temperatureMin": {
+        "value": 12,
+        "unit": "°C"
+      },
+      "temperatureMax": {
+        "value": 21,
+        "unit": "°C"
+      }
+    },
+    {
+      "forecastStartTime": "2030-04-02T00:00+08:00",
+      "daytime": {
+        "condition": {
+          "text": "多云"
+        }
+      },
+      "temperatureMin": {
+        "value": 13,
+        "unit": "°C"
+      },
+      "temperatureMax": {
+        "value": 20,
+        "unit": "°C"
+      }
+    }
+  ]
+}

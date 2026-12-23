@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.EnumSet;
 import java.util.Set;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.ConcurrentHashMap;
 import reactor.core.publisher.Flux;
 
@@ -13,6 +15,7 @@ public final class LiveEvidence {
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private final Set<Fact> required = EnumSet.noneOf(Fact.class);
+    private final Set<String> credits = new CopyOnWriteArraySet<>();
     private final Set<Fact> verified = ConcurrentHashMap.newKeySet();
 
     public LiveEvidence(String question, boolean selectedTrip) {
@@ -54,11 +57,18 @@ public final class LiveEvidence {
         }
     }
 
+    public void weatherCredits(List<String> attributions) {
+        credits.add("和风天气");
+        credits.addAll(attributions);
+    }
+
     public Flux<String> guard(Flux<String> output) {
-        if (required.isEmpty()) return output;
+        var attributed = output.concatWith(Flux.defer(() -> credits.isEmpty() ? Flux.empty()
+                : Flux.just("\n\n天气来源 · " + String.join(" · ", credits))));
+        if (required.isEmpty()) return attributed;
         String fallback = required.contains(Fact.ORDER) ? "没有该订单的可核实信息，请在本人订单页查看。"
                 : "暂时无法核实实时信息。请补充城市、日期或具体景点、房型后再试。";
-        return output.filter(text -> !text.isEmpty() && verified.containsAll(required))
+        return attributed.filter(text -> !text.isEmpty() && verified.containsAll(required))
                 .switchIfEmpty(Flux.just(fallback));
     }
 }

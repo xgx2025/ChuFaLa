@@ -22,6 +22,8 @@ public class DailyScheduleVO implements Serializable {
     /** 天气描述 */
     private String weather;
     private String weatherSource;
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+    private List<String> weatherAttributions;
     private String weatherQueriedAt;
     private String weatherDate;
     /** 温度描述 */

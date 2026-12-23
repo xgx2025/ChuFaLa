@@ -42,6 +42,9 @@ export const confirmBookingDraft = (draftId: string) =>
 export const getPlanHistoryService = ()=>{
     return request.get('/agent/plan/history');
 }
+export const getPlanWeather = (id: string) =>
+  request.get(`/agent/plan/${encodeURIComponent(id)}/weather`)
+
 export const getHistoricalItineraryService = (id:any)=>{
     return request.get(`/agent/plan/${id}`);
 }

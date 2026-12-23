@@ -1,7 +1,7 @@
 package com.hope.chufala.agent.node;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.hope.chufala.agent.tool.MapTools;
+import com.hope.chufala.agent.tool.QWeatherClient;
 import com.hope.chufala.agent.TravelPlanState;
 import com.hope.chufala.model.dto.UserPlanDTO;
 import com.hope.chufala.model.vo.AttractionInfoVO;
@@ -13,7 +13,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
-import reactor.core.publisher.Mono;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -24,19 +23,20 @@ class IncompleteModelOutputTest {
 
     @Test
     void fewerWeatherDaysLeaveMissingDaysUnspecified() throws Exception {
-        var maps = mock(MapTools.class);
+        var maps = mock(QWeatherClient.class);
         ForecastService node = new ForecastService(maps, new ObjectMapper());
-        when(maps.getWeather("杭州")).thenReturn(Mono.just("""
-                {"forecasts":[{"casts":[{"date":"2026-10-21","dayweather":"晴天","daytemp":"20","nighttemp":"10"}]}]}
-                """));
+        when(maps.getWeather("杭州")).thenReturn("""
+                {"days":[{"forecastStartTime":"2026-10-21T00:00+08:00","daytime":{"condition":{"text":"晴天"}},
+                "temperatureMax":{"value":20,"unit":"°C"},"temperatureMin":{"value":10,"unit":"°C"}}]}
+                """);
         var itinerary = itinerary(2);
         applyWeather(node,state(itinerary));
         assertEquals("暂无预报", itinerary.getDailySchedules().get(0).getWeather());
         assertEquals("晴天", itinerary.getDailySchedules().get(1).getWeather());
         assertEquals("10～20℃", itinerary.getDailySchedules().get(1).getTemperature());
         assertNotNull(itinerary.getDailySchedules().get(1).getWeatherQueriedAt());
-        when(maps.getWeather("杭州")).thenReturn(Mono.error(new IllegalStateException()));
-        applyWeather(node,state(itinerary));
+        when(maps.getWeather("杭州")).thenThrow(new IllegalStateException());
+        applyWeather(new ForecastService(maps, new ObjectMapper()),state(itinerary));
         assertNull(itinerary.getDailySchedules().get(1).getTemperature());
     }
 
@@ -121,13 +121,10 @@ class IncompleteModelOutputTest {
         return itinerary;
     }
     static void applyWeather(ForecastService service, TravelPlanState state) {
-        var forecast = service.query(state);
+        var forecast = service.forecasts(state.userPlan().getDestination());
         for (var day : state.itinerarySkeleton().getDailySchedules()) {
             var date = state.userPlan().getStartDate().plusDays(day.getDay()-1).toString();
-            var cast = forecast.get(date);
-            PythonPlanClient.setForecast(day, date, "高德地图 MCP", "2030-01-01T00:00:00Z", cast == null ? null :
-                    new TravelPlanState.Forecast(date,cast.get("dayweather").asText(),cast.get("daytemp").asText(),
-                            cast.get("nighttemp").asText()));
+            ForecastService.setForecast(day, date, forecast);
         }
     }
 }

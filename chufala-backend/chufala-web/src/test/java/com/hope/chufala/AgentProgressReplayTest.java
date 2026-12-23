@@ -1,6 +1,8 @@
 package com.hope.chufala;
 
 import com.hope.chufala.agent.PlanningService;
+import com.hope.chufala.agent.node.ForecastService;
+import com.hope.chufala.service.IPlanHistoryService;
 
 import com.hope.chufala.agent.AgentTask;
 import com.hope.chufala.agent.TaskStatus;
@@ -24,6 +26,29 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 class AgentProgressReplayTest {
+    @Test
+    void refreshOnlyQueriesWeatherForAnOwnedTrip() {
+        var controller = new AgentController();
+        var history = mock(IPlanHistoryService.class);
+        var weather = mock(ForecastService.class);
+        ReflectionTestUtils.setField(controller, "planHistoryService", history);
+        ReflectionTestUtils.setField(controller, "weather", weather);
+        Claims claims = Jwts.claims();
+        claims.put("userId", 7L);
+        ThreadLocalUtils.set(claims);
+        try {
+            when(history.queryPlanResult(9L, 7L)).thenThrow(new ResourceNotFoundException("行程不存在"));
+            assertThrows(ResourceNotFoundException.class, () -> controller.planWeather(9L));
+            verifyNoInteractions(weather);
+            var trip = new TravelItineraryVO();
+            when(history.queryPlanResult(8L, 7L)).thenReturn(trip);
+            assertNotNull(controller.planWeather(8L));
+            verify(weather).forTrip(trip);
+        } finally {
+            ThreadLocalUtils.remove();
+        }
+    }
+
     @Test
     void completedTaskSubscriptionPassesCursorToSseManager() {
         AgentController controller = new AgentController();

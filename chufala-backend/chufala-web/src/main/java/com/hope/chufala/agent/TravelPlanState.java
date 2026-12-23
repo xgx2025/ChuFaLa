@@ -25,7 +25,13 @@ public final class TravelPlanState {
     }
 
     public record Forecast(String date, String dayweather, String daytemp, String nighttemp) {}
-    public record Outlook(String queriedAt, List<Forecast> forecasts) {}
+    public record Outlook(String queriedAt, List<Forecast> forecasts, String source, List<String> attributions) {
+        public Outlook {
+            // 迁移前的 Redis 检查点没有保存来源。
+            if (source == null) source = "高德地图 MCP";
+            if (attributions == null) attributions = List.of();
+        }
+    }
 
     public Outlook outlook() { return this.<Outlook>value("outlook").orElse(null); }
     public String workflow() { return this.<String>value("workflowVersion").orElseThrow(); }

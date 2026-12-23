@@ -2,13 +2,12 @@ package com.hope.chufala.agent.node;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hope.chufala.agent.TravelPlanState;
-import com.hope.chufala.agent.tool.MapTools;
+import com.hope.chufala.agent.tool.QWeatherClient;
 import com.hope.chufala.model.dto.UserPlanDTO;
 import com.hope.chufala.model.vo.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import reactor.core.publisher.Mono;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -80,20 +79,21 @@ class PlanEvaluationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"timeout", "empty", "bad-json", "old-date", "missing-temp"})
-    void weatherUnavailable(String failure) {
-        var maps = mock(MapTools.class);
-        Mono<String> response = switch (failure) {
-            case "timeout" -> Mono.error(new java.util.concurrent.TimeoutException());
-            case "empty" -> Mono.empty();
-            case "old-date" -> Mono.just("""
-                    {"casts":[{"date":"2029-04-01","dayweather":"晴","daytemp":18,"nighttemp":12}]}
+    void weatherUnavailable(String failure) throws Exception {
+        var maps = mock(QWeatherClient.class);
+        var query = when(maps.getWeather("杭州"));
+        switch (failure) {
+            case "timeout" -> query.thenThrow(new java.net.http.HttpTimeoutException("timeout"));
+            case "empty" -> query.thenReturn("{}");
+            case "old-date" -> query.thenReturn("""
+                    {"days":[{"forecastStartTime":"2029-04-01T00:00+08:00","daytime":{"condition":{"text":"晴"}},
+                    "temperatureMax":{"value":18,"unit":"°C"},"temperatureMin":{"value":12,"unit":"°C"}}]}
                     """);
-            case "missing-temp" -> Mono.just("""
-                    {"casts":[{"date":"2030-04-01","dayweather":"晴"}]}
+            case "missing-temp" -> query.thenReturn("""
+                    {"days":[{"forecastStartTime":"2030-04-01T00:00+08:00","daytime":{"condition":{"text":"晴"}}}]}
                     """);
-            default -> Mono.just("{");
-        };
-        when(maps.getWeather("杭州")).thenReturn(response);
+            default -> query.thenReturn("{");
+        }
         var state = fixture(0.0, 300.0);
         IncompleteModelOutputTest.applyWeather(new ForecastService(maps, new ObjectMapper()),state);
         assertTrue(state.itinerarySkeleton().getDailySchedules().stream()

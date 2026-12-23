@@ -31,7 +31,7 @@ flowchart LR
     API --> DB[(MySQL)]
     API --> Redis[(Redis)]
     API --> MQ[RabbitMQ]
-    API --> Maps[高德天气 MCP]
+    API --> Weather[和风天气 GeoAPI 和每日预报]
     API --> Pay[支付宝沙箱]
     API -. 管理员检索实验 .-> Milvus[(Milvus)]
     API --> Python[内部 Python 服务]
@@ -45,7 +45,7 @@ flowchart LR
 | 前端 | Vue 3、TypeScript、Vite、Pinia、Vue Router、Element Plus、ECharts |
 | 后端 | Java 17、Spring Boot 3.5、WebFlux、MyBatis-Plus、Python 3.12、FastAPI |
 | 数据与消息 | MySQL、Redis、Caffeine、RabbitMQ，可选 Milvus 分集合存储审核资料与检索实验数据 |
-| 外部能力 | 高德地图 MCP 接入代码、模型服务、支付宝沙箱、阿里云 OSS、SMTP |
+| 外部能力 | 和风天气、前端地图、模型服务、支付宝沙箱、阿里云 OSS、SMTP |
 
 > 景点资料默认关闭。Java 管理员实验接口与 Python 正式检索各用独立集合。行程规划的路程仍按直线距离估算。
 
@@ -89,12 +89,12 @@ cp chufala-frontend/.env.example chufala-frontend/.env.development
 | 类别 | 环境变量 |
 | --- | --- |
 | 数据与消息 | `MYSQL_USERNAME`、`MYSQL_PASSWORD`、`RABBITMQ_USERNAME`、`RABBITMQ_PASSWORD`、`DRUID_USERNAME`、`DRUID_PASSWORD` |
-| Java 内部调用与工具 | `AI_INTERNAL_URL`、`AI_INTERNAL_TOKEN`、`AI_CHAT_ORDER_TOOLS_ENABLED`、可选 `AMAP_MAPS_API_KEY` |
+| Java 内部调用与工具 | `AI_INTERNAL_URL`、`AI_INTERNAL_TOKEN`、`AI_CHAT_ORDER_TOOLS_ENABLED`、可选[和风天气配置](#和风天气) |
 | 管理员检索实验 | 仅启用实验时在 Java 配置 `AI_DASHSCOPE_API_KEY` 与 `rag.milvus` |
 | 支付 | `ALIPAY_APP_ID`、`ALIPAY_SELLER_ID`、`ALIPAY_MERCHANT_PRIVATE_KEY`、`ALIPAY_PUBLIC_KEY`、`ALIPAY_NOTIFY_URL`、`ALIPAY_RETURN_URL`、`ALIPAY_FRONTEND_RETURN_URL` |
 | 其他 | `ALIYUN_OSS_ACCESS_KEY_ID`、`ALIYUN_OSS_ACCESS_KEY_SECRET`、`SMTP_USER`、`SMTP_PASSWORD`、`JWT_ACCESS_TOKEN_SECRET`、`JWT_REFRESH_TOKEN_SECRET`、`PRICE_SIGN_SECRET_KEY` |
 
-前端地图变量位于 `.env.development`：`VITE_BAIDU_MAP_AK`、`VITE_AMAP_API_KEY`、`VITE_AMAP_SERVICE_KEY`、`VITE_AMAP_SECURITY_CODE`。`VITE_*` 值会进入浏览器产物，务必在地图平台配置域名或 Referer 白名单。后端地图查询通过独立的高德 SSE 客户端按需连接，缺预报时保留“暂无预报”。
+前端地图变量位于 `.env.development`：`VITE_BAIDU_MAP_AK`、`VITE_AMAP_API_KEY`、`VITE_AMAP_SERVICE_KEY`、`VITE_AMAP_SECURITY_CODE`。`VITE_*` 值会进入浏览器产物，务必在地图平台配置域名或 Referer 白名单。行程和聊天的天气由 Java 查询，密钥只配置在后端。
 
 启动后端（Windows 使用 `mvnw.cmd`，macOS/Linux 使用 `./mvnw`）：
 
@@ -115,6 +115,34 @@ npm run dev
 ```
 
 默认前端地址为 `http://localhost:8881`，`/api` 代理到后端 `http://localhost:9010`。本地 HTTPS 需要另行配置，参见[证书说明](chufala-frontend/HTTPS_CERT_GUIDE.md)。前端的分享截图服务位于 [`chufala-frontend/server`](chufala-frontend/server)，需要时单独安装依赖并运行 `node index.js`（默认端口 `3000`）。
+
+### 和风天气
+
+在[和风天气控制台](https://console.qweather.com/)的设置中查看[专属 API Host](https://dev.qweather.com/docs/configuration/api-host/)。将主机名填入 Java 环境变量 `QWEATHER_HOST`，不含协议和路径。创建凭据时启用 [GeoAPI 城市搜索](https://dev.qweather.com/docs/api/geoapi/city-lookup/)和[每日天气预报](https://dev.qweather.com/docs/api/weather/weather-daily-forecast/)。参见[配置模板](chufala-backend/chufala-web/src/main/resources/application.yml.example)和[身份认证文档](https://dev.qweather.com/docs/configuration/authentication/)。
+
+**JWT 认证**。已有 Ed25519 密钥对可直接使用。首次配置时，在仓库外新建一个仅运行账号可访问的空目录，在其中执行以下命令。避免覆盖已有密钥。
+
+```bash
+openssl genpkey -algorithm ED25519 -out qweather-private.pem
+openssl pkey -in qweather-private.pem -pubout -out qweather-public.pem
+```
+
+在控制台选择 JSON Web Token，粘贴 `qweather-public.pem` 完整内容并保存。私钥留在服务器。配置 Java 进程的环境变量，保持 `QWEATHER_API_KEY` 为空。
+
+| 变量 | 内容 |
+| --- | --- |
+| `QWEATHER_DEVELOPER_ID` | 设置中的开发者 ID |
+| `QWEATHER_PROJECT_ID` | 项目 ID |
+| `QWEATHER_KEY_ID` | 创建公钥凭据后显示的凭据 ID |
+| `QWEATHER_PRIVATE_KEY_PATH` | PKCS#8 格式的 `qweather-private.pem` 绝对路径 |
+
+**API KEY 认证**。也可以只设置 `QWEATHER_HOST` 和 `QWEATHER_API_KEY`，清空 JWT 的四个变量。两种方式均由 Java 在请求头中完成认证，勿把凭据写入前端或提交到 Git。
+
+从旧版本升级时，先更新 Python 服务，再重启 Java 并更新前端。现有配置只需合并模板中的 `qweather` 段，可移除旧的后端 `amap.api-key`。前端地图配置保持不变。无需改表。
+
+- `QWEATHER_DAYS` 默认为 7，可设为 1 至 30，按目的地当地日期匹配。聊天最多展示最近 7 天。Java 实例缓存城市坐标 24 小时、有效预报 15 分钟，失败不缓存。超出预报期、未配置或上游不可用时，保留“暂无预报”且不补造气温。
+- 验证时生成一份从今天开始的张家界行程，检查每日天气、最低至最高气温和来源。也可以在“规划历史”中打开本人的行程，点击“刷新天气”。刷新只更新当前页面中有预报的日期，可能命中缓存。行程版本、分享页及导出图片仍使用保存时的快照。
+- 若没有预报，检查 Java 日志中的和风天气错误类型和 HTTP 状态。核对主机名、凭据权限、系统时间、私钥路径和行程日期。页面按[归因要求](https://dev.qweather.com/docs/terms/attribution/)展示来源。
 
 ### 启用行程规划和聊天
 

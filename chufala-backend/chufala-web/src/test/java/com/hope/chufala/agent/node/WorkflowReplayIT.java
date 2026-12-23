@@ -3,7 +3,7 @@ package com.hope.chufala.agent.node;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hope.chufala.agent.*;
-import com.hope.chufala.agent.tool.MapTools;
+import com.hope.chufala.agent.tool.QWeatherClient;
 import com.hope.chufala.common.exception.ResourceNotFoundException;
 import com.hope.chufala.common.util.ThreadLocalUtils;
 import com.hope.chufala.config.ThreadPoolConfig;
@@ -41,7 +41,6 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import reactor.core.publisher.Mono;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -61,7 +60,7 @@ class WorkflowReplayIT extends HangzhouFixture {
     private final ThreadPoolTaskExecutor pool = new ThreadPoolConfig().planNodeExecutor();
     private final IAttractionService attractions = mock(IAttractionService.class);
     private final IHotelService hotels = mock(IHotelService.class);
-    private final MapTools maps = mock(MapTools.class);
+    private final QWeatherClient maps = mock(QWeatherClient.class);
     private final PlanHistoryServiceImpl database = spy(new PlanHistoryServiceImpl());
     private final Long user = ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE);
     private final BlockingQueue<PlanExecution> queue = new LinkedBlockingQueue<>();
@@ -89,7 +88,7 @@ class WorkflowReplayIT extends HangzhouFixture {
                 List.of(json.treeToValue(raw.get("attractions"), AttractionInfoVO[].class)));
         when(hotels.findHotelSimpleByCity("杭州")).thenReturn(
                 List.of(json.treeToValue(raw.get("hotels"), HotelInfoVO[].class)));
-        when(maps.getWeather("杭州")).thenReturn(Mono.just(read("tools").get("weather").toString()));
+        when(maps.getWeather("杭州")).thenReturn(read("qweather").toString());
         connection.afterPropertiesSet();
         redis = new StringRedisTemplate(connection);
         tasks = spy(new RedisPlanTaskStore(redis, json));
@@ -153,7 +152,7 @@ class WorkflowReplayIT extends HangzhouFixture {
         places.get(1).setOpenTime(conflict ? "09:00-10:00" : "09:00-11:30 13:00-17:00");
         places.get(1).setPosition(new Double[]{120.201,30.25});
         when(attractions.queryAttractionByCity("杭州")).thenReturn(places);
-        when(maps.getWeather("杭州")).thenReturn(Mono.empty());
+        when(maps.getWeather("杭州")).thenReturn("{}");
         var request = (ObjectNode)read("request");
         request.put("dayNum",1).put("checkOut","2030-04-01");
         request.putObject("constraints").putArray("mustVisit").add("湖畔步道").add("南岸展馆");
@@ -230,6 +229,7 @@ class WorkflowReplayIT extends HangzhouFixture {
             int index = day.getDay() - 1;
             assertEquals(expected.path("dates").get(index).asText(), day.getWeatherDate());
             assertEquals(expected.path("weather").get(index).asText(), day.getWeather());
+            assertEquals("和风天气", day.getWeatherSource());
             assertEquals(expected.path("attractions").get(index),
                     json.valueToTree(day.getActivities().stream().map(AttractionInfoVO::getId).toList()));
         }
@@ -361,7 +361,7 @@ class WorkflowReplayIT extends HangzhouFixture {
 
     @Test
     void unavailableWeatherHotelsAndCoordinatesStillAllowAPlan() throws Exception {
-        when(maps.getWeather("杭州")).thenReturn(Mono.error(new IllegalStateException()));
+        when(maps.getWeather("杭州")).thenThrow(new IllegalStateException());
         when(hotels.findTripRooms(any())).thenReturn(List.of());
         var places = List.of(json.treeToValue(read("candidates").get("attractions"), AttractionInfoVO[].class));
         places.get(0).setPosition(null);

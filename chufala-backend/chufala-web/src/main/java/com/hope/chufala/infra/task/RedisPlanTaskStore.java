@@ -345,7 +345,9 @@ public class RedisPlanTaskStore {
     public record TaskEvent(long id, String type, String data) {}
     public record EventBatch(long firstId, long lastId, boolean historyExpired, List<TaskEvent> events) {}
 
-    public record WeatherPreview(int day, String weather, String temperature) {}
+    public record WeatherPreview(int day, String weather, String temperature, String weatherSource,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+            List<String> weatherAttributions) {}
     public record StageState(String id, String state, String message, String summary,
                              long updatedAt, List<WeatherPreview> weatherDays) {}
     public record StageSnapshot(long seq, String currentStage, List<StageState> stages) {}

@@ -92,7 +92,12 @@ def test_invalid_version_deadline_and_degraded_steps_do_not_call_model():
         data["plan"]["checkOut"] = data["plan"]["checkIn"]
         data["state"]["hotels"] = [{"id": "1", "name": "旅店", "rating": None, "priceCents": 1}]
         assert run(data).json()["state"] == {"stays": [], "missing": False}
-        assert run(payload("WeatherInquiry")).json()["state"]["days"][0] == {
+        weather = payload("WeatherInquiry")
+        assert run(weather).json()["state"]["source"] == "高德地图 MCP"
+        weather["state"]["weatherSource"] = "和风天气"
+        result = run(weather).json()["state"]
+        assert result["source"] == "和风天气"
+        assert result["days"][0] == {
             "date": "2030-04-01",
             "weather": "暂无预报",
             "temperature": None,

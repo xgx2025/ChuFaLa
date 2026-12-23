@@ -9,7 +9,6 @@ import com.hope.chufala.config.ThreadPoolConfig;
 import com.hope.chufala.infra.task.RedisPlanTaskStore;
 import com.hope.chufala.infra.stream.PlanProgressStreamManager;
 import com.hope.chufala.model.vo.*;
-import reactor.core.publisher.Mono;
 import com.hope.chufala.common.exception.ResourceNotFoundException;
 import com.hope.chufala.common.util.ThreadLocalUtils;
 import com.hope.chufala.controller.*;
@@ -145,11 +144,12 @@ class ChatReplayIT {
         setField(orders, "rabbitTemplate", mock(RabbitTemplate.class));
         var tx = new TransactionInterceptor(new DataSourceTransactionManager(source), new AnnotationTransactionAttributeSource());
         tasks = new RedisPlanTaskStore(redis,json);
-        var map = mock(MapTools.class);
-        when(map.getWeather("杭州")).thenReturn(Mono.empty());
-        when(map.getWeather("苏州")).thenReturn(Mono.just("""
-                {"casts":[{"date":"2030-04-01","dayweather":"合成晴","daytemp":"20","nighttemp":"15"}]}
-                """));
+        var map = mock(QWeatherClient.class);
+        when(map.getWeather("杭州")).thenReturn("{}");
+        when(map.getWeather("苏州")).thenReturn("""
+                {"days":[{"forecastStartTime":"2030-04-01T00:00+08:00","daytime":{"condition":{"text":"合成晴"}},
+                "temperatureMax":{"value":20,"unit":"°C"},"temperatureMin":{"value":15,"unit":"°C"}}]}
+                """);
         var python = new PythonPlanClient(attractions,lodging,new ForecastService(map,json),tasks);
         setField(python,"url",url);
         setField(python,"token","test-only");

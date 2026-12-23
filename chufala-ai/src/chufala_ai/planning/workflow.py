@@ -94,7 +94,7 @@ def weather(req: Advance) -> Weather:
                 temperature=f"{cast.nighttemp}～{cast.daytemp}℃" if cast else None,
             )
         )
-    return Weather(source="高德地图 MCP", queriedAt=req.state.queriedAt or "", days=days)
+    return Weather(source=req.state.weatherSource, queriedAt=req.state.queriedAt or "", days=days)
 
 
 def budget(req: Advance) -> Budget:

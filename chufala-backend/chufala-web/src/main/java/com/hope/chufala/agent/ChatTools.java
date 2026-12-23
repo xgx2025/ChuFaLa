@@ -84,7 +84,7 @@ public class ChatTools {
                 case "getCurrentUserNickname" -> users.getCurrentUserNickname(context);
                 case "getHotelRoomsByHotelId" -> hotels.getHotelRoomsByHotelId(args.get("hotelId").textValue());
                 case "getRoomInfoByRoomId" -> hotels.getRoomInfoByRoomId(args.get("roomId").textValue());
-                case "getCityForecast" -> live.getCityForecast(args.get("city").textValue());
+                case "getCityForecast" -> live.getCityForecast(args.get("city").textValue(), context.evidence());
                 case "getRoomAvailability" -> live.getRoomAvailability(args.get("roomTypeId").textValue(),
                         date(args, "checkIn"), date(args, "checkOut"));
                 case "queryHotelOrderByOrderId" -> orders.queryHotelOrderByOrderId(args.get("orderId").textValue(), context);

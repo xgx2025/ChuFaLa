@@ -150,17 +150,14 @@
       <div class="itinerary-panel">
         <el-card class="itinerary-card" shadow="never">
           <template #header>
-            <div class="card-header">
+            <div class="card-header itinerary-header">
               <span class="card-header__number">{{ itinerary.length ? '03' : '02' }}</span>
               <span>{{ itinerary.length ? '按天探索行程' : '您的专属行程' }}</span>
-              <el-button 
-                v-if="itinerary.length > 0" 
-                type="primary" 
-                link 
-                :icon="Download" 
-                @click="exportImage"
-                style="margin-left: auto;"
-              >导出图片</el-button>
+              <div v-if="itinerary.length > 0" class="itinerary-actions">
+                <el-button v-if="currentHistoryId" type="primary" link :loading="refreshingWeather"
+                  @click="refreshWeather">刷新天气</el-button>
+                <el-button type="primary" link :icon="Download" @click="exportImage">导出图片</el-button>
+              </div>
             </div>
           </template>
           
@@ -220,11 +217,11 @@
                     <div v-for="day in planningWeatherDays" :key="day.day" class="planning-weather__day">
                       <span>DAY {{ String(day.day).padStart(2, '0') }}</span>
                       <img v-if="day.icon" :src="day.icon" :alt="day.weather" />
-                      <el-icon v-else aria-hidden="true"><Picture /></el-icon>
                       <strong>{{ day.weather }}</strong>
                       <small v-if="day.temperature">{{ day.temperature }}</small>
                     </div>
                   </div>
+                  <WeatherCredits :day="planningWeatherDays[0]" />
                 </div>
                 <div class="planning-evidence__footer">路线、住宿和费用会在核算完成后汇成完整行程</div>
               </aside>
@@ -240,9 +237,9 @@
           <el-timeline v-else>
             <el-timeline-item v-for="(day, index) in itinerary" :id="`itinerary-day-${index}`" :key="index" :timestamp="`DAY ${day.day}`" placement="top" :hollow="true" class="custom-timeline-item">
               <div class="day-weather" v-reveal>
-                <img v-if="weatherIconNames.has(day.weather)" :src="`/weather/${day.weather}.png`" :alt="day.weather" />
-                <el-icon v-else aria-hidden="true"><Picture /></el-icon>
+                <img v-if="weatherIcon(day.weather)" :src="weatherIcon(day.weather)" alt="" />
                 <span><template v-if="day.weatherDate">{{ day.weatherDate }} · </template>{{ day.temperature }} {{ day.weather }}</span>
+                <WeatherCredits :day="day" />
               </div>
               <div class="day-card" shadow="hover">
                 <div v-for="(item, itemIndex) in day.activities" :key="item.id" v-reveal="Math.min(itemIndex, 3) * 50" @click="focusOnLocation(item)">
@@ -578,7 +575,9 @@ import request from '@/utils/request';
 import dayjs from 'dayjs';
 import BudgetDetails from '@/components/BudgetDetails.vue';
 import { lastTravelDate, validatePlan } from '@/utils/plan';
-import { travelTags, cancelPlan, getPlanByTask, getTripPlanService,getPlanHistoryService,getHistoricalItineraryService, sendChatStream, getChatHistoryService, getChatMessagesService, deleteConversationService, uploadChatImageService } from '@/api/agent';
+import WeatherCredits from '@/components/WeatherCredits.vue';
+import { weatherIcon } from '@/utils/weather';
+import { getPlanWeather, travelTags, cancelPlan, getPlanByTask, getTripPlanService,getPlanHistoryService,getHistoricalItineraryService, sendChatStream, getChatHistoryService, getChatMessagesService, deleteConversationService, uploadChatImageService } from '@/api/agent';
 import { useUserInfoStore } from '@/stores/userInfo';
 import { config } from '@/utils/config';
 import { useTokenStore } from '@/stores/token';
@@ -984,7 +983,40 @@ const planningStageView = computed(() => planningStages.map((stage, index) => {
 }));
 const completedPlanningStages = computed(() => planningStageView.value.filter(stage => stage.state === 'COMPLETED').length);
 const planningSummaries = computed(() => planningStageView.value.filter(stage => stage.state === 'COMPLETED' && stage.summary));
-const weatherIconNames = new Set(['晴天', '多云', '阴天', '小雨', '中雨', '大雨']);
+const refreshingWeather = ref(false);
+const refreshWeather = async () => {
+  const id = currentHistoryId.value;
+  const days = itinerary.value;
+  if (!id || refreshingWeather.value) return;
+  const isCurrent = () => isPlannerMounted && id === currentHistoryId.value && itinerary.value === days;
+  refreshingWeather.value = true;
+  try {
+    const { data } = await getPlanWeather(id);
+    if (!isCurrent()) return;
+    let count = 0;
+    for (const day of days) {
+      const update = data.find(item => item.day === day.day && item.temperature && item.weather
+        && (!day.weatherDate || day.weatherDate === item.weatherDate));
+      if (!update) continue;
+      const { weatherDate, weather, temperature, weatherSource, weatherAttributions, weatherQueriedAt } = update;
+      Object.assign(day, { weatherDate, weather, temperature, weatherSource, weatherAttributions, weatherQueriedAt });
+      count++;
+    }
+    if (!count) {
+      ElMessage.info('暂未查到行程日期的预报，已保留原天气');
+      return;
+    }
+    if (planningInfo.value?.notes) {
+      const resolved = new Set(days.filter(day => day.temperature).map(day => '第' + day.day + '天暂无预报，出发前请核实'));
+      planningInfo.value = { ...planningInfo.value, notes: planningInfo.value.notes.filter(note => !resolved.has(note)) };
+    }
+    ElMessage.success('已更新 ' + count + ' 天的天气，仅在当前页面显示');
+  } catch {
+    if (isCurrent()) ElMessage.error('天气刷新失败，已保留原天气，请稍后重试');
+  } finally {
+    refreshingWeather.value = false;
+  }
+};
 const planningWeatherDays = computed(() => {
   const days = planningStageView.value.find(stage => stage.id === 'logistics')?.weatherDays;
   if (!Array.isArray(days)) return [];
@@ -993,7 +1025,7 @@ const planningWeatherDays = computed(() => {
     .map(day => ({
       ...day,
       weather: day.weather.trim(),
-      icon: weatherIconNames.has(day.weather.trim()) ? `/weather/${day.weather.trim()}.png` : null,
+      icon: weatherIcon(day.weather),
     }));
 });
 const planningStageStateLabel = state => ({ PENDING: '待开始', RUNNING: '进行中', COMPLETED: '已完成', FAILED: '未完成' })[state] || '待开始';
@@ -2957,7 +2989,9 @@ onUnmounted(() => {
 
 :deep(.custom-timeline-item .el-timeline-item__timestamp) { color: #1a5f81; font-size: 19px; letter-spacing: .08em; }
 :deep(.itinerary-card .el-timeline) { padding-left: 6px; }
-.day-weather { display: flex; align-items: center; gap: 7px; margin: 0 0 12px; color: #63788a; font-size: 13px; }
+.itinerary-header { flex-wrap: wrap; }
+.itinerary-actions { display: flex; margin-left: auto; align-items: center; }
+.day-weather { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin: 0 0 12px; color: #63788a; font-size: 13px; }
 .day-weather img { width: 30px; height: 30px; object-fit: contain; }
 .day-weather .el-icon { width: 30px; height: 30px; color: #8aa7aa; font-size: 22px; }
 .day-card { gap: 0; }

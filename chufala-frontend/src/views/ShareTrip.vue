@@ -87,8 +87,9 @@
                 <div :id="`share-day-${index}`" class="day-header share-day-anchor">
                   <span class="day-label">DAY {{ day.day }}<template v-if="day.weatherDate"> · {{ day.weatherDate }}</template></span>
                   <div class="day-weather" v-if="day.weather">
-                    <img :src="`/weather/${day.weather}.png`" class="weather-icon">
+                    <img v-if="weatherIcon(day.weather)" :src="weatherIcon(day.weather)" class="weather-icon" alt="">
                     <span class="weather-text">{{ day.temperature }} {{ day.weather }}</span>
+                    <WeatherCredits :day="day" />
                   </div>
                 </div>
 
@@ -173,6 +174,8 @@
 </template>
 
 <script setup>
+import WeatherCredits from '@/components/WeatherCredits.vue';
+import { weatherIcon } from '@/utils/weather';
 import { ref, onMounted, onUnmounted, nextTick } from 'vue';
 import BudgetDetails from '@/components/BudgetDetails.vue';
 import PlanningNotes from '@/components/PlanningNotes.vue';
@@ -668,6 +671,8 @@ body {
 
 .day-header {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   align-items: center;
   justify-content: space-between;
   margin-bottom: 20px;
@@ -683,6 +688,7 @@ body {
 
 .day-weather {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   background: var(--c-primary-50);
