@@ -145,7 +145,7 @@ def run(browser, width, mode):
                 root.locator(".floating-btn").click()
             else:
                 page.get_by_role("button", name="旅行顾问", exact=True).click()
-            entry = root.locator("input[type=text]").last
+            entry = root.get_by_role("textbox").last
             entry.fill("查资料 杭州云舟馆建筑特色")
             entry.press("Enter")
             root.get_by_text("已完成", exact=True).last.wait_for()

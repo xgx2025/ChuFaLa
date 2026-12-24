@@ -162,7 +162,7 @@ def run(browser, width, widget, mode):
             root.locator(".trip-link input").check()
         else:
             page.locator(".day-nav .primary").click()
-        entry = root.locator("input[type=text]").last
+        entry = root.get_by_role("textbox").last
         entry.fill("第二天下雨，只换上午的室外景点")
         entry.press("Enter")
         diff = root.locator(".proposal")

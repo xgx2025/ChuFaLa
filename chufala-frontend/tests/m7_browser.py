@@ -73,7 +73,7 @@ def run(browser, width, widget):
             root.locator(".floating-btn").click()
         else:
             page.get_by_role("button", name="旅行顾问", exact=True).click()
-        entry = root.locator("input[type=text]").last
+        entry = root.get_by_role("textbox").last
         questions = ["测试不可用", "停止本次回答", "核对酒店"]
         for question, status in zip(questions, ["生成失败", "已取消", "已完成"]):
             entry.fill(question)

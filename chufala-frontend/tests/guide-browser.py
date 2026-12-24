@@ -1,5 +1,6 @@
 """Run against local Vite with Python Playwright and Chrome. All business traffic is intercepted."""
 
+import datetime as dt
 import json
 import os
 import pathlib
@@ -101,7 +102,7 @@ def handle(route):
     data = {
         "/agent/plan/history": history,
         "/agent/plan/" + trip["planId"]: state["detail"],
-        "/user/info": {"id": "100", "vip": 1, "nickname": "游客"},
+        "/user/info": {"id": "100", "vip": state["vip"], "nickname": "游客"},
     }.get(path, [])
     if path == "/agent/plan/" + trip["planId"] and state.pop("unavailable", False):
         return route.fulfill(status=503, json={})
@@ -154,10 +155,38 @@ def handle(route):
         if action != "reject":
             state["detail"] = scheduled(version, action == "confirm")
             data.update(version=version, plan=state["detail"])
+    if path == "/agent/chat/history" and state.pop("history_unavailable", False):
+        return route.fulfill(status=503, json={})
+    if path == "/agent/chat/history":
+        data = state.get("conversations", [])
+    if path == "/agent/chat/901" and req.method == "GET":
+        data = [{"id": "101", "role": "user", "content": "西湖旁的酒店", "createTime": "2030-01-01T10:15:00"}]
+    if path == "/agent/chat/902" and req.method == "GET":
+        state["pending_session"] = route
+        return
+    if path == "/agent/chat/902" and req.method == "DELETE" and state.pop("delete_error", False):
+        return route.fulfill(status=503, json={})
+    if path == "/agent/chat/stream/89":
+        # Hold the continuation until the reader has scrolled up.
+        state["resume"] = route
+        return
     if path == "/agent/chat-image":
         data = ["155"]
     if path == "/agent/chat":
         state["chat"] = req.post_data_json
+        if state.pop("long_reply", False):
+            days = [
+                f"### 第 {i} 天\n\n上午沿白堤散步，经过平湖秋月再到孤山。中午在附近吃饭，下午留出一小时休息。"
+                for i in range(1, 10)
+            ]
+            text = "\n\n".join(days) + "\n\n" + "hangzhou" * 24
+            return route.fulfill(
+                content_type="text/event-stream",
+                headers={"X-Conversation-Id": "88", "X-Message-Id": "89"},
+                body="id:1\nevent:delta\ndata:" + json.dumps(text) + "\n\n",
+            )
+        if state.pop("membership_expired", False):
+            return route.fulfill(status=403, body="")
         event = ""
         if state["chat"].get("fileIds"):
             event = "event:delta\ndata:去杭州三天，预算五千，喜欢美食。\n\n"
@@ -216,6 +245,179 @@ def check_size():
 def close_drawer():
     page.keyboard.press("Escape")
     L(".el-drawer:visible").first.wait_for(state="hidden")
+
+
+def test_model_picker():
+    click("旅行顾问")
+    if w == 1440:
+        click("历史对话")
+        expect(L(".sessions")).to_contain_text("历史对话加载失败")
+        L(".sessions").get_by_role("button", name="重试").click()
+        expect(L(".sessions")).to_contain_text("暂无对话")
+        click("返回对话")
+    trigger = L(".model-picker .trigger")
+    deepseek = L(".model-picker .option").filter(has_text="DeepSeek")
+    field = page.get_by_role("textbox", name="旅行问题")
+    expect(trigger).to_have_text("Qwen")
+    field.fill("比较两条杭州路线")
+    trigger.click()
+    expect(deepseek).to_be_in_viewport()
+    shot("model-picker")
+    page.keyboard.press("Escape")
+    expect(trigger).to_be_focused()
+    expect(field).to_have_value("比较两条杭州路线")
+    trigger.click()
+    if state["vip"]:
+        page.keyboard.press("ArrowDown")
+        expect(deepseek).to_be_focused()
+        page.keyboard.press("Enter")
+        expect(trigger).to_have_text("DeepSeek")
+    else:
+        expect(deepseek).to_be_disabled()
+        expect(L(".model-picker a")).to_have_attribute("href", "/my/subscription")
+        field.click()
+        expect(deepseek).not_to_be_visible()
+    assert ("POST", "/agent/chat") not in requests
+    field.press("Enter")
+    expect(L(".chat-body")).to_contain_text("请带伞")
+    assert state["chat"]["model"] == ("deepseek" if state["vip"] else "qwen")
+    assert state["chat"]["message"] == "比较两条杭州路线"
+    if state["vip"]:
+        state["membership_expired"] = True
+        field.fill("预算能否再低些")
+        click("发送")
+        expect(L(".chat-body")).to_contain_text("已切回 Qwen")
+        expect(field).to_have_value("预算能否再低些")
+        expect(trigger).to_have_text("Qwen")
+        assert requests.count(("POST", "/agent/chat")) == 2
+        assert state["chat"]["conversationId"] == "42"
+    click("新建对话")
+    close_drawer()
+
+
+def test_chat_reading():
+    click("旅行顾问")
+    drawer = L(".advisor-drawer")
+    field = page.get_by_role("textbox", name="旅行问题")
+    body = L(".chat-body")
+    latest = page.get_by_role("button", name="回到最新消息")
+    field.fill("杭州有哪些适合散步的路线？")
+    field.press("Shift+Enter")
+    field.press_sequentially("Day 1")
+    draft = "杭州有哪些适合散步的路线？\nDay 1"
+    expect(field).to_have_value(draft)
+    assert 45 <= field.bounding_box()["height"] <= 105
+    if w == 1440:
+        assert 800 <= drawer.bounding_box()["width"] <= 920
+        click("全屏对话")
+        expect(drawer).to_have_css("width", f"{w}px")
+        expect(field).to_have_value(draft)
+        assert L(".chat-footer").bounding_box()["width"] < 960
+        field.press("Escape")
+        expect(L(".expand-chat")).to_have_accessible_name("全屏对话")
+        expect(field).to_have_value(draft)
+    else:
+        expect(L(".expand-chat")).to_have_count(0)
+    state["long_reply"] = True
+    with page.expect_request("**/agent/chat/stream/89"):
+        field.press("Enter")
+    assert state["chat"]["message"] == draft
+    expect(body).to_contain_text("第 9 天")
+    expect(body).to_contain_text("生成中")
+    expect(body.locator("h3")).to_have_count(9)
+    assert body.evaluate("e => e.scrollTop > 100 && e.scrollHeight - e.clientHeight - e.scrollTop < 3")
+    body.evaluate("e => e.scrollTop = 90")
+    expect(latest).to_be_in_viewport()
+    resume = state.pop("resume")
+    assert resume.request.headers["last-event-id"] == "1"
+    resume.fulfill(
+        content_type="text/event-stream",
+        body='id:2\nevent:delta\ndata:"\\n\\n行程结束"\n\nid:3\nevent:complete\ndata:ok\n\n',
+    )
+    expect(body).to_contain_text("已完成")
+    expect(body).to_contain_text("行程结束")
+    assert body.inner_text().count("第 1 天") == 1
+    assert abs(body.evaluate("e => e.scrollTop") - 90) < 3
+    if w == 1440:
+        assert L(".markdown-body").bounding_box()["width"] >= 680
+        assert body.bounding_box()["height"] >= 680
+        click("历史对话")
+        click("返回对话")
+        assert abs(body.evaluate("e => e.scrollTop") - 90) < 3
+    shot("reading")
+    latest.click()
+    expect(latest).not_to_be_visible()
+    assert body.evaluate("e => e.scrollHeight - e.clientHeight - e.scrollTop < 3")
+    assert body.evaluate("e => e.scrollWidth <= e.clientWidth")
+    expect(L(".send-btn")).to_be_in_viewport()
+    click("新建对话")
+    close_drawer()
+
+
+def test_chat_history():
+    today = dt.date.today()
+    state["conversations"] = [
+        {"id": "901", "title": "推荐附近的酒店", "createTime": f"{today}T10:15:00"},
+        {"id": "902", "title": "推荐附近的酒店", "createTime": f"{today}T09:20:00"},
+        {"id": "903", "title": "张家界第3天几点出发？", "createTime": f"{today - dt.timedelta(days=1)}T08:30:00"},
+        {"id": "904", "title": "Hangzhou" * 22, "createTime": f"{today - dt.timedelta(days=4)}T16:55:00"},
+        {"id": "905", "title": "杭州有哪些景点", "createTime": f"{today - dt.timedelta(days=50)}T14:00:00"},
+    ]
+    page.reload(wait_until="networkidle", timeout=45000)
+    state.pop("conversations")
+    click("旅行顾问")
+    click("历史对话")
+    rows = L(".sessions .open-session")
+    field = page.get_by_role("textbox", name="搜索对话标题")
+    expect(rows).to_have_count(5)
+    assert L(".sessions .day h3").all_text_contents()[:3] == ["今天", "昨天", "近 7 天"]
+    assert L(".history-list").evaluate("e=>e.scrollWidth <= e.clientWidth")
+    field.fill("无匹配标题")
+    expect(L(".sessions")).to_contain_text("没有匹配的对话")
+    click("查看全部对话")
+    field.fill("  hangzhou  ")
+    expect(rows).to_have_count(1)
+    click("清空搜索")
+    rows.first.click()
+    expect(L(".chat-body")).to_contain_text("西湖旁的酒店")
+    draft = page.get_by_role("textbox", name="旅行问题")
+    draft.fill("住两晚")
+    click("历史对话")
+    expect(rows.first).to_have_attribute("aria-current", "true")
+    expect(rows.first).to_contain_text("10:15")
+    shot("chat-history")
+    rows.first.click()
+    expect(draft).to_have_value("住两晚")
+    assert requests.count(("GET", "/agent/chat/901")) == 1
+
+    click("历史对话")
+    with page.expect_request("**/agent/chat/902"):
+        rows.nth(1).click()
+    click("返回对话")
+    expect(draft).to_have_value("住两晚")
+    state.pop("pending_session").fulfill(json={"code": 0, "data": []})
+    click("历史对话")
+    field.fill("酒店")
+    expect(rows).to_have_count(2)
+    remove = L(".sessions .remove").last
+    remove.click()
+    page.keyboard.press("Escape")
+    expect(field).to_have_value("酒店")
+    assert ("DELETE", "/agent/chat/902") not in requests
+    state["delete_error"] = True
+    remove.click()
+    click("确认删除")
+    expect(page.get_by_text("删除会话失败", exact=True)).to_be_visible()
+    expect(rows).to_have_count(2)
+    remove.click()
+    click("确认删除")
+    expect(rows).to_have_count(1)
+    expect(rows.first).to_contain_text("当前")
+    assert requests.count(("DELETE", "/agent/chat/902")) == 2
+    click("返回对话")
+    expect(draft).to_have_value("住两晚")
+    click("新建对话")
+    close_drawer()
 
 
 def see_plan():
@@ -397,8 +599,9 @@ def test_proposals():
     L(".editor details").get_by_text("上午", exact=True).first.click()
     L(".editor details").get_by_text("全天", exact=True).nth(1).click()
     click("向顾问提问")
-    prompt = L(".chat-main .chat-input input[type=text]").input_value()
-    expect(L(".chat-main .chat-input input[type=text]")).to_be_focused()
+    field = page.get_by_role("textbox", name="旅行问题")
+    prompt = field.input_value()
+    expect(field).to_be_focused()
     assert "第1天湖畔步道" in prompt and "第2天丝绸博物馆" in prompt
     close_drawer()
     click("编辑路线")
@@ -466,6 +669,9 @@ def test_guide():
     assert pos(".generate-btn") + 50 <= h
     check_size()
     shot("new")
+    test_model_picker()
+    test_chat_reading()
+    test_chat_history()
     page.evaluate("""() => {
       window.voiceStarts = 0
       window.SpeechRecognition = class {
@@ -504,8 +710,10 @@ def test_guide():
     shot("brief")
     click("用顾问识别图片")
     L(".chat-uploader input[type=file]").set_input_files("public/weather/晴天.png")
+    expect(L(".model-picker")).to_contain_text("豆包识图")
     expect(L(".preview-item .loading-mask")).to_have_count(0)
     click("发送")
+    expect(L(".model-picker .trigger")).to_have_text("Qwen")
     click("提取旅行需求")
     assert state["chat"]["fileIds"] == ["155"]
     click("填入表单并核对")
@@ -650,7 +858,7 @@ with sync_playwright() as p:
     browser = p.chromium.launch(channel="chrome", headless=True, args=["--no-proxy-server"])
     for w, h in [(1440, 900), (390, 844), (320, 844)]:
         requests, errors = [], []
-        state = {"stream": "failed", "detail": trip}
+        state = {"stream": "failed", "detail": trip, "vip": int(w != 320), "history_unavailable": w == 1440}
         context = browser.new_context(viewport={"width": w, "height": h}, reduced_motion="reduce")
         page = context.new_page()
         page.set_default_timeout(6500)

@@ -326,10 +326,30 @@
       </template>
     </div>
 
-    <el-drawer class="journal-drawer" append-to-body :close-on-click-modal="!editorBusy" :close-on-press-escape="!editorBusy" :show-close="!editorBusy"
-      :model-value="!!drawer" :direction="compact ? 'btt' : 'rtl'" :size="compact ? Math.round(viewportHeight * .86) : 470"
+    <el-drawer ref="journalDrawer" class="journal-drawer" append-to-body
+      :close-on-click-modal="!editorBusy" :close-on-press-escape="!editorBusy" :show-close="!editorBusy"
+      :class="{ 'advisor-drawer': drawer === 'chat', 'advisor-expanded': drawer === 'chat' && expanded && !compact }"
+      :model-value="!!drawer" :direction="compact ? 'btt' : 'rtl'" :size="drawerSize"
       :title="({brief:'一句话规划',edit:'编辑路线',compare:'行程对比',cost:'费用明细',map:'路线地图',export:'导出行程',chat:'旅行顾问'})[drawer]"
-      @close="drawer = ''" @opened="scrollChat">
+      @keydown.esc="exitExpandedChat" @closed="onDrawerClosed" @opened="onDrawerOpened">
+      <template v-if="drawer === 'chat'" #header>
+        <h2 class="chat-title">旅行顾问</h2>
+        <div class="chat-tools">
+          <button @click="sessions = !sessions">
+            <el-icon><ChatDotRound v-if="sessions" /><Clock v-else /></el-icon>{{ sessions ? '返回对话' : '历史对话' }}
+          </button>
+          <button @click="startNewChat" :disabled="isGenerating"><el-icon><Plus /></el-icon>新建对话</button>
+          <button v-if="!compact" class="expand-chat" :title="expanded ? '退出全屏' : '全屏对话'"
+            :aria-label="expanded ? '退出全屏' : '全屏对话'" @click="expanded = !expanded">
+            <el-icon>
+              <svg v-if="expanded" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                <path d="M3 8h5V3m8 0v5h5M3 16h5v5m8 0v-5h5" />
+              </svg>
+              <FullScreen v-else />
+            </el-icon>
+          </button>
+        </div>
+      </template>
       <GuideBrief v-if="drawer === 'brief'" :initial="importText" @apply="applyBrief" @image="startImageBrief" />
       <GuideEditor v-if="drawer === 'edit'" @consult="consultSelection" :plan="currentPlan" :locked-ids="lockedIds" :selected="selectedDay"
         :history="historyList" @busy="editorBusy = $event" @saved="saveEdit" @reload="applyHistory({id:currentHistoryId, ...savedForm})" />
@@ -342,72 +362,54 @@
         <button class="primary" :disabled="exporting" @click="exportImage">{{ exporting ? '生成中' : '生成图片' }}</button>
       </section>
       <GuideMap v-if="drawer === 'map' && today" :stops="today.activities" :active="activeActivity" @select="locate" />
-      <div v-show="drawer === 'chat'" class="chat-main">
-        <div class="actions">
-          <button @click="sessions = !sessions"><el-icon><Clock /></el-icon>{{ sessions ? '返回对话' : '历史对话' }}</button>
-          <button @click="startNewChat" :disabled="isGenerating"><el-icon><Plus /></el-icon>新建对话</button>
-        </div>
-        <div v-if="sessions" class="sessions">
-          <p v-if="!chatHistory.length">暂无对话</p>
-          <div v-for="session in chatHistory" :key="session.id" class="entry">
-            <button :disabled="isGenerating" @click="loadSession(session)">{{ session.title }}</button>
-            <button :disabled="isGenerating" aria-label="删除会话" @click="deleteSession(session.id)"><el-icon><Delete /></el-icon></button>
-          </div>
-        </div>
-        <template v-else>
+      <div v-if="drawer === 'chat'" class="chat-main">
+        <ChatHistory v-if="sessions" :items="chatHistory" :current-id="currentSessionId" :generating="isGenerating"
+          :loading="loadingChats" :error="chatHistoryError" :pending-id="pendingSessionId"
+          @retry="loadChatHistory" @open="loadSession($event, true)" @remove="deleteSession" />
+        <div v-show="!sessions" class="conversation">
           <div v-if="referenced" class="reference">
-            <button @click="drawer = ''"><el-icon><Notebook /></el-icon>返回{{ contextTitle }}{{ planVersion ? ' · 第 ' + planVersion + ' 版' : '' }}</button>
+            <button @click="journalDrawer.handleClose()"><el-icon><Notebook /></el-icon>返回{{ contextTitle }}{{ planVersion ? ' · 第 ' + planVersion + ' 版' : '' }}</button>
+            <button v-if="hasSchedule && !pendingForDay" class="rain" :disabled="isGenerating || !!uploadImages.length" @click="previewRain">
+              <el-icon><Umbrella /></el-icon>预览第 {{ today.day }} 天上午避雨方案
+            </button>
             <button :disabled="isGenerating" @click="unlink">取消引用</button>
           </div>
-          <div class="model-switcher">
-            <span class="label">对话模型</span>
-            <el-radio-group v-model="selectedModel" size="small" @change="handleModelChange">
-              <el-radio-button label="">Qwen</el-radio-button>
-              <el-radio-button label="deepseek">
-                Deepseek
-                <el-icon v-if="userInfoStore.info.vip !== 1" style="margin-left: 4px;"><Lock /></el-icon>
-              </el-radio-button>
-            </el-radio-group>
-            <el-button v-if="userInfoStore.info.vip !== 1" type="warning" link size="small" @click="router.push('/my/subscription')" style="margin-left: 5px; font-weight: bold;">
-              升级解锁
-            </el-button>
-          </div>
-          <button v-if="referenced && hasSchedule && !pendingForDay" class="rain" :disabled="isGenerating || !!uploadImages.length" @click="previewRain">
-            预览第 {{ today.day }} 天上午避雨方案
-          </button>
-          <div class="chat-body" ref="chatBody">
-            <div v-if="!currentSessionId && !chatMessages.length" class="chat-welcome">
-              <h2>{{ referenced ? contextTitle + '，想问什么？' : '想了解哪段旅程？' }}</h2>
-              <p v-if="referenced">{{ today.activities.map(s => s.name).join('、') }}</p>
-              <p v-if="referenced && locks">已锁定 {{ locks }}</p>
-              <p v-if="referenced && !hasSchedule" class="limited">暂无完整时间表，可咨询建议，暂不支持局部调整。</p>
-              <div class="quick-actions">
-                <button v-for="q in quickQuestions" :key="q" :disabled="isGenerating" @click="sendMessage(q)">{{ q }}</button>
-              </div>
-            </div>
-            <div v-for="(msg, index) in chatMessages" :key="msg.id" class="message-row" :class="msg.role">
-              <div class="message-avatar">
-                <img v-if="msg.role === 'ai'" src="@/assets/b.jpg" alt="AI">
-                <el-avatar v-else :src="userInfoStore.info?.avatar" :size="40" style="background:var(--c-primary-600)">
-                  <span v-if="!userInfoStore.info?.avatar">User</span>
-                </el-avatar>
-              </div>
-              <div class="message-content">
-                <div v-if="msg.content" class="message-bubble">
-                  <div v-if="msg.role === 'ai'">
-                    <div v-if="msg.content === '...' && isGenerating && index === chatMessages.length - 1" class="typing-indicator">
-                      <span></span><span></span><span></span>
-                    </div>
-                    <div v-else class="markdown-body" :class="{ 'streaming-cursor': isGenerating && index === chatMessages.length - 1 }">
-                      <MarkdownRender :content="preprocessMarkdown(msg.content)" :max-live-nodes="0" />
-                    </div>
-                  </div>
-                  <div v-else style="white-space: pre-wrap;">{{ msg.content }}</div>
+          <div class="chat-body" ref="chatBody" tabindex="0" aria-label="对话内容" role="region" @scroll.passive="trackChatPosition">
+            <div ref="chatThread" class="chat-thread">
+              <div v-if="!currentSessionId && !chatMessages.length" class="chat-welcome">
+                <h2>{{ referenced ? contextTitle + '，想问什么？' : '想了解哪段旅程？' }}</h2>
+                <p v-if="referenced">{{ today.activities.map(s => s.name).join('、') }}</p>
+                <p v-if="referenced && locks">已锁定 {{ locks }}</p>
+                <p v-if="referenced && !hasSchedule" class="limited">暂无完整时间表，可咨询建议，暂不支持局部调整。</p>
+                <div class="quick-actions">
+                  <button v-for="(q, i) in quickQuestions" :key="q" :disabled="isGenerating" @click="sendMessage(q)">
+                    <el-icon><component :is="questionIcons[i]" /></el-icon>{{ q }}
+                  </button>
                 </div>
-                <ReplyDetails v-if="msg.role === 'ai'" :reply="msg" :active="msg.id === active ? active : undefined" />
-                <button v-if="!viewing && !isPlanning && msg.role === 'ai' && msg.generationStatus === 'COMPLETED' && msg.content"
-                  @click="openBrief(msg.content)">提取旅行需求</button>
-                <span class="message-time">{{ msg.time }}</span>
+              </div>
+              <p v-else-if="!chatMessages.length" class="empty-chat">这段对话还没有消息</p>
+              <div v-for="(msg, index) in chatMessages" :key="msg.id" class="message-row" :class="msg.role">
+                <img v-if="msg.role === 'ai'" class="message-avatar" src="@/assets/b.jpg" alt="旅行顾问">
+                <img v-else-if="userInfoStore.info?.avatar" class="message-avatar" :src="userInfoStore.info.avatar" alt="我">
+                <div class="message-content">
+                  <div v-if="msg.content" class="message-bubble">
+                    <div v-if="msg.role === 'ai'">
+                      <div v-if="msg.content === '...' && isGenerating && index === chatMessages.length - 1" class="typing-indicator">
+                        <span></span><span></span><span></span>
+                      </div>
+                      <div v-else class="markdown-body" :class="{ 'streaming-cursor': isGenerating && index === chatMessages.length - 1 }">
+                        <MarkdownRender :content="preprocessMarkdown(msg.content)" :max-live-nodes="0" />
+                      </div>
+                    </div>
+                    <div v-else style="white-space: pre-wrap;">{{ msg.content }}</div>
+                  </div>
+                  <ReplyDetails v-if="msg.role === 'ai'" :reply="msg" :active="msg.id === active ? active : undefined" />
+                  <div class="message-meta">
+                    <time>{{ msg.time }}</time>
+                    <button v-if="!viewing && !isPlanning && msg.role === 'ai' && msg.generationStatus === 'COMPLETED' && msg.content"
+                      @click="openBrief(msg.content)">提取旅行需求</button>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -419,46 +421,37 @@
                 <div class="loading-mask" v-if="img.loading">
                   <el-icon class="is-loading"><Loading /></el-icon>
                 </div>
-                <button class="delete-mask" v-else @click="removeImage(index)" aria-label="移除已上传的图片">
-                  <el-icon><Delete /></el-icon>
+                <button class="delete-mask" v-else :disabled="isGenerating" @click="removeImage(index)" aria-label="移除已上传的图片">
+                  <el-icon><Close /></el-icon>
                 </button>
               </div>
             </div>
-            <div class="input-wrapper">
-              <el-input
-                v-model="chatInput"
-                :placeholder="referenced ? contextTitle + '…' : '输入旅行问题…'"
-                @keyup.enter="!isGenerating && sendMessage()"
-                class="chat-input"
-                :disabled="isGenerating"
-              >
-                <template #prefix>
-                  <el-upload
-                    class="chat-uploader"
-                    action="#"
-                    :auto-upload="false"
-                    :show-file-list="false"
-                    :on-change="handleFileSelect"
-                    accept="image/*"
-                    :limit="3"
-                    :on-exceed="handleExceed"
-                    :disabled="uploadImages.length >= 3 || isGenerating"
-                  >
-                    <el-button circle aria-label="上传图片" class="upload-btn" :disabled="uploadImages.length >= 3 || isGenerating">
-                      <el-icon><Picture /></el-icon>
-                    </el-button>
-                  </el-upload>
-                </template>
-                <template #suffix>
-                  <el-button type="primary" round aria-label="发送" @click="sendMessage()" :disabled="isGenerating">
-                    <el-icon v-if="isGenerating"><Loading /></el-icon>
-                    <span v-else>发送</span>
-                  </el-button>
-                </template>
-              </el-input>
+            <el-input ref="chatComposer" v-model="chatInput" class="chat-input" type="textarea" resize="none"
+              :autosize="{ minRows: 1, maxRows: 4 }"
+              :disabled="isGenerating" aria-label="旅行问题"
+              :placeholder="referenced ? contextTitle + '…' : '输入旅行问题…'" @keydown.enter.exact="onChatEnter" />
+            <div class="composer-actions">
+              <ChatModelPicker v-model="selectedModel" :premium="canUseDeepSeek"
+                :with-images="!!uploadImages.length || answeringImage" :busy="isGenerating" />
+              <el-upload ref="chatUploader" class="chat-uploader" action="#" :auto-upload="false" :show-file-list="false"
+                :on-change="handleFileSelect" accept="image/jpeg,image/png,image/gif"
+                :disabled="uploadImages.length >= 3 || isGenerating">
+                <button type="button" aria-label="上传图片" title="上传图片" class="upload-btn" :disabled="uploadImages.length >= 3 || isGenerating">
+                  <el-icon><Picture /></el-icon>
+                </button>
+              </el-upload>
+              <button v-if="!followingChat" class="chat-latest" aria-label="回到最新消息" title="回到最新消息" @click="jumpToLatest">
+                <el-icon><ArrowDown /></el-icon><span v-if="!compact">回到最新消息</span>
+              </button>
+              <span v-else-if="!compact" class="composer-hint">Enter 发送，Shift + Enter 换行</span>
+              <button class="send-btn" aria-label="发送" @click="sendMessage()" :disabled="isGenerating || !chatInput.trim()">
+                <el-icon v-if="isGenerating" class="is-loading"><Loading /></el-icon>
+                <span v-else>发送</span>
+              </button>
             </div>
+            <p v-if="uploadImages.length" class="image-note">仅本条使用豆包识图，文字对话仍用 {{ selectedModel === 'deepseek' ? 'DeepSeek' : 'Qwen' }}</p>
           </div>
-        </template>
+        </div>
       </div>
     </el-drawer>
   </div>
@@ -475,12 +468,14 @@ import { ElMessage, ElNotification } from 'element-plus';
 import GuideBrief from '@/components/GuideBrief.vue'
 import GuideToday from '@/components/GuideToday.vue'
 import GuideEditor from '@/components/GuideEditor.vue'
+import ChatModelPicker from '@/components/ChatModelPicker.vue'
+import ChatHistory from '@/components/ChatHistory.vue'
 import GuideCompare from '@/components/GuideCompare.vue'
 import GuideMap from '@/components/GuideMap.vue'
 import {
   Calendar, ChatDotRound, CircleCheckFilled, Compass, Download, EditPen, Guide, Location,
-  Notebook, Operation, Plus, Refresh, Switch, User, Wallet, Clock, Delete, MapLocation,
-  Promotion, Ticket, Lock, Picture, House, Loading, Van
+  Notebook, Operation, Plus, Refresh, Switch, User, Wallet, Clock, MapLocation,
+  Promotion, Ticket, Close, Picture, House, Loading, Van, ArrowDown, FullScreen, Umbrella, Sunny
 } from '@element-plus/icons-vue'
 import router from '@/router'
 import dayjs from 'dayjs';
@@ -519,8 +514,8 @@ const preprocessMarkdown = (content) => {
   processedContent = processedContent.replace(/([^\n])\s*-\s*(\**[\u4e00-\u9fa5]{2,10}\**[:：])/g, '$1\n\n- $2');
 
   // 流式输出可能导致换行符丢失，手动补充 Markdown 换行
-  // 1. 标题前加换行 (吞掉前面的空格，确保标题顶格)
-  processedContent = processedContent.replace(/([^\n])\s*(#{1,6}\s)/g, '$1\n\n$2');
+  // 1. 标题前加换行，保留开头连续的 #，避免把三级标题拆成两个标题。
+  processedContent = processedContent.replace(/([^\n#])\s*(#{1,6}\s)/g, '$1\n\n$2');
   // 2. 有序列表前加换行 (吞掉前面的空格)
   processedContent = processedContent.replace(/([^\n])\s*(\d+\.\s)/g, '$1\n\n$2');
   // 3. 无序列表前加换行 (吞掉前面的空格)
@@ -573,7 +568,10 @@ function consultSelection(scope) {
   if (isGenerating.value) return ElMessage.info('请等待当前回复完成')
   ask(true)
   chatInput.value = '请只对' + scope + '提出调整建议，保留其余安排。我的要求是'
-  nextTick(() => document.querySelector('.chat-main .chat-input input[type=text]')?.focus())
+  nextTick(() => chatComposer.value?.focus())
+}
+function onDrawerOpened() {
+  if (drawer.value === 'chat') scrollChat()
 }
 function saveEdit(data) {
   if (data.planId !== currentHistoryId.value || data.version < planVersion.value) return
@@ -620,10 +618,30 @@ function applyBrief(brief) {
 const viewportWidth = ref(window.innerWidth)
 const viewportHeight = ref(window.innerHeight)
 const compact = computed(() => viewportWidth.value <= 760)
+const journalDrawer = ref()
 const drawer = ref('')
+const expanded = ref(false)
+function exitExpandedChat(event) {
+  if (drawer.value !== 'chat' || !expanded.value || compact.value) return
+  event.stopPropagation()
+  expanded.value = false
+}
+function onDrawerClosed() {
+  // 收起动画结束后再释放内容，防止顾问面板在关闭途中缩回普通抽屉宽度。
+  sessions.value = false
+  drawer.value = ''
+  expanded.value = false
+}
+const drawerSize = computed(() => {
+  if (compact.value) return Math.round(viewportHeight.value * .86)
+  if (drawer.value !== 'chat') return 470
+  if (expanded.value) return viewportWidth.value
+  return Math.min(920, Math.max(680, Math.round(viewportWidth.value * .58)))
+})
 const sessions = ref(false)
 const referenced = ref(false)
 const chatBody = ref()
+const chatThread = ref()
 const selectedDay = ref(0)
 const today = computed(() => itinerary.value[selectedDay.value])
 const hasSchedule = computed(() => planVersion.value && planningInfo.value?.workflow === 'python-v2'
@@ -635,6 +653,7 @@ const pendingForDay = computed(() => {
     && card.baseVersion === planVersion.value && card.diff.day === today.value?.day
 })
 const contextTitle = computed(() => planDestination.value + ' · 第 ' + today.value?.day + ' 天')
+const questionIcons = computed(() => referenced.value ? [Clock, Umbrella, Wallet] : [Compass, Notebook, Sunny])
 const quickQuestions = computed(() => {
   if (!referenced.value) return ['按我的偏好推荐景点', '查资料 杭州雷峰塔历史', '杭州未来三天天气如何？']
   const city = planDestination.value
@@ -665,19 +684,27 @@ function ask(withTrip) {
 }
 const chatHistory = ref([]);
 const currentSessionId = ref(null);
+const pendingSessionId = ref(null)
+const loadingChats = ref(false)
+const chatHistoryError = ref(false)
 
 const loadChatHistory = async () => {
+  loadingChats.value = true
+  chatHistoryError.value = false
   try {
     const res = await getChatHistoryService();
     if (res.data) {
       chatHistory.value = res.data.map(item => ({
         id: item.id.toString(),
         title: item.title,
-        time: new Date(item.createTime).toLocaleDateString()
+        createTime: item.createTime
       }));
     }
   } catch (error) {
+    chatHistoryError.value = true
     console.error('Failed to load chat history', error);
+  } finally {
+    loadingChats.value = false
   }
 };
 
@@ -690,18 +717,25 @@ const startNewChat = () => {
   currentSessionId.value = null;
   chatMessages.value = [];
   chatInput.value = '';
+  followingChat.value = true
 };
 
-const loadSession = async (session) => {
+const loadSession = async (id, fromHistory = false) => {
+  if (fromHistory && id === currentSessionId.value) {
+    sessions.value = false
+    return
+  }
+  const version = ++chatVersion
+  if (fromHistory) pendingSessionId.value = id
   try {
-    const version = ++chatVersion
-    const res = await getChatMessagesService(session.id)
+    const res = await getChatMessagesService(id)
     if (version !== chatVersion) return
     sessions.value = false
     referenced.value = false
     if (Array.isArray(res.data)) {
-      currentSessionId.value = session.id;
-      remember(session.id);
+      currentSessionId.value = id;
+      remember(id);
+      followingChat.value = true
       chatMessages.value = res.data.map(msg => ({
         id: msg.id,
         role: msg.role === 'user' ? 'user' : 'ai',
@@ -714,12 +748,21 @@ const loadSession = async (session) => {
       scrollChat();
     }
   } catch (error) {
+    if (version !== chatVersion) return
     console.error('Failed to load chat messages', error);
     ElMessage.error('加载会话失败');
+  } finally {
+    if (fromHistory) pendingSessionId.value = null
   }
 };
 
+// 返回对话或关闭抽屉后，忽略之前选择的会话迟到的响应。
+watch(sessions, visible => {
+  if (!visible && pendingSessionId.value) chatVersion++
+})
+
 const deleteSession = async (id) => {
+  pendingSessionId.value = id
   try {
     await deleteConversationService(id);
     chatHistory.value = chatHistory.value.filter(item => item.id !== id);
@@ -730,36 +773,32 @@ const deleteSession = async (id) => {
   } catch (error) {
     console.error('Failed to delete session', error);
     ElMessage.error('删除会话失败');
+  } finally {
+    pendingSessionId.value = null
   }
 };
 
-const selectedModel = ref(''); // 当前选择的模型
-
-const handleModelChange = (val) => {
-  if (val === 'deepseek' && userInfoStore.info.vip !== 1) {
-    // 延迟一下切回，让用户看到点击效果
-    nextTick(() => {
-      selectedModel.value = '';
-    });
-
-    ElNotification({
-      title: '会员权益提示',
-      message: 'Deepseek 模型仅限高级会员使用，升级即可解锁更强大的智能助手！',
-      type: 'warning',
-      duration: 5000,
-      onClick: () => router.push('/my/subscription')
-    });
-  }
-};
-
+const selectedModel = ref('qwen')
+const deepSeekDenied = ref(false)
+const canUseDeepSeek = computed(() => userInfoStore.info.vip === 1 && !deepSeekDenied.value)
+const answeringImage = ref(false)
+const chatComposer = ref()
+watch([() => userInfoStore.info.id, () => userInfoStore.info.vip], () => {
+  deepSeekDenied.value = false
+  selectedModel.value = 'qwen'
+})
+function onChatEnter(event) {
+  if (event.isComposing || event.keyCode === 229) return
+  event.preventDefault()
+  if (!event.repeat) sendMessage()
+}
 const chatInput = ref('');
+const chatUploader = ref()
 const uploadImages = ref([]);
 
-const handleExceed = (files) => {
-  ElMessage.warning(`最多只能上传 3 张图片`);
-};
-
 const handleFileSelect = async (uploadFile) => {
+  // 待发送列表由 uploadImages 管理，不在上传组件中保留已移除或已发送的文件。
+  chatUploader.value?.clearFiles()
   const file = uploadFile.raw;
   if (!file) return;
 
@@ -807,13 +846,41 @@ const removeImage = (index) => {
 };
 const chatMessages = ref([]);
 
+// 只在读到末尾时跟随流式回复。用户上翻后，保留其阅读位置。
+const followingChat = ref(true)
+function trackChatPosition() {
+  const body = chatBody.value
+  if (!body?.clientHeight || !chatMessages.value.length) return
+  followingChat.value = body.scrollHeight - body.scrollTop - body.clientHeight <= 32
+}
+function jumpToLatest() {
+  followingChat.value = true
+  chatBody.value.scrollTop = chatBody.value.scrollHeight
+}
 const scrollChat = () => nextTick(() => {
   const body = chatBody.value
-  if (!body || drawer.value !== 'chat') return
+  if (!followingChat.value || !body?.clientHeight || !chatMessages.value.length) return
   const proposal = body.querySelector('.message-row:last-child .proposal')
   if (proposal) body.scrollTop += proposal.getBoundingClientRect().top - body.getBoundingClientRect().top
   else body.scrollTop = body.scrollHeight
 })
+watch(chatBody, (body, _, onCleanup) => {
+  if (!body) return
+  followingChat.value = true
+  // Markdown 延迟排版、输入框增高和切换全屏都会改变可视范围。
+  let width = 0
+  const observer = new ResizeObserver(() => {
+    if (width !== body.clientWidth) {
+      width = body.clientWidth
+      if (width) chatComposer.value?.resizeTextarea()
+    }
+    if (followingChat.value) scrollChat()
+    else trackChatPosition()
+  })
+  observer.observe(body)
+  observer.observe(chatThread.value)
+  onCleanup(() => observer.disconnect())
+}, { flush: 'post' })
 const { active, remember, savedSession, consume } = useChatReply('chufala:chat-task', scrollChat);
 
 const resumeChatTask = async () => {
@@ -822,7 +889,7 @@ const resumeChatTask = async () => {
   if (messageId && !isPlanning.value) drawer.value = 'chat';
   isGenerating.value = true;
   try {
-    await loadSession({ id: conversationId });
+    await loadSession(conversationId);
     if (!messageId || currentSessionId.value !== conversationId) return;
     const aiMessage = chatMessages.value.find(msg => msg.id === messageId);
     if (aiMessage) await consume({ messageId, conversationId }, aiMessage);
@@ -832,6 +899,7 @@ const resumeChatTask = async () => {
 };
 
 const sendMessage = async (text) => {
+  const draft = chatInput.value
   const content = text || (referenced.value && chatInput.value.trim() && !chatInput.value.startsWith('请只对第')
     ? contextTitle.value + '：' + chatInput.value : chatInput.value);
   if (!content.trim() || isGenerating.value) return;
@@ -850,18 +918,23 @@ const sendMessage = async (text) => {
   });
   // Always mutate Vue's proxy, not the raw object passed into the reactive array.
   const aiMessage = chatMessages.value[chatMessages.value.length - 1];
+  followingChat.value = true
+  scrollChat()
   if (!text) chatInput.value = '';
   const fileIds = uploadImages.value.map(img => img.fileId).filter(Boolean);
+  // 模型参数只传文字模型，图片消息由服务端根据 fileIds 自动路由到豆包。
+  const model = canUseDeepSeek.value ? selectedModel.value : 'qwen'
+  answeringImage.value = fileIds.length > 0
   try {
     const response = await sendChatStream({
       message: content,
       conversationId: typeof currentSessionId.value === 'string' ? currentSessionId.value : null,
-      model: selectedModel.value,
+      model,
       planId: referenced.value ? currentHistoryId.value : null,
       ...(referenced.value && currentHistoryId.value && planVersion.value ? { baseVersion: planVersion.value, lockedIds: lockedIds.value } : {}),
       fileIds
     });
-    if (!response.ok) throw new Error(response.status === 403 ? 'VIP_REQUIRED' : `HTTP ${response.status}`);
+    if (!response.ok) throw new Error(response.status === 403 && model === 'deepseek' ? 'VIP_REQUIRED' : `HTTP ${response.status}`);
     const conversationId = response.headers.get('X-Conversation-Id');
     const messageId = response.headers.get('X-Message-Id');
     if (!conversationId || !messageId) throw new Error('聊天响应缺少会话标识');
@@ -870,20 +943,26 @@ const sendMessage = async (text) => {
     if (!chatHistory.value.some(item => item.id === conversationId)) {
       chatHistory.value.unshift({
         id: conversationId,
-        title: content.length > 10 ? content.substring(0, 10) + '...' : content,
-        time: new Date().toLocaleDateString()
+        title: content.length > 13 ? content.substring(0, 13) + '...' : content,
+        createTime: new Date().toISOString()
       });
     }
     uploadImages.value.forEach(img => URL.revokeObjectURL(img.url));
     uploadImages.value = [];
     await consume({ messageId, conversationId }, aiMessage, response);
-    isGenerating.value = false;
   } catch (error) {
     console.error('Chat error:', error);
     aiMessage.generationStatus = 'FAILED';
+    if (error.message === 'VIP_REQUIRED') {
+      deepSeekDenied.value = true
+      selectedModel.value = 'qwen'
+      if (!text) chatInput.value = draft
+    }
     aiMessage.content = error.message === 'VIP_REQUIRED'
-      ? '非VIP用户不可使用 DeepSeek 模型，请升级为VIP用户后重试。'
+      ? 'DeepSeek 需要高级会员权限。已切回 Qwen，请重新发送。'
       : /HTTP (429|503)/.test(error.message) ? '服务繁忙，请稍后重试' : '网络异常，请稍后再试';
+  } finally {
+    answeringImage.value = false
     isGenerating.value = false;
   }
 };
@@ -1614,131 +1693,103 @@ onUnmounted(() => {
 
 <style scoped src="../styles/guide.css"></style>
 <style scoped>
-.chat-main { display: flex; flex-direction: column; height: 100%; min-height: 320px; }
-.chat-main > .actions { justify-content: space-between; gap: 4px; padding-bottom: 8px; }
-.chat-main > .actions button { color: #435872; padding-inline: 8px; }
-.chat-main > .actions button:last-child { color: #1c56d8; }
-.reference { justify-content: space-between; background: #edf4ff; border-radius: 12px; gap: 0; }
+.chat-title { flex: 1; font-size: 19px; white-space: nowrap; }
+.chat-tools { display: flex; align-items: center; gap: 4px; }
+.chat-tools button { min-height: 38px; padding-inline: 10px; }
+.chat-tools button:nth-child(2) { color: var(--journal-blue); }
+.chat-tools .expand-chat { width: 38px; margin-left: 4px; }
+.chat-main {
+  --chat-gutter: clamp(24px, 2.5vw, 40px);
+  height: 100%; max-width: 960px; margin: auto;
+  padding-bottom: max(20px, env(safe-area-inset-bottom));
+}
+.conversation { display: flex; flex-direction: column; height: 100%; }
+.empty-chat { margin: auto; padding: 24px 0; text-align: center; }
+.reference {
+  flex: none; margin: 12px var(--chat-gutter) 0; padding-inline: 4px;
+  background: #eff5ff; border-radius: 12px; gap: 0;
+}
 .reference button { padding-inline: 10px; font-size: 13px; }
-.reference button:first-child { color: #174fb8; font-weight: 600; text-align: left; }
-.model-switcher { margin: 12px 0 8px; font-size: 13px; color: #526780; }
-.model-switcher :deep(.el-radio-button__inner) { padding: 7px 12px; }
-.sessions { overflow: auto; }
-.chat-welcome { margin-top: 12px; }
-.chat-welcome h2 { font-size: 21px; }
+.reference button:first-child { margin-right: auto; color: #174fb8; font-weight: 600; text-align: left; }
+.reference button.rain { color: #1c50bd; }
+.chat-body {
+  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-inline: var(--chat-gutter);
+}
+.chat-body:focus-visible { outline: 2px solid #9abfff; outline-offset: -2px; }
+.chat-thread { display: flex; flex-direction: column; min-height: 100%; gap: 24px; padding-block: 26px 14px; }
+.chat-welcome { margin: auto; width: min(100%, 460px); text-align: center; }
+.chat-welcome::before {
+  content: ''; display: block; margin: 0 auto 20px; width: 142px; height: 84px;
+  border-radius: 54px; background: url('../assets/guide-lake.svg') center / cover;
+}
+.chat-welcome h2 { font-size: 26px; }
 .chat-welcome p { margin: 8px 0; font-size: 14px; }
 .chat-welcome .limited { font-size: 13px; }
-.quick-actions { display: grid; gap: 10px; margin-top: 20px; }
-.quick-actions button { justify-content: flex-start; padding: 12px 14px; text-align: left; background: #f6f8fc; border: 1px solid #e6ebf3; }
+.quick-actions { display: grid; gap: 10px; margin-top: 24px; }
+.quick-actions button {
+  justify-content: flex-start; gap: 14px; padding: 14px 18px; text-align: left; font-size: 15px;
+  background: #f6f9fd; border: 1px solid #e6edf6; transition: background .16s, border-color .16s;
+}
+.quick-actions .el-icon { color: #245dd0; font-size: 19px; }
+.quick-actions button:nth-child(2) .el-icon { color: #0a847b; }
+.quick-actions button:nth-child(3) .el-icon { color: #b76b16; }
 .quick-actions button:hover { border-color: #a6c6fd; color: var(--journal-blue); }
-.chat-body {
-  flex: 1;
-  padding: 12px 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 1.5rem;
-}
-
-.message-row {
-  flex:none;
-  display: flex;
-  gap: 1rem;
-  max-width: 100%;
-}
-
-.message-row.user {
-  align-self: flex-end;
-  flex-direction: row-reverse;
-}
-
-.message-avatar {
-  /* 头像尺寸不能随消息文本长度变化。
-     .message-row 是 flex 容器，而 flex 项默认 flex-shrink: 1 —— 消息文本越长，
-     需要收缩的空间越多，头像按 flex-basis 比例分到的收缩量也越大，宽度被压到 40px 以下；
-     而下方 img 的 height 固定 40px、width 又被 base.css 的 `img { max-width: 100% }` 卡住，
-     于是宽度跟着容器缩、高度不变 → 渲染成竖长椭圆。
-     实测（1440px 视口）：3 字时 40×40 正常，50 字时 28.6×40，1024px 视口下 50 字只剩 11.6×40。 */
-  flex-shrink: 0;
-}
-
-.message-avatar img {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--c-bg-sub);
-}
-
-.message-row.ai .message-content { flex:1; }
-.message-row.ai:has(.proposal) .message-avatar { display:none; }
-.message-content {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.message-bubble {
-  padding: 16px 20px;
-  border-radius: 16px;
-  font-size: var(--fs-body);
-  line-height: 1.6;
-  box-shadow: 0 2px 12px rgba(0,0,0,0.08);
-  max-width: 100%;
-}
-
-.message-row.ai .message-bubble {
-  background: #ffffff;
-  color: var(--c-ink);
-  border-top-left-radius: 4px;
-  border: 1px solid var(--c-line);
-}
-
+.message-row { display: flex; gap: 14px; max-width: 100%; }
+.message-row.user { align-self: flex-end; flex-direction: row-reverse; max-width: 85%; }
+.message-avatar { flex: none; width: 36px; height: 36px; object-fit: cover; border-radius: 50%; }
+.message-row.ai:has(.proposal) .message-avatar { display: none; }
+.message-content { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.message-row.ai .message-content { flex: 1; flex-flow: row wrap; align-items: center; gap: 4px 12px; }
+.message-content :deep(.reply-details) { margin-top: 0; }
+.message-content :deep(.reply-details:has(.proposal, .booking-draft)) { width: 100%; }
+.message-bubble { width: 100%; min-width: 0; font-size: 16px; line-height: 1.7; overflow-wrap: anywhere; }
+.message-row.ai .message-bubble { padding-top: 4px; }
 .message-row.user .message-bubble {
-  background: var(--c-primary-600);
-  color: white;
-  border-top-right-radius: 4px;
-  box-shadow: 0 2px 12px rgba(37, 99, 235, 0.2);
+  background: #eaf2ff; color: #17385f; padding: 11px 17px; border-radius: 18px 5px 18px 18px;
 }
-
-.message-time {
-  font-size: var(--fs-caption);
-  color: var(--c-ink-3);
-  align-self: flex-start;
+.message-meta { display: flex; align-items: center; gap: 12px; font-size: 12px; color: #667c95; }
+.message-meta button { color: #225bc2; font-size: 13px; min-height: 32px; padding-inline: 8px; }
+.message-row.user .message-meta { align-self: flex-end; }
+.chat-footer {
+  flex: none; position: relative; margin: 10px var(--chat-gutter) 0; padding: 12px 10px 10px;
+  background: white; border: 1px solid #d5e0f0; border-radius: 22px;
+  box-shadow: 0 5px 24px #1c41660d, 0 1px 4px #173f6b08;
+  transition: border-color .22s, box-shadow .22s;
 }
-.message-row.user .message-time {
-  align-self: flex-end;
+.chat-latest {
+  margin-left: auto; min-height: 40px; padding-inline: 12px; font-size: 13px;
+  background: #eff5ff; color: #1c50bd;
 }
-:deep(.chat-input .el-input__wrapper) {
-  border-radius: 24px;
-  padding-left: 14px;
-  min-height: 48px;
-  box-shadow: 0 2px 12px rgba(0,0,0,0.08);
-  transition: box-shadow 0.3s ease;
+.chat-footer:has(textarea:focus) { border-color: #80aaff; box-shadow: 0 0 0 3px #e8f1ff, 0 6px 18px #16478a0d; }
+.chat-input :deep(.el-textarea__inner) {
+  padding: 2px 6px; box-shadow: none; background: transparent; font: 16px/1.55 var(--font-sans); color: var(--journal-ink);
 }
-
-:deep(.chat-input .el-button) { min-height: 40px; min-width: 40px; }
-:deep(.chat-input .el-input__wrapper.is-focus) {
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.5), 0 2px 12px rgba(37, 99, 235, 0.2);
+.chat-input :deep(textarea::placeholder) { color: #73859c; }
+.composer-hint { margin-left: auto; margin-right: 6px; color: #657b92; font-size: 12px; }
+.composer-actions { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.composer-actions .send-btn {
+  min-height: 40px; padding: 0 20px; color: white; border-radius: 13px; white-space: nowrap;
+  background: var(--journal-blue); font-weight: 600; box-shadow: 0 3px 9px #215ae323;
 }
+.composer-actions .send-btn:enabled:hover { color: white; background: #164fcf; }
+.composer-actions .send-btn:disabled { opacity: 1; color: #597496; background: #e4edfb; box-shadow: none; }
+.image-note { margin: 8px 5px 0; font-size: 12px; color: #526986; }
 
 /* Markdown Styles */
-:deep(.markdown-body) {
-  font-size: var(--fs-body);
-  line-height: 1.7;
-  color: var(--c-ink);
+.markdown-body {
+  line-height: 1.8;
+  color: #20364e;
 }
 
-:deep(.markdown-body p) {
-  margin-bottom: 12px;
-}
+.markdown-body :deep(.paragraph-node) { margin: 0 0 12px; }
+.markdown-body :deep(.node-slot:first-child .heading-node) { margin-top: 0; }
+.markdown-body :deep(.node-slot:last-child .paragraph-node:last-child) { margin-bottom: 0; }
 
 :deep(.markdown-body h1),
 :deep(.markdown-body h2),
 :deep(.markdown-body h3),
 :deep(.markdown-body h4) {
-  margin-top: 24px;
-  margin-bottom: 16px;
+  margin: 20px 0 10px;
   font-weight: 700;
   color: var(--c-ink);
   border-bottom: none;
@@ -1987,14 +2038,14 @@ onUnmounted(() => {
 .upload-preview-list {
   display: flex;
   gap: 10px;
-  padding: 10px 20px 0;
+  padding: 0 5px 8px;
   background: #fff;
 }
 .preview-item {
   position: relative;
   width: 60px;
   height: 60px;
-  border-radius: 4px;
+  border-radius: 10px;
   overflow: hidden;
   border: 1px solid var(--c-line-2);
 }
@@ -2002,7 +2053,7 @@ onUnmounted(() => {
   width: 100%;
   height: 100%;
 }
-.loading-mask, .delete-mask {
+.loading-mask {
   position: absolute;
   top: 0;
   left: 0;
@@ -2014,53 +2065,49 @@ onUnmounted(() => {
   justify-content: center;
   color: #fff;
 }
-.delete-mask {
-  opacity: 0;
-  transition: opacity 0.3s;
-  cursor: pointer;
+.preview-item .delete-mask {
+  position: absolute; right: 2px; top: 2px; padding: 0; height: 26px; width: 26px;
+  min-height: 0; border-radius: 50%; color: white; background: #132847ac;
 }
-.preview-item:hover .delete-mask, .delete-mask:focus-visible {
-  opacity: 1;
-}
+.preview-item .delete-mask:hover { background: #132847; }
 .chat-uploader {
   display: flex;
   align-items: center;
-  margin-right: 10px;
 }
-.upload-btn {
-  border: none !important;
-  background: transparent !important;
-  font-size: var(--fs-h3);
-  color: var(--c-ink-2);
-  padding: 8px !important;
-  height: auto !important;
-  width: auto !important;
-}
-.upload-btn:hover {
-  color: var(--c-primary-600);
-  background: var(--c-bg-sub) !important;
-}
-.upload-btn.is-disabled {
-  color: var(--c-ink-4);
-  cursor: not-allowed;
-}
+.chat-uploader .upload-btn { color: #486480; min-height: 40px; width: 40px; padding: 0; border-radius: 12px; }
+.upload-btn .el-icon { font-size: 22px; }
+.upload-btn:enabled:hover { color: var(--journal-blue); background: #edf4ff; }
 @media (max-width:760px) {
   .planning-workbench { grid-template-columns:minmax(0,1fr); }
   .planning-steps { min-width:0; }
   .planning-step__copy small { white-space:normal; }
   .planning-evidence { min-width:0; }
   .loading-state h2 { font-size:20px; }
-  .message-avatar { display:none; }
-  .chat-main :deep(.el-input__wrapper) { padding-left:6px; }
-  .chat-body { overscroll-behavior:contain; }
-  .chat-main { gap:2px; }
+  .chat-title { font-size: 17px; }
+  .chat-tools { gap: 0; }
+  .chat-tools button { padding-inline: 7px; font-size: 13px; }
+  .chat-main { --chat-gutter: 16px; padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+  .chat-thread { padding-block: 18px 10px; gap: 18px; }
+  .chat-welcome h2 { font-size: 21px; }
+  .chat-welcome::before { display: none; }
+  .quick-actions button { padding: 12px; font-size: 14px; gap: 10px; }
+  .message-avatar { display: none; }
+  .message-bubble { font-size: 15px; }
+  .message-row.user { max-width: 92%; }
+  .chat-latest { width: 36px; padding: 0; margin-left: 0; }
+  .composer-actions .send-btn { margin-left: auto; }
   .reference button:first-child { flex: 1; justify-content: flex-start; padding-right: 0; }
   .reference button { font-size: 12px; padding-inline: 7px; }
-  .chat-main > .actions button { font-size: 13px; }
-  .chat-main > .actions { padding-bottom: 4px; }
+  .reference button.rain { order: 1; width: 100%; border-top: 1px solid #dce7fb; border-radius: 0; }
   .planning-steps li { padding: 10px; gap: 8px; }
   .planning-step__copy small { font-size: 12px; }
-  .delete-mask { opacity:1; }
+}
+@media (max-width: 400px) {
+  .chat-tools button .el-icon { display: none; }
+}
+@media (max-width: 375px) {
+  .composer-actions { gap: 4px; }
+  .composer-actions .send-btn { padding-inline: 14px; }
 }
 @media (prefers-reduced-motion:reduce) {
   .loading-state__pulse, .planning-step--running .planning-step__index { animation:none; }
