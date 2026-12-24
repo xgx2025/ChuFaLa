@@ -49,7 +49,7 @@
             <div class="meta-divider"></div>
             <div class="meta-item">
               <el-icon><Wallet /></el-icon>
-              <span v-if="budgetSummary?.total != null">{{ budgetLabel(budgetSummary) }} ¥{{ budgetSummary.total.toLocaleString('zh-CN') }}</span>
+              <span v-if="knownPrice(budgetSummary?.total)">{{ budgetLabel(budgetSummary) }} {{ money(budgetSummary.total) }}</span>
               <span v-else>暂无费用估算</span>
             </div>
             <div class="meta-divider" v-if="travelForm.preferences.length"></div>
@@ -142,16 +142,13 @@
            </div>
            
            <!-- 预算 -->
-           <div class="side-card budget-card" v-if="budgetSummary?.total != null">
+           <div class="side-card budget-card" v-if="knownPrice(budgetSummary?.total)">
              <div class="side-card-header">
                <el-icon><Wallet /></el-icon>
                <span>预算分析</span>
              </div>
-             <div class="budget-content">
-               <PlanningNotes :planning="planning" />
-               <BudgetDetails :summary="budgetSummary" :limit="travelForm.budget" />
-               <div v-if="budgetSummary.total > 0 && budgetSummary.breakdown?.length" ref="budgetChart" class="budget-chart"></div>
-             </div>
+             <GuideBudget :summary="budgetSummary" :limit="travelForm.budget" :planning="planning"
+               :people="travelForm.people" :days="travelForm.days" :capture="captureMode || previewMode" />
            </div>
            
            <!-- 底部品牌区域 -->
@@ -177,11 +174,10 @@
 import WeatherCredits from '@/components/WeatherCredits.vue';
 import { weatherIcon } from '@/utils/weather';
 import { ref, onMounted, onUnmounted, nextTick } from 'vue';
-import BudgetDetails from '@/components/BudgetDetails.vue';
-import PlanningNotes from '@/components/PlanningNotes.vue';
-import { budgetLabel } from '@/utils/plan';
+import GuideBudget from '@/components/GuideBudget.vue';
+import { budgetLabel, knownPrice } from '@/utils/plan';
+import { money } from '@/utils/budget';
 import { useRoute } from 'vue-router';
-import * as echarts from 'echarts';
 import { loadAMap } from '@/utils/amap-loader';
 import { getHistoricalItineraryService } from '@/api/agent';
 import { User, Wallet, MapLocation, Picture, Van } from '@element-plus/icons-vue';
@@ -197,7 +193,6 @@ const loadFailed = ref(false);
 const travelForm = ref({ destination: '', days: 0, people: 0, budget: 0, preferences: [] });
 const map = ref(null);
 const markers = ref([]);
-const budgetChart = ref(null);
 const types = ["warning", "primary", "success", "danger"];
 const currentDate = new Date().toLocaleDateString();
 const activeDayIndex = ref(0);
@@ -274,7 +269,6 @@ const loadData = async (id) => {
     nextTick(() => {
       updateActiveDay();
       addMarkersToMap();
-      renderBudgetChart();
       // 延迟一点点确保图片加载（实际生产中可能需要监听图片加载）
       setTimeout(() => {
         window.screenshotReady = true;
@@ -333,50 +327,6 @@ const addMarkersToMap = () => {
   }
 };
 
-const getProgressColor = (category) => {
-  const colors = {
-    '门票费用': '#E6A23C', // 橙色-门票
-    '住宿费用': '#67C23A', // 绿色-住宿
-    '餐饮费用': '#F56C6C', // 红色-餐饮
-    '交通费用': '#81D4FA', // 蓝色-交通
-    '其他费用': '#909399'  // 灰色-其他
-  };
-  return colors[category] || '#2563eb'; // 默认蓝色（与设计令牌主色 #2563eb 保持一致）
-};
-
-const renderBudgetChart = () => {
-  if (!budgetChart.value || !budgetSummary.value?.breakdown?.length) return;
-  const chart = echarts.init(budgetChart.value);
-  const pieData = budgetSummary.value.breakdown.map(item => ({
-    value: item.amount,
-    name: item.category,
-    itemStyle: { 
-      color: getProgressColor(item.category) // 匹配进度条颜色
-    }
-  }));
-  
-  chart.setOption({
-    tooltip: {
-      trigger: 'item',
-      formatter: '{a} <br/>{b}: ¥{c} ({d}%)'
-    },
-    legend: {
-      orient: 'vertical',
-      right: 10,
-      top: 'center',
-      textStyle: { fontSize: 12 }
-    },
-    series: [{
-      name: '预算分配',
-      type: 'pie',
-      radius: ['40%', '70%'],
-      data: pieData,
-      emphasis: {
-        itemStyle: { shadowBlur: 10, shadowOffsetX: 0, shadowColor: 'rgba(0, 0, 0, 0.5)' }
-      }
-    }]
-  });
-};
 </script>
 
 <style>
@@ -845,14 +795,6 @@ body {
 .amap-box {
   height: 280px;
   width: 100%;
-}
-
-.budget-content {
-  text-align: center;
-}
-
-.budget-chart {
-  height: 220px;
 }
 
 /* Footer Card */

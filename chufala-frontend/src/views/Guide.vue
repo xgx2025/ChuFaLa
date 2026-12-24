@@ -195,12 +195,28 @@
               <span class="saved"><el-icon><CircleCheckFilled /></el-icon><template v-if="planVersion">第 {{ planVersion }} 版 · </template>已保存</span>
             </div>
             <div class="summary">
-              <span><el-icon><Wallet /></el-icon>总预算 <b>¥{{ planBudget?.toLocaleString() }}</b></span>
-              <button v-if="budgetSummary?.total != null" @click="drawer = 'cost'">
-                {{ budgetLabel(budgetSummary) }} <b>¥{{ budgetSummary.total.toLocaleString() }}</b> · 明细
+              <button v-if="knownPrice(budgetSummary?.total)" type="button" class="budget-entry"
+                aria-labelledby="budget-action" aria-describedby="budget-amounts" aria-haspopup="dialog"
+                :aria-expanded="drawer === 'cost'" @click="drawer = 'cost'">
+                <span class="budget-meter" :class="{ over: knownPrice(planBudget) && budgetSummary.total > planBudget }"
+                  :style="usage && { '--usage': usage.width }" :title="usage && '占预算 ' + usage.label" aria-hidden="true">
+                  <el-icon><Wallet /></el-icon>
+                </span>
+                <span id="budget-amounts" class="budget-amounts">
+                  <span>
+                    {{ budgetLabel(budgetSummary) }}<b>{{ money(budgetSummary.total) }}</b>
+                    <span v-if="usage" class="sr-only">占预算 {{ usage.label }}</span>
+                  </span>
+                  <span v-if="knownPrice(planBudget)">总预算<b>{{ money(planBudget) }}</b></span>
+                  <small v-if="missingCostNote">{{ missingCostNote }}</small>
+                </span>
+                <span id="budget-action" class="budget-action">查看费用明细</span>
               </button>
-              <span v-else>暂无费用明细</span>
-              <small v-if="budgetSummary?.missing?.length">未计入 {{ budgetSummary.missing.join('、') }}</small>
+              <template v-else>
+                <span v-if="knownPrice(planBudget)" class="budget-limit"><el-icon><Wallet /></el-icon>总预算 <b>{{ money(planBudget) }}</b></span>
+                <span>暂无费用明细</span>
+                <small v-if="missingCostNote">{{ missingCostNote }}</small>
+              </template>
             </div>
           </div>
           <div class="actions">
@@ -318,7 +334,8 @@
       <GuideEditor v-if="drawer === 'edit'" @consult="consultSelection" :plan="currentPlan" :locked-ids="lockedIds" :selected="selectedDay"
         :history="historyList" @busy="editorBusy = $event" @saved="saveEdit" @reload="applyHistory({id:currentHistoryId, ...savedForm})" />
       <GuideCompare v-if="drawer === 'compare'" :history="historyList" :current="currentPlan" />
-      <GuideBudget v-if="drawer === 'cost'" :summary="budgetSummary" :planning="planningInfo" :limit="planBudget" />
+      <GuideBudget v-if="drawer === 'cost'" :summary="budgetSummary" :planning="planningInfo" :limit="planBudget"
+        :people="planPeople" :days="savedForm.days" />
       <section v-if="drawer === 'export'">
         <h3>{{ planDestination }} · {{ planVersion ? '当前第 ' + planVersion + ' 版' : '已保存行程' }}</h3>
         <p>图片使用导出时服务器最新保存的版本，不含本页临时刷新的天气。</p>
@@ -467,7 +484,8 @@ import {
 } from '@element-plus/icons-vue'
 import router from '@/router'
 import dayjs from 'dayjs';
-import { budgetLabel, lastTravelDate, validatePlan } from '@/utils/plan';
+import { budgetLabel, knownPrice, lastTravelDate, validatePlan } from '@/utils/plan';
+import { budgetUsage, money } from '@/utils/budget'
 import WeatherCredits from '@/components/WeatherCredits.vue';
 import { weatherIcon } from '@/utils/weather';
 import { getPlanWeather, travelTags, cancelPlan, getPlanByTask, getTripPlanService,getPlanHistoryService,getHistoricalItineraryService, sendChatStream, getChatHistoryService, getChatMessagesService, deleteConversationService, uploadChatImageService } from '@/api/agent';
@@ -1313,6 +1331,12 @@ const itinerary = ref([]);
 const activeActivity = ref(null)
 const currentHistoryId = ref(null)
 const budgetSummary = ref(null)
+const usage = computed(() => budgetUsage(budgetSummary.value?.total, planBudget.value))
+const missingCostNote = computed(() => {
+  const missing = budgetSummary.value?.missing
+  if (!missing?.length) return ''
+  return '未计入 ' + (missing.length > 1 ? missing.length + ' 项费用' : missing[0])
+})
 watch([currentHistoryId, planVersion, itinerary, lockedIds], () => {
   const id = currentHistoryId.value
   activeTrip.value = id && itinerary.value.length && planVersion.value ? {

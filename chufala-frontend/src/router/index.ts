@@ -23,7 +23,6 @@ import ProfileVue from '@/views/my/ProfileVue.vue'
 import AttractionDetailVue from '@/views/attraction/AttractionDetail.vue'
 import CalendarStockVue from '@/views/ticket/CalendarStock.vue'
 import SubscriptionVue from '@/views/my/Subscription.vue'
-import ShareTripVue from '@/views/ShareTrip.vue'
 import PaymentReturnVue from '@/views/PaymentReturn.vue'
 
 
@@ -63,7 +62,7 @@ const routes = [
     },
     {path:'/login',component:LoginVue},
     {path:'/hotel/order/:id',component:HotelOrderVue},
-    {path:'/share',component:ShareTripVue},
+    {path:'/share',component:() => import('@/views/ShareTrip.vue')},
 ]
 
 //创建路由器 

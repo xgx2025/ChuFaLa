@@ -243,6 +243,42 @@ def check_mist_icon(forecast):
     assert icon.evaluate("async img => { await img.decode(); return img.naturalWidth }") > 0
 
 
+def test_budget():
+    entry = page.get_by_role("button", name="查看费用明细", exact=True)
+    expect(entry).to_be_visible()
+    expect(entry).to_have_attribute("aria-expanded", "false")
+    expect(entry).to_contain_text("未计入 餐饮费用")
+    assert entry.evaluate("el => el.clientHeight >= 44 && el.scrollWidth <= el.clientWidth")
+    if w == 1440:
+        entry.press("Enter")
+    elif w == 390:
+        entry.get_by_text("¥870", exact=True).click()
+    else:
+        entry.get_by_text("查看费用明细", exact=True).click()
+    expect(entry).to_have_attribute("aria-expanded", "true")
+    panel = L(".budget-details")
+    expect(panel.locator(".ratio")).to_contain_text("43.5%")
+    expect(panel.locator(".missing")).to_contain_text("餐饮费用")
+    expect(panel).not_to_contain_text("结余")
+    expect(panel.locator(".plot svg")).to_be_visible()
+    expect(panel.locator(".center")).to_contain_text("74.7%")
+    shot("budget")
+    panel.get_by_role("button", name="人均").click()
+    expect(panel.locator(".item b")).to_have_text(["¥325", "¥60", "¥50"])
+    panel.locator(".item").nth(1).click()
+    expect(panel.locator(".center")).to_contain_text("门票")
+    expect(panel.locator(".center")).to_contain_text("13.8%")
+    panel.get_by_role("button", name="合计").click()
+    expect(panel.locator(".item b")).to_have_text(["¥650", "¥120", "¥100"])
+    panel.locator(".basis summary").click()
+    expect(panel.locator(".basis p")).to_be_visible()
+    assert panel.evaluate("el => el.scrollWidth <= el.clientWidth")
+    close_drawer()
+    expect(entry).to_have_attribute("aria-expanded", "false")
+    if w == 1440:
+        expect(entry).to_be_focused()
+
+
 def test_export():
     click("导出图片")
     expect(L(".el-drawer:visible")).to_contain_text("当前第 4 版")
@@ -254,6 +290,10 @@ def test_export():
     capture.wait_for_function("window.screenshotReady === true")
     card = capture.locator("#share-card")
     expect(card).to_contain_text("第 4 版")
+    expect(card.locator(".budget-card .plot svg")).to_be_visible()
+    expect(card.locator(".budget-card .units")).to_have_count(0)
+    expect(card.locator(".budget-card .item b")).to_have_text(["¥650", "¥120", "¥100"])
+    expect(card.locator(".budget-card .basis p")).to_be_visible()
     check_weather_credits(card)
     check_mist_icon(card.locator("#share-day-1 .day-weather"))
     state["image"] = card.screenshot()
@@ -520,9 +560,7 @@ def test_guide():
     page.evaluate("window.scrollTo({top:0,behavior:'instant'})")
     click("刷新天气")
     expect(page.get_by_text("暂未查到行程日期的预报", exact=False)).to_be_visible()
-    L(".summary button").click()
-    expect(L(".budget-details")).to_contain_text("餐饮费用")
-    close_drawer()
+    test_budget()
     click("修改需求")
     L(".constraints summary").click()
     L(".must").fill("西湖")

@@ -17,6 +17,7 @@ setActivePinia(createPinia())
 const { readSse } = await vite.ssrLoadModule('/src/utils/sse.ts')
 const { parseProposal, restoreDrafts, streamReply, followChatStream } = await vite.ssrLoadModule('/src/utils/chatStream.ts')
 const { lastTravelDate, validatePlan, budgetLabel, budgetComparison } = await vite.ssrLoadModule('/src/utils/plan.ts')
+const { budgetUsage, costRows, money, percent } = await vite.ssrLoadModule('/src/utils/budget.ts')
 const { useTokenStore } = await vite.ssrLoadModule('/src/stores/token.ts')
 useTokenStore().accessToken = 'offline'
 
@@ -215,4 +216,33 @@ test('缺价不声称结余，零元与已知超额单独显示', () => {
   assert.equal(budgetLabel(free), '完整估算')
   assert.equal(budgetComparison(free, 100), '预算结余 ¥100')
   assert.equal(budgetComparison({ total: 50 }, 100), '')
+})
+
+test('预算占比和分项占比分开计算，超额时保留真实比例，零预算不做除法', () => {
+  assert.deepEqual(budgetUsage(870, 2000), { width: '43.5%', label: '43.5%' })
+  assert.deepEqual(budgetUsage(1250, 1000), { width: '100%', label: '125%' })
+  assert.equal(budgetUsage(300, 0), null)
+  assert.equal(budgetUsage(0), null)
+  assert.equal(percent(1 / 10000), '<0.1%')
+  assert.equal(percent(10001 / 10000), '>100%')
+  assert.equal(money(135 / 2), '¥67.50')
+  const breakdown = [{ category: '门票费用', amount: 0.1 }, { category: '交通费用', amount: 0.2 }]
+  const rows = costRows({ total: 0.3, breakdown })
+  assert.equal(rows[0].name, '交通费用')
+  assert.equal(percent(rows[0].ratio), '66.7%')
+  assert.equal(breakdown[0].amount, 0.1)
+  assert.ok(costRows({ total: 1, breakdown }).every(row => row.ratio == null))
+})
+
+test('待确认、免费和缺少明细的旧行程不绘制虚假占比', () => {
+  const summary = { total: 0, missing: [], breakdown: [
+    { category: '餐饮费用', amount: null }, { category: '门票费用', amount: 0 },
+    { category: '住宿费用', amount: -1 },
+  ] }
+  const rows = costRows(summary)
+  assert.deepEqual(rows.map(row => row.amount), [0, null, null])
+  assert.ok(rows.every(row => row.ratio == null))
+  assert.equal(budgetLabel(summary), '已知小计')
+  assert.equal(budgetComparison(summary, 200), '费用尚未算全')
+  assert.deepEqual(costRows({ total: 5 }), [])
 })

@@ -33,7 +33,7 @@ export function validatePlan(plan: PlanRequest) {
 
 export interface BudgetSummary {
   total: number
-  breakdown?: { category: string, amount: number, percentage: number }[]
+  breakdown?: { category: string, amount: number | null, percentage?: number }[]
   missing?: string[]
   estimateNote?: string
   roomNights?: number
@@ -41,14 +41,23 @@ export interface BudgetSummary {
   overBudget?: number
 }
 
+export const knownPrice = (amount: number | null | undefined): amount is number =>
+  amount != null && Number.isFinite(amount) && amount >= 0
+
+export const hasMissingCosts = (summary: BudgetSummary) =>
+  !!summary.missing?.length || !!summary.breakdown?.some(item => !knownPrice(item.amount))
+
 export const budgetLabel = (summary: BudgetSummary) =>
-  summary.missing?.length ? '已知小计' : Array.isArray(summary.missing) ? '完整估算' : '费用估算'
+  hasMissingCosts(summary) ? '已知小计' : Array.isArray(summary.missing) ? '完整估算' : '费用估算'
+
+export const budgetExcess = (summary: BudgetSummary, limit?: number) =>
+  summary.overBudget ?? (knownPrice(limit) ? Math.max(0, Math.round((summary.total - limit) * 100) / 100) : 0)
 
 export function budgetComparison(summary: BudgetSummary, limit?: number) {
-  const difference = limit == null ? 0 : Math.round((summary.total - limit) * 100) / 100
-  const excess = summary.overBudget ?? Math.max(0, difference)
+  const excess = budgetExcess(summary, limit)
   if (excess > 0) return '已知超额 ¥' + excess.toLocaleString('zh-CN')
-  if (summary.missing?.length) return '费用尚未算全'
-  if (limit == null || !Array.isArray(summary.missing)) return ''
+  if (hasMissingCosts(summary)) return '费用尚未算全'
+  if (!knownPrice(limit) || !Array.isArray(summary.missing)) return ''
+  const difference = Math.round((summary.total - limit) * 100) / 100
   return difference === 0 ? '符合预算' : '预算结余 ¥' + (-difference).toLocaleString('zh-CN')
 }

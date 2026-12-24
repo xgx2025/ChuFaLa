@@ -197,12 +197,60 @@ button.generate-btn { width: 100%; min-height: 52px; font-size: 16px; margin-top
 .result-banner h1 span { display: inline-block; margin-left: 12px; font-weight: 550; font-size: 22px; letter-spacing: 0; }
 .trip-meta, .summary { gap: 4px 18px; color: #415b76; font-size: 14px; }
 .trip-meta { margin-top: 10px; }
-.trip-meta span, .summary span { display: inline-flex; align-items: center; gap: 6px; }
+.trip-meta span, .budget-limit { display: inline-flex; align-items: center; gap: 6px; }
 .trip-meta .saved { color: #116b59; }
-.summary { margin-top: 1px; }
-.summary button { padding: 0; color: #124fc9; font-size: inherit; }
-.summary b { font: 700 16px var(--font-num); }
-.summary small { color: #924d10; }
+.summary { margin-top: 14px; gap: 6px 14px; }
+.budget-entry {
+  width: min(100%, 448px);
+  padding: 10px 11px 10px 16px;
+  gap: 16px;
+  border: 1px solid #d5e5fa;
+  border-radius: 16px;
+  color: #506782;
+  background: #ffffffed;
+  box-shadow: 0 3px 10px #1e55900a;
+  text-align: left;
+}
+.budget-meter {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  position: relative;
+  color: var(--journal-blue);
+}
+.budget-meter::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(currentColor var(--usage, 0%), #dbe9fc 0);
+  mask: radial-gradient(closest-side, transparent 73%, black 78%);
+}
+.budget-meter.over { color: #c0471d; }
+.budget-amounts { display: flex; flex: 1; flex-wrap: wrap; gap: 3px 14px; font-size: 13px; }
+.budget-amounts > span { display: grid; gap: 2px; flex: 1; white-space: nowrap; }
+.summary b { font: 700 18px/1.15 var(--font-num); color: var(--journal-ink); }
+.budget-amounts > span:first-child b { color: #174fcf; }
+.budget-action {
+  flex: none;
+  padding: 0 18px;
+  line-height: 42px;
+  border-radius: 11px;
+  color: white;
+  background: var(--journal-blue);
+  box-shadow: 0 3px 8px #215ae32b;
+  font-weight: 600;
+}
+.budget-entry:hover, .budget-entry:focus-visible {
+  background: white;
+  border-color: #8eb5fc;
+  box-shadow: 0 4px 14px #215ae31a;
+}
+.budget-entry:hover .budget-action { background: #154bc8; }
+.budget-entry:active .budget-action { background: #103eaa; box-shadow: none; }
+.summary small { flex-basis: 100%; color: #924d10; font-size: 12px; }
 .result-banner .actions { margin-top: 10px; }
 .result-banner .actions button {
   border: 1px solid #fff9;
@@ -378,7 +426,6 @@ button.history-item { padding: 16px 12px; flex-direction: column; align-items: s
   .fields { gap: 0 10px; }
   .result-banner::before { width: 45%; mask-image: linear-gradient(90deg, transparent, #000 66%); }
   .cover { max-width: 68%; }
-  .summary { gap: 2px 10px; }
   .result-banner .actions button { padding-inline: 10px; }
 }
 @media (max-width: 760px) {
@@ -449,12 +496,14 @@ button.history-item { padding: 16px 12px; flex-direction: column; align-items: s
   .result-banner h1 span { font-size: 17px; margin-left: 8px; }
   .trip-meta { margin-top: 17px; gap: 3px 12px; }
   .trip-meta, .summary { font-size: 12px; }
-  .trip-meta span, .summary span { gap: 4px; }
+  .trip-meta span, .budget-limit { gap: 4px; }
   .trip-meta .el-icon, .summary .el-icon { font-size: 14px; }
-  .summary { padding: 0 0 6px; line-height: 1.4; gap: 0 8px; }
-  .summary small { font-size: 12px; }
-  .summary b { font-size: 14px; }
-  .summary button { gap: 3px; }
+  .summary { margin-top: 10px; padding-bottom: 10px; line-height: 1.4; gap: 5px 8px; }
+  .budget-entry { width: 100%; padding: 8px 9px; gap: 10px; background: #f4f8ff; box-shadow: none; border-radius: 13px; }
+  .budget-meter { width: 32px; height: 32px; }
+  .budget-amounts { column-gap: 10px; font-size: 12px; }
+  .budget-action { padding: 0 12px; font-size: 13px; line-height: 38px; border-radius: 9px; }
+  .summary b { font-size: 16px; }
   .result-banner .actions { gap: 0; margin: 0 8px; padding: 2px 0; border-top: 1px solid #ebeff5; }
   .result-banner .actions button { flex: 1; padding: 0; gap: 4px; font-size: 12px; min-height: 44px; white-space: nowrap; }
   .result-banner .actions .el-icon { font-size: 15px; }
@@ -495,6 +544,8 @@ button.history-item { padding: 16px 12px; flex-direction: column; align-items: s
   .guide-toolbar button { padding-inline: 3px; gap: 3px; }
   .trip-meta .el-icon, .result-banner .actions .el-icon { display: none; }
   .trip-meta { gap: 4px 8px; }
+  .budget-meter { display: none; }
+  .budget-action { padding: 0 10px; }
   .inspiration-card { padding-inline: 7px; }
   .activity-content .actions .el-icon { display: none; }
 }
