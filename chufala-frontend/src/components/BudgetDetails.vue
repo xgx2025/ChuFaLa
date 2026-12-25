@@ -77,10 +77,20 @@ const excess = computed(() => budgetExcess(props.summary, props.limit) > 0)
   --fill: #2864ed;
 }
 .headline {
-  padding: 16px 20px 14px;
+  position: relative;
+  isolation: isolate;
+  padding: 16px min(43%, 190px) 14px 20px;
   color: #395574;
-  background: linear-gradient(90deg, #e4f1ff 35%, #e4f1ffed 46%, transparent 78%),
-    url('../assets/guide-panorama.svg') right 60% / min(65%, 300px) auto no-repeat, #e4f1ff;
+  background: #e4f1ff;
+}
+.headline::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: -1;
+  width: min(53%, 235px);
+  background: url('../assets/guide-wallet.svg') right center / 100% 100% no-repeat;
+  mask-image: linear-gradient(90deg, transparent, #000 29%);
 }
 .headline strong {
   display: block;
@@ -89,7 +99,7 @@ const excess = computed(() => budgetExcess(props.summary, props.limit) > 0)
   font: 700 36px/1.14 var(--font-num);
   letter-spacing: -.02em;
 }
-.headline strong.long { font-size: 26px; }
+.headline strong.long { font-size: min(7.5cqi, 26px); }
 .averages, .comparison, .outcome, .missing, .stay {
   display: flex;
   align-items: center;
@@ -97,7 +107,6 @@ const excess = computed(() => budgetExcess(props.summary, props.limit) > 0)
   font-size: 13px;
 }
 .averages, .comparison, .stay { flex-wrap: wrap; }
-.averages { max-width: 64%; }
 .averages b, .comparison b { font-family: var(--font-num); }
 .averages span + span { border-left: 1px solid #b1c9df; padding-left: 9px; }
 .balance { padding: 12px 20px 16px; }
@@ -124,17 +133,13 @@ const excess = computed(() => budgetExcess(props.summary, props.limit) > 0)
 .basis summary { padding: 12px 0; cursor: pointer; font-weight: 600; }
 .basis p { margin: 0; line-height: 1.7; }
 @container (max-width: 370px) {
-  .headline, .balance { padding-inline: 14px; }
-  .headline {
-    background-size: 100% 100%, auto 100%;
-    background-image: linear-gradient(90deg, #e4f1ff 42%, #e4f1fff5 59%, transparent 88%), url('../assets/guide-panorama.svg');
-  }
-  .headline strong { font-size: 30px; }
-  .averages { font-size: 12px; }
+  .balance { padding-inline: 14px; }
+  .headline { padding-left: 14px; }
+  .headline strong { font-size: min(9.5cqi, 30px); }
+  .averages { font-size: 12px; column-gap: 14px; }
+  .averages span + span { padding-left: 0; border: 0; }
 }
 @container (max-width: 305px) {
   .averages { align-items: start; flex-direction: column; gap: 0; }
-  .averages span + span { padding-left: 0; border: 0; }
-  .headline { background-size: 100% 100%, auto 100%; background-position: center, right -18px center; }
 }
 </style>

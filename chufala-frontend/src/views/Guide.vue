@@ -326,11 +326,16 @@
       </template>
     </div>
 
+    <el-drawer class="journal-drawer route-drawer" modal-class="route-overlay" title="编辑路线" append-to-body
+      :model-value="drawer === 'edit'" :with-header="false" destroy-on-close :before-close="() => routeEditor?.requestClose()"
+      :direction="compact ? 'btt' : 'rtl'" :size="compact ? Math.round(viewportHeight * .96) : 600">
+      <GuideEditor ref="routeEditor" :plan="currentPlan" :locked-ids="lockedIds" :selected="selectedDay" :history="historyList"
+        @consult="consultSelection" @close="drawer = ''" @saved="saveEdit" @reload="applyHistory({id:currentHistoryId, ...savedForm})" />
+    </el-drawer>
     <el-drawer ref="journalDrawer" class="journal-drawer" append-to-body
-      :close-on-click-modal="!editorBusy" :close-on-press-escape="!editorBusy" :show-close="!editorBusy"
       :class="{ 'advisor-drawer': drawer === 'chat', 'advisor-expanded': drawer === 'chat' && expanded && !compact }"
-      :model-value="!!drawer" :direction="compact ? 'btt' : 'rtl'" :size="drawerSize"
-      :title="({brief:'一句话规划',edit:'编辑路线',compare:'行程对比',cost:'费用明细',map:'路线地图',export:'导出行程',chat:'旅行顾问'})[drawer]"
+      :model-value="!!drawer && drawer !== 'edit'" :direction="compact ? 'btt' : 'rtl'" :size="drawerSize"
+      :title="({brief:'一句话规划',compare:'行程对比',cost:'费用明细',map:'路线地图',export:'导出行程',chat:'旅行顾问'})[drawer]"
       @keydown.esc="exitExpandedChat" @closed="onDrawerClosed" @opened="onDrawerOpened">
       <template v-if="drawer === 'chat'" #header>
         <h2 class="chat-title">旅行顾问</h2>
@@ -351,8 +356,6 @@
         </div>
       </template>
       <GuideBrief v-if="drawer === 'brief'" :initial="importText" @apply="applyBrief" @image="startImageBrief" />
-      <GuideEditor v-if="drawer === 'edit'" @consult="consultSelection" :plan="currentPlan" :locked-ids="lockedIds" :selected="selectedDay"
-        :history="historyList" @busy="editorBusy = $event" @saved="saveEdit" @reload="applyHistory({id:currentHistoryId, ...savedForm})" />
       <GuideCompare v-if="drawer === 'compare'" :history="historyList" :current="currentPlan" />
       <GuideBudget v-if="drawer === 'cost'" :summary="budgetSummary" :planning="planningInfo" :limit="planBudget"
         :people="planPeople" :days="savedForm.days" />
@@ -561,25 +564,31 @@ function toggleToday() {
     nextTick(() => jump('daily-progress'))
   } else nextTick(() => scrollToDay(selectedDay.value))
 }
-const editorBusy = ref(false)
+const routeEditor = ref()
 const currentPlan = computed(() => ({
   ...savedForm.value, planId:currentHistoryId.value, version:planVersion.value,
   dailySchedules:itinerary.value, planning:planningInfo.value, budgetSummary:budgetSummary.value
 }))
 const editable = computed(() => hasSchedule.value && itinerary.value.every(day =>
   day.activities.length && day.activities.every(stop => stop.visit)))
+let focusConsultation = false
 function consultSelection(scope) {
   if (isGenerating.value) return ElMessage.info('请等待当前回复完成')
   ask(true)
   chatInput.value = '请只对' + scope + '提出调整建议，保留其余安排。我的要求是'
-  nextTick(() => chatComposer.value?.focus())
+  focusConsultation = true
 }
 function onDrawerOpened() {
-  if (drawer.value === 'chat') scrollChat()
+  if (drawer.value === 'chat') {
+    scrollChat()
+    if (focusConsultation) chatComposer.value?.focus()
+  }
+  focusConsultation = false
 }
-function saveEdit(data) {
+function saveEdit(data, day) {
   if (data.planId !== currentHistoryId.value || data.version < planVersion.value) return
   displayPlan(data, data.planId, savedForm.value, true)
+  selectedDay.value = day
   drawer.value = ''
   showPlanNotice('已保存第 ' + data.version + ' 版')
   nextTick(() => scrollToDay(selectedDay.value))
@@ -633,7 +642,7 @@ function exitExpandedChat(event) {
 function onDrawerClosed() {
   // 收起动画结束后再释放内容，防止顾问面板在关闭途中缩回普通抽屉宽度。
   sessions.value = false
-  drawer.value = ''
+  if (drawer.value !== 'edit') drawer.value = ''
   expanded.value = false
 }
 const drawerSize = computed(() => {

@@ -392,8 +392,7 @@ article:has(.transit)::before { content: ''; position: absolute; left: 91px; top
 :global(.journal-drawer .el-drawer__header) { padding: 20px 22px 14px; margin-bottom: 0; color: #142e4b; border-bottom: 1px solid #ebeff5; }
 :global(.journal-drawer .el-drawer__title) { font: 650 19px/1.4 var(--font-sans); }
 :global(.journal-drawer .el-drawer__body) { padding: 16px 20px max(16px,env(safe-area-inset-bottom)); }
-:global(.journal-drawer .el-drawer__body:has(> .editor)) { padding-bottom: 0; }
-:global(.advisor-drawer.el-drawer .el-drawer__body) { padding: 0; overflow: hidden; }
+:global(.route-drawer.el-drawer .el-drawer__body), :global(.advisor-drawer.el-drawer .el-drawer__body) { padding: 0; overflow: hidden; }
 :global(.advisor-drawer.el-drawer .el-drawer__header) { padding: 12px 18px 12px 26px; gap: 4px; }
 :global(.advisor-drawer.el-drawer .el-drawer__close-btn) {
   align-items: center; justify-content: center; width: 38px; height: 38px; color: var(--journal-sub); border-radius: 12px;
@@ -404,6 +403,7 @@ article:has(.transit)::before { content: ''; position: absolute; left: 91px; top
 @media (max-width: 760px) {
   :global(.advisor-drawer.el-drawer .el-drawer__header) { padding: 8px 10px 8px 16px; gap: 0; }
 }
+:global(.route-overlay.el-overlay) { background: rgb(12 32 60 / 35%); backdrop-filter: blur(3px); }
 .paper[role=status] h2 { margin-bottom: 18px; }
 :global(.el-message.journal-toast) { max-width: calc(100vw - 32px); border-radius: 12px; pointer-events: none; }
 .entry { justify-content: space-between; border-bottom: 1px solid #e3eaf2; flex-wrap: nowrap; }

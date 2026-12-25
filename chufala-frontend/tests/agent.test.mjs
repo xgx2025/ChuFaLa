@@ -18,6 +18,7 @@ const { readSse } = await vite.ssrLoadModule('/src/utils/sse.ts')
 const { parseProposal, restoreDrafts, streamReply, followChatStream } = await vite.ssrLoadModule('/src/utils/chatStream.ts')
 const { lastTravelDate, validatePlan, budgetLabel, budgetComparison } = await vite.ssrLoadModule('/src/utils/plan.ts')
 const { budgetUsage, costRows, money, percent } = await vite.ssrLoadModule('/src/utils/budget.ts')
+const { useRouteDraft, validMinutes, stayTime } = await vite.ssrLoadModule('/src/utils/routeDraft.ts')
 const { useTokenStore } = await vite.ssrLoadModule('/src/stores/token.ts')
 useTokenStore().accessToken = 'offline'
 
@@ -190,6 +191,65 @@ test('无权限或过期时停止重试', async () => {
   for (const status of [401, 403, 404, 410, 429, 503]) {
     await assert.rejects(followChatStream('5', new Response('', { status }), { onEvent() {} }), new RegExp(String(status)))
   }
+})
+
+function routeDay(...ids) {
+  return { activities: ids.map(id => ({ id, name: id, visit: { minutes: 60 } })) }
+}
+
+test('从手册所选日期开始编辑，拖动排序、跨天移动和还原均可按步撤销', () => {
+  const plan = [routeDay('A'), routeDay('B', 'C', 'D')]
+  const draft = useRouteDraft(plan, 1, [])
+  const order = () => draft.days.value.map(day => day.map(s => s.id).join(''))
+  assert.equal(draft.active.value, 1)
+  draft.move(0, 1, 2)
+  assert.deepEqual(order(), ['A', 'CDB'])
+  assert.deepEqual(draft.dirty.value, [false, true])
+  draft.move(1, 0)
+  assert.deepEqual(order(), ['AD', 'CB'])
+  assert.deepEqual(draft.dirty.value, [true, true])
+  draft.active.value = 0
+  draft.undo()
+  assert.equal(draft.active.value, 1)
+  assert.deepEqual(order(), ['A', 'CDB'])
+  draft.redo()
+  assert.deepEqual(order(), ['AD', 'CB'])
+  draft.reset()
+  assert.equal(draft.changed.value, false)
+  draft.undo()
+  assert.deepEqual(order(), ['AD', 'CB'])
+  assert.deepEqual(plan, [routeDay('A'), routeDay('B', 'C', 'D')])
+})
+
+test('停留时长可精确输入，同一次输入合并撤销，改动后清空重做', () => {
+  const draft = useRouteDraft([routeDay('A', 'B')], 0, [])
+  for (const value of ['', 1, 10, 105]) draft.resize(0, value, true)
+  draft.endInput()
+  assert.equal(stayTime(draft.today.value), '2 小时 45 分钟')
+  draft.undo()
+  assert.equal(draft.changed.value, false)
+  assert.equal(draft.canUndo.value, false)
+  draft.resize(0, 30)
+  assert.equal(draft.canRedo.value, false)
+  for (const value of ['', 0, 3.5, 721]) assert.equal(validMinutes(value), false)
+  for (const value of [1, 720]) assert.equal(validMinutes(value), true)
+})
+
+test('保留锁定景点，阻止超出每日容量和组合重复景点', () => {
+  const draft = useRouteDraft([routeDay('A', 'B'), routeDay('C','D','E','F','G','H')], 0, ['A'])
+  draft.resize(0, 90)
+  draft.move(0, 0, 1)
+  draft.changeStop(0)
+  draft.move(1, 1)
+  assert.match(draft.importDay(routeDay('J').activities), /锁定/)
+  draft.active.value = 1
+  draft.changeStop(6, { id: 'Z', name: 'Z', minutes: 40 })
+  assert.match(draft.importDay(routeDay('B').activities), /已在行程中/)
+  assert.equal(draft.canUndo.value, false)
+  draft.importDay(routeDay('K').activities)
+  assert.equal(draft.today.value[0].id, 'K')
+  draft.undo()
+  assert.equal(draft.changed.value, false)
 })
 
 test('日历日期、房间数、人数和天数边界', () => {
