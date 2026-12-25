@@ -437,7 +437,11 @@
                 :on-change="handleFileSelect" accept="image/jpeg,image/png,image/gif"
                 :disabled="uploadImages.length >= 3 || isGenerating">
                 <button type="button" aria-label="上传图片" title="上传图片" class="upload-btn" :disabled="uploadImages.length >= 3 || isGenerating">
-                  <el-icon><Picture /></el-icon>
+                  <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <rect x="2" y="3.75" width="20" height="16.5" rx="5" />
+                    <circle cx="8" cy="9" r="1.65" fill="currentColor" stroke="none" />
+                    <path d="M2.6 17.5 6 14.2Q7.5 12.8 9 14.1L10 15Q11.3 16.1 12.6 14.7L16 11.1Q17.6 9.4 19.2 11.1L22 14" stroke-linecap="round" />
+                  </svg>
                 </button>
               </el-upload>
               <button v-if="!followingChat" class="chat-latest" aria-label="回到最新消息" title="回到最新消息" @click="jumpToLatest">
@@ -475,7 +479,7 @@ import GuideMap from '@/components/GuideMap.vue'
 import {
   Calendar, ChatDotRound, CircleCheckFilled, Compass, Download, EditPen, Guide, Location,
   Notebook, Operation, Plus, Refresh, Switch, User, Wallet, Clock, MapLocation,
-  Promotion, Ticket, Close, Picture, House, Loading, Van, ArrowDown, FullScreen, Umbrella, Sunny
+  Promotion, Ticket, Close, House, Loading, Van, ArrowDown, FullScreen, Umbrella, Sunny
 } from '@element-plus/icons-vue'
 import router from '@/router'
 import dayjs from 'dayjs';
@@ -2075,7 +2079,6 @@ onUnmounted(() => {
   align-items: center;
 }
 .chat-uploader .upload-btn { color: #486480; min-height: 40px; width: 40px; padding: 0; border-radius: 12px; }
-.upload-btn .el-icon { font-size: 22px; }
 .upload-btn:enabled:hover { color: var(--journal-blue); background: #edf4ff; }
 @media (max-width:760px) {
   .planning-workbench { grid-template-columns:minmax(0,1fr); }
