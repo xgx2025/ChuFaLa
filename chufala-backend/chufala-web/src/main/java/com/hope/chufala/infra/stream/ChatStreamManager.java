@@ -2,6 +2,7 @@ package com.hope.chufala.infra.stream;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hope.chufala.agent.AiEvents;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.concurrent.ConcurrentHashMap;
@@ -24,7 +25,7 @@ public class ChatStreamManager {
     // A late producer must not recreate an unbounded event list after deletion or expiry.
     private static final DefaultRedisScript<Long> APPEND = new DefaultRedisScript<>("""
             if redis.call('EXISTS', KEYS[1], KEYS[2]) ~= 2 then return 0 end
-            if redis.call('HEXISTS', KEYS[1], 'terminal') == 1 then return 0 end
+            if redis.call('HEXISTS', KEYS[1], 'terminal') == 1 then return -1 end
             if ARGV[2] == '1' then redis.call('HSET', KEYS[1], 'terminal', '1') end
             return redis.call('RPUSH', KEYS[2], ARGV[1])
             """, Long.class);
@@ -86,8 +87,17 @@ public class ChatStreamManager {
         try {
             String event = objectMapper.writeValueAsString(Map.of("type", type, "data", data));
             if ("ready".equals(type)) redis.opsForList().rightPush(eventsKey(messageId), event);
-            else redis.execute(APPEND, List.of(metaKey(messageId), eventsKey(messageId)),
-                    event, terminal(type) ? "1" : "0");
+            else {
+                Long index = redis.execute(APPEND, List.of(metaKey(messageId), eventsKey(messageId)),
+                        event, terminal(type) ? "1" : "0");
+                if (terminal(type) || index == null || index <= 0) {
+                    AiEvents.record("publish", "chat", messageId, 0, "type", type,
+                            "status", index == null ? "unknown" : index > 0 ? "sent" : index == 0 ? "missing" : "closed");
+                }
+            }
+        } catch (RuntimeException failure) {
+            AiEvents.record("publish", "chat", messageId, 0, "type", type, "status", "failed");
+            throw failure;
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("无法保存聊天事件", e);
         }

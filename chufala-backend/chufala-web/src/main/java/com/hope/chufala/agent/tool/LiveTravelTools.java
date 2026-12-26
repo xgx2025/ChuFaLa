@@ -22,9 +22,12 @@ public class LiveTravelTools {
             throw new IllegalArgumentException("请提供城市名");
         }
         var outlook = weather.forecasts(city);
-        if (evidence != null && !outlook.forecasts().isEmpty()) evidence.weatherCredits(outlook.attributions());
-        return outlook.forecasts().stream().limit(7)
+        var today = LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"));
+        var days = outlook.forecasts().stream().limit(7)
+                .filter(day -> evidence == null || evidence.acceptsForecast(city, day.date(), today))
                 .map(day -> new Forecast(day.date(), day.dayweather(), day.daytemp(), day.nighttemp())).toList();
+        if (evidence != null && !days.isEmpty()) evidence.weatherCredits(outlook.attributions());
+        return days;
     }
 
     public Availability getRoomAvailability(String roomTypeId, LocalDate checkIn, LocalDate checkOut) {

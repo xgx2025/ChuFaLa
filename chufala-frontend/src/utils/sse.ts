@@ -1,9 +1,12 @@
 /** 只交付完整的 SSE 帧。断流时舍弃半帧，续订仍从上一个已处理的编号开始。 */
 export async function readSse(
   body: ReadableStream<Uint8Array>,
-  consume: (data: string, event: string, id: string) => boolean | void
+  consume: (data: string, event: string, id: string) => boolean | void,
+  signal?: AbortSignal
 ) {
   const reader = body.getReader()
+  const stop = () => { void reader.cancel().catch(() => {}) }
+  signal?.addEventListener('abort', stop, { once: true })
   const decoder = new TextDecoder()
   let buffer = ''
   let event = 'message'
@@ -11,6 +14,7 @@ export async function readSse(
   let lines: string[] = []
   try {
     while (true) {
+      if (signal?.aborted) return false
       const { done, value } = await reader.read()
       if (done) return false
       buffer += decoder.decode(value, { stream: true })
@@ -35,6 +39,7 @@ export async function readSse(
       }
     }
   } finally {
+    signal?.removeEventListener('abort', stop)
     await reader.cancel().catch(() => {})
   }
 }

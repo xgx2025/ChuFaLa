@@ -15,6 +15,7 @@ class Settings:
     knowledge_url: str = ""
     knowledge_catalog: str = ""
     knowledge_token: str = field(default="", repr=False)
+    require_owner: bool = False
 
     def chat_provider(self, model: str) -> tuple[str, str, str]:
         if model == "qwen":
@@ -40,6 +41,7 @@ class Settings:
             knowledge_token=os.getenv("AI_KNOWLEDGE_TOKEN", "").strip(),
             doubao_key=os.getenv("DOUBAO_API_KEY", "").strip(),
             qwen_url=os.getenv("AI_QWEN_CHAT_URL", cls.qwen_url).strip(),
+            require_owner=os.getenv("AI_REQUIRE_OWNER", "false").strip().lower() == "true",
         )
 
     @property

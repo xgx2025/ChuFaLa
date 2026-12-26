@@ -17,7 +17,7 @@ DIMENSION = 512
 MISSING = "没有找到可靠且在有效期内的资料。请核对城市和景点全名，或向景区确认。"
 TOPICS = {
     "历史沿革": ("历史沿革", "历史", "来历", "由来"),
-    "建筑特色": ("建筑特色", "建筑风格"),
+    "建筑特色": ("建筑有什么特色", "建筑特色", "建筑风格"),
     "参观礼仪": ("参观礼仪", "参观须知"),
     "无障碍设施": ("无障碍设施", "无障碍通道"),
 }
@@ -140,26 +140,45 @@ class Guide:
         return best.citation()
 
     async def answer(
-        self, http: httpx.AsyncClient, question: str, day: date | None = None
+        self,
+        http: httpx.AsyncClient,
+        question: str,
+        day: date | None = None,
+        *,
+        trace: dict[str, Any] | None = None,
     ) -> str | None:
+        info = trace if trace is not None else {}
+        info.update(reason="bypass", searched=False)
         q = re.sub(r"[\s，,、。？！!?：:]", "", question)
         if LIVE.search(q):
+            info["reason"] = "live"
             return None
-        q = re.sub(r"(?:是什么|是怎样的|有哪些|怎么样|呢)$", "", q)
+        q = re.sub(r"(?:是什么|是怎样的|有哪些|怎么样|呢|吗)$", "", q)
         topic = next((k for k, names in TOPICS.items() if q.endswith(names)), None)
         explicit = q.startswith("查资料")
         if not topic or (not self.url and not explicit):
+            info["reason"] = "topic" if not topic else "disabled"
             return MISSING if explicit else None
         suffix = next(name for name in TOPICS[topic] if q.endswith(name))
-        place = re.sub(r"^(?:查资料)?(?:请问|请?介绍(?:一下)?|讲讲)?", "", q)
-        place = place.removesuffix(suffix).removesuffix("的")
+        place = re.sub(r"^(?:查资料)?(?:请问|请?介绍(?:一下)?|(?:你能|请)?讲讲)?", "", q)
+        place = place.removesuffix(suffix).removesuffix("有哪些").removesuffix("的")
         if not self.url or not self.notes:
+            info["reason"] = "catalog" if self.url else "disabled"
             return MISSING
         # Exclude personal details, multi-place questions and ambiguous short names.
-        if not any(place == n.city + n.attraction for n in self.notes.values()):
+        places = {
+            (n.city, n.attraction)
+            for n in self.notes.values()
+            if place in (n.city + n.attraction, n.city + "的" + n.attraction)
+        }
+        if len(places) != 1:
+            info["reason"] = "ambiguous"
             return MISSING
+        city, attraction = places.pop()
+        place = city + attraction
         try:
             async with asyncio.timeout(1.5):
+                info["searched"] = True
                 result = await self.post(
                     http,
                     "entities/search",
@@ -169,7 +188,20 @@ class Guide:
                     consistencyLevel="Strong",
                 )
                 today = day or datetime.now(timezone(timedelta(hours=8))).date()
-                return self.rerank(result["data"], place, topic, today)
-        except (ValueError, KeyError, TypeError, httpx.HTTPError, httpx.InvalidURL, TimeoutError):
+                hits = result["data"]
+                if not isinstance(hits, list):
+                    raise TypeError("invalid hits")
+                answer = self.rerank(hits, place, topic, today)
+                info.update(candidates=len(hits), reason="hit" if answer != MISSING else "rejected")
+                if answer != MISSING:
+                    info["noteId"] = next(
+                        n.id for n in self.notes.values() if n.citation() == answer
+                    )
+                return answer
+        except (TimeoutError, httpx.TimeoutException):
+            info["reason"] = "timeout"
+            return MISSING
+        except (ValueError, KeyError, TypeError, httpx.HTTPError, httpx.InvalidURL):
+            info["reason"] = "index"
             logger.warning("knowledge lookup unavailable")
             return MISSING

@@ -201,6 +201,10 @@ class ChatReplayIT {
 
     private void engine(String endpoint) {
         var engine = new PythonChatEngine(tools, streams, conversations, json, endpoint, "test-only");
+        if (System.getenv("CHUFALA_TEST_POOL") != null && endpoint.equals(url)) {
+            setField(engine, "endpoints", new com.hope.chufala.agent.PythonEndpoints(
+                    System.getenv("CHUFALA_TEST_POOL"), "test-only"));
+        }
         setField(engine,"adjustments",adjustments);
         setField(controller, "chats", new ChatService(engine, new ModelPolicy(users), plans,
                 conversations, attachments, uploads, streams, preferences));
@@ -237,18 +241,38 @@ class ChatReplayIT {
     }
 
     private String finish(Reply reply, String terminal) throws Exception {
-        for (int i=0; i<300; i++) {
+        int limit = "1".equals(System.getenv("CHUFALA_LOCAL_QWEN")) ? 2600 : 300;
+        for (int i=0; i<limit; i++) {
             streams.deliverPendingEvents();
             if (reply.events().contains("event:" + terminal) && !Boolean.TRUE.equals(redis.hasKey(
                     "chat:active:" + ThreadLocalUtils.<io.jsonwebtoken.Claims>get().get("userId")))) return reply.events();
             if (reply.events().contains("event:failed") && !"failed".equals(terminal)) break;
             Thread.sleep(30);
         }
-        return fail(reply.events());
+        return fail("1".equals(System.getenv("CHUFALA_LOCAL_QWEN")) ? "本地模型未按期完成" : reply.events());
     }
 
     private String run(String question, String terminal) throws Exception {
         return finish(submit(question, "", List.of()), terminal);
+    }
+
+    @Test
+    void localTravelAnswer() throws Exception {
+        var answer = submit("春天出门踏青，给我两条随身物品建议，限五十字。", "", List.of());
+        var events = finish(answer, "complete");
+        assertEquals(1, events.lines().filter("event:complete"::equals).count());
+        var saved = conversations.getConversationById(Long.valueOf(answer.session()), owner).get(1);
+        assertFalse(saved.getContent().isBlank());
+        assertEquals("COMPLETED", saved.getGenerationStatus());
+        assertTrue(saved.getDrafts() == null || saved.getDrafts().isEmpty());
+    }
+
+    @Test
+    void weatherWithAndWithoutLocation() throws Exception {
+        String scoped = run("苏州四月一日天气", "complete");
+        assertTrue(scoped.contains("无法核实") || scoped.contains("和风天气"));
+        String missing = run("天气怎么样？", "complete");
+        assertTrue(missing.contains("无法核实"));
     }
 
     private String confirm(String draft) throws Exception {
@@ -621,6 +645,37 @@ class ChatReplayIT {
         assertEquals("123",json.readTree(saved.getContentAsByteArray()).at("/data/1/drafts/0/orderId").asText());
     }
 
+    /** 仅在显式 --knowledge 回放时读取核验样本。Java 不接收 Milvus 地址或令牌。 */
+    @TestFactory
+    List<DynamicTest> reviewedKnowledge() throws Exception {
+        String path = System.getenv("CHUFALA_TEST_REVIEWED_CASES");
+        if (path == null) return List.of();
+        var cases = json.readTree(Files.readAllBytes(Path.of(path)));
+        assertTrue(cases.isArray() && cases.size() > 1);
+        var checks = new ArrayList<DynamicTest>();
+        for (var sample : cases) {
+            int id = sample.required("id").asInt();
+            checks.add(DynamicTest.dynamicTest("reviewed-" + id, () -> {
+                var reply = submit(sample.required("question").asText(), "", List.of());
+                String events = finish(reply, "complete");
+                assertEquals(1, events.lines().filter("event:complete"::equals).count());
+                var saved = conversations.getConversationById(Long.valueOf(reply.session()), owner);
+                assertEquals("COMPLETED", saved.get(1).getGenerationStatus());
+                assertEquals(sample.required("answer").asText(), saved.get(1).getContent());
+                if (id > 0) {
+                    assertTrue(events.contains("编号 " + id + "）"));
+                    assertTrue(ChatContext.from(saved, "").history().isEmpty());
+                } else {
+                    assertFalse(events.contains("资料来源"));
+                }
+                var replay = mvc.perform(get(reply.path()).header("Last-Event-ID", "1"))
+                        .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+                assertEquals(events.substring(events.indexOf("id:2\n")), replay);
+            }));
+        }
+        return checks;
+    }
+
     @Test
     void sourcesAndLiveLookupsAreSeparate() throws Exception {
         if ("1".equals(System.getenv("CHUFALA_TEST_KNOWLEDGE_OFF"))) {
@@ -746,6 +801,11 @@ class ChatReplayIT {
                 "complete").contains("会员回复"));
         when(users.isVipUser(owner)).thenReturn(false);
         assertTrue(run("工具故障","complete").contains("查询不可用"));
+        assertFalse(run("空白完成", "failed").contains("event:complete"));
+        assertTrue(run("工具后空完成", "failed").contains("甲"));
+        var rejected = run("天气工具多余参数", "complete");
+        assertTrue(rejected.contains("无法核实"));
+        assertFalse(rejected.contains("和风天气"));
         assertEquals(1,run("重复","complete").lines().filter("event:delta"::equals).count());
         for (var name : List.of("越权","乱序","伪造","过期批次","超长","伪卡","禁止重试","缺终态","错误类型","未知工具")) {
             String failed = run(name,"failed");

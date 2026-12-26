@@ -11,6 +11,8 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.hope.chufala.agent.PlanExecution;
+import com.hope.chufala.agent.PythonEndpoints;
+import com.hope.chufala.agent.AiEvents;
 import com.hope.chufala.agent.PlanStep;
 import com.hope.chufala.agent.TravelPlanState;
 import com.hope.chufala.agent.TravelPlanState.Forecast;
@@ -56,6 +58,25 @@ public class PythonPlanClient {
     private String url;
     @Value("${ai.internal.token:}")
     private String token;
+    @org.springframework.beans.factory.annotation.Autowired
+    private PythonEndpoints endpoints;
+
+    private boolean pooled() {
+        return endpoints != null && endpoints.enabled();
+    }
+
+    private PythonEndpoints.Binding owner(PlanExecution run) throws Unavailable, InterruptedException {
+        if (!pooled()) return null;
+        try {
+            String key = tasks.pythonOwner(run);
+            if (key == null) key = tasks.bindPython(run, endpoints.choose("plan").key());
+            var binding = endpoints.resolve(key);
+            AiEvents.record("owner", "plan", run.id(), run.attempt(), "instance", binding.alias());
+            return binding;
+        } catch (IOException unavailable) {
+            throw new Unavailable();
+        }
+    }
 
     static final JsonMapper JSON = JsonMapper.builder()
             .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
@@ -110,10 +131,12 @@ public class PythonPlanClient {
         }
     }
 
-    private HttpRequest post(String action, Object data, long timeout) throws IOException {
-        var base = endpoint();
+    private HttpRequest post(String action, Object data, long timeout, PythonEndpoints.Binding route) throws IOException {
+        var base = route == null ? endpoint() : route.base();
         if (timeout <= 0) throw new IOException("内部服务已超时");
-        return HttpRequest.newBuilder(base.resolve("/internal/v1/plans/" + action))
+        var builder = HttpRequest.newBuilder(base.resolve("/internal/v1/plans/" + action));
+        if (route != null) builder.header(PythonEndpoints.HEADER, route.boot());
+        return builder
                 .timeout(Duration.ofMillis(timeout))
                 .header("Authorization", "Bearer " + token).header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(JSON.writeValueAsBytes(data))).build();
@@ -125,7 +148,8 @@ public class PythonPlanClient {
     public record Proposal(String planId, int baseVersion, int day, String window, List<String> ids, String reason) {}
 
     public Proposal propose(Change change) throws IOException, InterruptedException {
-        var response = http.send(post("propose", change, 10000), HttpResponse.BodyHandlers.ofByteArray());
+        var route = pooled() ? endpoints.choose("propose") : null;
+        var response = http.send(post("propose", change, 10000, route), HttpResponse.BodyHandlers.ofByteArray());
         if (response.statusCode() != 200) throw new IOException("调整服务暂不可用");
         var proposal = JSON.readValue(response.body(), Proposal.class);
         require(change.planId().equals(proposal.planId()) && change.baseVersion() == proposal.baseVersion()
@@ -135,9 +159,25 @@ public class PythonPlanClient {
 
     public void stop(PlanExecution run) {
         try {
-            var request = post("stop", new Key(run.id(), run.attempt()), 2000);
-            http.sendAsync(request, HttpResponse.BodyHandlers.discarding()).whenComplete((reply, error) -> {
-                if (error != null || reply.statusCode() != 200) stopFailed(run);
+            var route = pooled() ? endpoints.resolve(tasks.pythonOwner(run)) : null;
+            var request = post("stop", new Key(run.id(), run.attempt()), 2000, route);
+            http.sendAsync(request, HttpResponse.BodyHandlers.ofByteArray()).whenComplete((reply, error) -> {
+                if (error != null || reply.statusCode() != 200) {
+                    stopFailed(run);
+                    return;
+                }
+                try {
+                    var ack = JSON.readTree(reply.body());
+                    if (ack == null || !"stopped".equals(ack.path("status").asText())) {
+                        stopFailed(run);
+                        return;
+                    }
+                    String state = ack.path("delivery").asText();
+                    AiEvents.record("signal", "plan", run.id(), run.attempt(), "stage", "/stop",
+                            "status", List.of("registered", "signalled").contains(state) ? state : "stopped");
+                } catch (IOException invalid) {
+                    stopFailed(run);
+                }
             });
         } catch (Exception ex) {
             stopFailed(run);
@@ -145,6 +185,7 @@ public class PythonPlanClient {
     }
 
     private void stopFailed(PlanExecution run) {
+        AiEvents.record("signal", "plan", run.id(), run.attempt(), "stage", "/stop", "status", "unconfirmed");
         log.warn("停止通知未确认 taskId={}, attempt={}", run.id(), run.attempt());
     }
 
@@ -165,7 +206,8 @@ public class PythonPlanClient {
     }
 
     public Map<String, Object> advance(PlanExecution run, TravelPlanState state, long deadline) throws Exception {
-        endpoint(); // 缺少配置时不查询候选或天气。
+        if (!pooled()) endpoint(); // 缺少配置时不查询候选或天气。
+        var route = owner(run);
         var step = PlanStep.valueOf(run.step());
         var plan = state.userPlan();
         var places = state.candidateAttractions();
@@ -196,7 +238,7 @@ public class PythonPlanClient {
                         cents(plan.getBudget()), plan.getPreferences(), plan.getRoomCount(),
                         plan.getCheckIn().toString(), plan.getCheckOut().toString(), plan.rules()), input);
         tasks.checkRunning(run);
-        var delta = call(request, step);
+        var delta = call(request, step, route);
         switch (step) {
             case FetchCandidates -> {
                 var ids = JSON.treeToValue(delta, Candidates.class);
@@ -250,13 +292,22 @@ public class PythonPlanClient {
     /** 连接中断时可从最后确认的步骤恢复。模型错误、业务约束和协议错误不自动重试。 */
     public static final class Unavailable extends IOException {}
 
-    private JsonNode call(Request request, PlanStep step) throws Exception {
+    private static String errorCode(byte[] body) {
+        try {
+            JsonNode data = JSON.readTree(body);
+            return data == null ? "" : data.path("error").asText();
+        } catch (IOException ignored) {
+            return "";
+        }
+    }
+
+    private JsonNode call(Request request, PlanStep step, PythonEndpoints.Binding route) throws Exception {
         long start = System.currentTimeMillis();
         var usage = new Usage(null, null);
         String prompt = step == PlanStep.PlanItinerary ? "attractions-v1" : null;
         String failure = "transport";
         try {
-            var outbound = post("advance", request, request.deadlineEpochMs() - start);
+            var outbound = post("advance", request, request.deadlineEpochMs() - start, route);
             HttpResponse<byte[]> response;
             try {
                 response = http.send(outbound, HttpResponse.BodyHandlers.ofByteArray());
@@ -265,7 +316,13 @@ public class PythonPlanClient {
             }
             if (response.statusCode() != 200) {
                 failure = "http_" + response.statusCode();
-                if (response.statusCode() == 503) throw new Unavailable();
+                if (response.statusCode() == 503) {
+                    if (errorCode(response.body()).equals("not_configured")) throw new IOException("规划配置缺失");
+                    throw new Unavailable();
+                }
+                if (route != null && response.statusCode() == 409 && errorCode(response.body()).equals("wrong_owner")) {
+                    throw new Unavailable();
+                }
                 if (response.statusCode() == 502) {
                     switch (JSON.readTree(response.body()).path("error").asText()) {
                         case "insufficient_attractions" -> throw new PlanConstraintException("开放景点不足以安排每日不重复的路线");

@@ -10,8 +10,10 @@ import httpx
 from fastapi.responses import StreamingResponse
 
 REGISTRY = json.loads(
-    (Path(__file__).resolve().parents[2] / "chufala-backend/chufala-web/src/main/resources/chat-tools.json")
-    .read_text(encoding="utf-8")
+    (
+        Path(__file__).resolve().parents[2]
+        / "chufala-backend/chufala-web/src/main/resources/chat-tools.json"
+    ).read_text(encoding="utf-8")
 )
 calls: Counter[str] = Counter()
 interrupted = asyncio.Event()
@@ -82,11 +84,19 @@ async def chat_provider(request: httpx.Request, scenario: str):
     messages = body["messages"]
     if scenario == "第二账号":
         return completion("已连接")
+    if scenario == "春天出门踏青，给我两条随身物品建议，限五十字。":
+        return completion("带一件轻薄雨衣和一瓶饮用水。")
     if scenario == "会员问答":
         assert body["model"] == "deepseek-flash"
         return completion("会员回复")
     if scenario == "恢复":
-        assert [m["content"] for m in messages[1:]] == ["重试", "已恢复", "追问", "追问成功", "恢复"]
+        assert [m["content"] for m in messages[1:]] == [
+            "重试",
+            "已恢复",
+            "追问",
+            "追问成功",
+            "恢复",
+        ]
         return completion("继续")
     if scenario == "核对行程":
         return completion("仍由内部聊天回复")
@@ -106,6 +116,8 @@ async def chat_provider(request: httpx.Request, scenario: str):
         return completion("湖畔" if "自然" in scenario else "普通回答")
     if scenario == "苏州今天天气":
         return completion("未查即答的虚构天气")
+    if scenario == "天气怎么样？":
+        return completion("无城市的天气不能核实")
     if scenario == "苏州四月一日天气":
         if messages[-1]["role"] == "tool":
             assert json.loads(messages[-1]["content"])[0]["daytime"] == "合成晴"
@@ -206,6 +218,26 @@ def chat_stream(body: dict[str, Any]):
         },
     }
     frames = {
+        "天气工具多余参数": [
+            {
+                **lookup,
+                "payload": {
+                    "name": "getCityForecast",
+                    "toolCallId": "bad",
+                    "arguments": {"city": "苏州", "date": "2030-04-01"},
+                },
+            }
+        ],
+        "空白完成": [{**first, "payload": "  \n"}, last],
+        "工具后空完成": [
+            first,
+            {
+                **lookup,
+                "sequence": 2,
+                "payload": {"name": "getCurrentTime", "toolCallId": "stub", "arguments": {}},
+            },
+            {**last, "sequence": 3},
+        ],
         "缺终态": [first],
         "未知工具": [{**lookup, "payload": {**lookup["payload"], "name": "confirmDraft"}}],
         "错误类型": [{**lookup, "payload": {**lookup["payload"], "arguments": {"orderId": 123}}}],
@@ -235,7 +267,8 @@ def verify_chat(stopped: bool):
             "普通旅行问题": 1,
             "核对行程": 1,
             "订单工具已停用": 1,
-            "苏州四月一日天气": 2,
+            "苏州四月一日天气": 4,
+            "天气怎么样？": 1,
             "苏州今天天气": 1,
             "房价和库存": 2,
             "直接下单并付款": 2,
@@ -250,10 +283,12 @@ def verify_chat(stopped: bool):
             "工具故障": 2,
             "中断": 1,
             "第二账号": 1,
+            "春天出门踏青，给我两条随身物品建议，限五十字。": 1,
             "会员问答": 1,
             "恢复": 1,
             "缺终态": 1,
             "未知工具": 1,
+            "天气工具多余参数": 1,
             "错误类型": 1,
             "重复": 1,
             "越权": 1,
@@ -263,5 +298,7 @@ def verify_chat(stopped: bool):
             "超长": 1,
             "伪卡": 1,
             "禁止重试": 1,
+            "空白完成": 1,
+            "工具后空完成": 1,
         }
     ), calls

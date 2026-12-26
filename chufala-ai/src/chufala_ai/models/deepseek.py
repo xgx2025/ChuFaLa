@@ -6,6 +6,7 @@ from openai import APIError, APITimeoutError, AsyncOpenAI
 from chufala_ai.api.contracts import SelectionRequest, Usage
 from chufala_ai.core.settings import Settings
 from chufala_ai.prompts import attractions_v1
+from chufala_ai.telemetry import Invocation
 
 
 class SelectionFailure(Exception):
@@ -28,12 +29,24 @@ class DeepSeek:
             timeout=self.timeout,
         )
 
-    async def generate(self, request: SelectionRequest, usage: Usage) -> str:
-        return await self.complete(
-            attractions_v1.SYSTEM, request.model_dump_json(exclude={"taskId"}), usage
+    async def generate(self, request: SelectionRequest, usage: Usage, attempt: int) -> str:
+        call = Invocation(
+            "plan", request.taskId, attempt, 1, "deepseek", self.model, attractions_v1.VERSION
         )
+        try:
+            content = await self.complete(
+                attractions_v1.SYSTEM, request.model_dump_json(exclude={"taskId"}), usage, call
+            )
+            call.reason = "stop"
+            return content
+        except SelectionFailure as exc:
+            status = getattr(exc.__cause__, "status_code", None)
+            call.reason = f"http_{status}" if isinstance(status, int) else exc.code
+            raise
+        finally:
+            call.finish()
 
-    async def complete(self, system: str, data: str, usage: Usage) -> str:
+    async def complete(self, system: str, data: str, usage: Usage, call: Invocation) -> str:
         try:
             async with asyncio.timeout(self.timeout):
                 result = await self.client.chat.completions.create(
@@ -49,9 +62,10 @@ class DeepSeek:
             raise SelectionFailure("model_timeout", 504) from exc
         except APIError as exc:
             raise SelectionFailure("provider_error") from exc
+        call.model_match = result.model == self.model
         if result.usage:
-            usage.inputTokens = result.usage.prompt_tokens
-            usage.outputTokens = result.usage.completion_tokens
+            call.observe(result.usage.model_dump())
+            usage.inputTokens, usage.outputTokens = call.input, call.output
         if result.model != self.model:
             raise SelectionFailure("unexpected_model")
         if not result.choices or result.choices[0].finish_reason != "stop":

@@ -12,6 +12,7 @@ import httpx
 from chufala_ai.api.chat import Chat, Event, ToolCall
 from chufala_ai.core.settings import Settings
 from chufala_ai.knowledge.guide import Guide
+from chufala_ai.telemetry import Invocation, event
 
 logger = logging.getLogger("uvicorn.error.chat")
 PROMPT = """你是出发啦旅行顾问，只回答旅游相关问题，以简洁的 Markdown 作答。
@@ -55,7 +56,7 @@ class Session:
         self.stage = "context"
         self.stopped = False
         self.worker: asyncio.Task[Any] | None = None
-        self.tokens: list[tuple[int, int]] = []
+        self.tokens: list[tuple[int | None, int | None]] = []
 
     def stop(self):
         self.stopped = True
@@ -112,6 +113,15 @@ class Session:
             yield self.event("failed", "unavailable" if isinstance(exc, Unavailable) else "failed")
         finally:
             self.worker = None
+            event(
+                "stream_end",
+                "chat",
+                self.chat.messageId,
+                self.chat.attempt,
+                stage=self.stage,
+                reason=reason,
+                sequence=self.sequence,
+            )
             logger.info(
                 "messageId=%s attempt=%d model=%s promptVersion=chat-v2 elapsedMs=%d "
                 "usageByRound=%s events=%d stage=%s failure=%s",
@@ -130,8 +140,23 @@ class Session:
         if self.guide and not chat.images:
             self.remaining()
             self.stage = "knowledge"
-            answer = await self.guide.answer(http, chat.question)
+            trace: dict[str, Any] = {}
+            lookup_started = time.monotonic()
+            answer = await self.guide.answer(http, chat.question, trace=trace)
+            event(
+                "knowledge",
+                "chat",
+                chat.messageId,
+                chat.attempt,
+                **trace,
+                elapsedMs=int(1000 * (time.monotonic() - lookup_started)),
+            )
             if answer:
+                if trace.get("reason") != "hit":
+                    event(
+                        "degraded", "chat", chat.messageId, chat.attempt, reason=trace.get("reason")
+                    )
+                event("model_skip", "chat", chat.messageId, chat.attempt, route="knowledge")
                 self.remaining()
                 yield self.event("delta", answer)
                 return
@@ -142,6 +167,7 @@ class Session:
         output = 0
         seen: set[str] = set()
         while True:
+            self.remaining()
             body = {
                 "model": model,
                 "messages": history,
@@ -152,12 +178,22 @@ class Session:
             fragments: dict[int, dict[str, str]] = {}
             finish = ""
             text = ""
+            invocation = Invocation(
+                "chat",
+                chat.messageId,
+                chat.attempt,
+                len(self.tokens) + 1,
+                chat.model,
+                model,
+                "chat-v2",
+            )
             try:
                 self.stage = "provider_connect"
                 async with http.stream(
                     "POST", url, headers=headers, json=body, timeout=self.remaining()
                 ) as response:
                     if response.status_code in (429, 502, 503, 504):
+                        invocation.reason = f"http_{response.status_code}"
                         raise Unavailable(response.status_code)
                     response.raise_for_status()
                     self.stage = "provider_stream"
@@ -169,10 +205,11 @@ class Session:
                         if data == "[DONE]":
                             break
                         chunk = json.loads(data)
-                        if usage := chunk.get("usage"):
-                            self.tokens.append(
-                                (int(usage["prompt_tokens"]), int(usage["completion_tokens"]))
+                        if chunk.get("model") is not None:
+                            invocation.model_match = (
+                                invocation.model_match is not False and chunk["model"] == model
                             )
+                        invocation.observe(chunk.get("usage"))
                         if not chunk.get("choices"):
                             continue
                         choice = chunk["choices"][0]
@@ -181,6 +218,7 @@ class Session:
                         finish = choice.get("finish_reason") or ""
                         delta = choice.get("delta") or {}
                         if content := delta.get("content"):
+                            invocation.content()
                             output += len(content)
                             if output > 32000:
                                 raise ValueError("output limit")
@@ -199,10 +237,27 @@ class Session:
                                 or sum(map(len, item.values())) > 8192
                             ):
                                 raise ValueError("tool limit")
+                invocation.reason = (
+                    "stop"
+                    if finish == "stop" and text.strip() and not fragments
+                    else "tool_calls"
+                    if finish == "tool_calls" and fragments
+                    else "invalid_finish"
+                )
+            except httpx.HTTPStatusError as exc:
+                invocation.reason = f"http_{exc.response.status_code}"
+                raise
             except httpx.TransportError as exc:
+                invocation.reason = type(exc).__name__
                 raise Unavailable from exc
+            except (ValueError, TypeError, KeyError, IndexError, AttributeError):
+                invocation.reason = "invalid_stream"
+                raise
+            finally:
+                invocation.finish()
+                self.tokens.append((invocation.input, invocation.output))
             self.stage = "finish"
-            if finish == "stop" and not fragments and output:
+            if finish == "stop" and not fragments and text.strip():
                 return
             if finish != "tool_calls" or not fragments:
                 raise ValueError("incomplete stream")
@@ -238,8 +293,17 @@ class Session:
                 self.pending[call.toolCallId] = future
                 try:
                     self.stage = "tool_result"
+                    started = time.monotonic()
                     yield self.event("toolCall", call)
                     result = await asyncio.wait_for(future, self.remaining())
+                    event(
+                        "tool_return",
+                        "chat",
+                        chat.messageId,
+                        chat.attempt,
+                        tool=call.name,
+                        elapsedMs=int((time.monotonic() - started) * 1000),
+                    )
                 finally:
                     self.pending.pop(call.toolCallId, None)
                 history.append({"role": "tool", "tool_call_id": call.toolCallId, "content": result})

@@ -22,6 +22,22 @@ const { useRouteDraft, validMinutes, stayTime } = await vite.ssrLoadModule('/src
 const { useTokenStore } = await vite.ssrLoadModule('/src/stores/token.ts')
 useTokenStore().accessToken = 'offline'
 
+test('终态丢失时仅核对原消息，按已保存的完整正文和卡片结束订阅', async () => {
+  let closed = 0
+  const stream = new ReadableStream({
+    start(c) { c.enqueue(new TextEncoder().encode('id:1\nevent:delta\ndata:"开头"\n\n')) },
+    cancel() { closed++ }
+  })
+  const reply = { content: '' }
+  let queries = 0
+  await streamReply('77', new Response(stream), reply, () => {}, new AbortController().signal,
+    undefined, undefined, async () => ++queries === 1 ? { generationStatus: 'GENERATING' }
+      : { generationStatus: 'COMPLETED', content: '开头和后文', drafts: [{ draftId: 'd' }] }, 10)
+  assert.equal(closed, 1)
+  assert.equal(queries, 2)
+  assert.deepEqual(reply, { generationStatus: 'COMPLETED', content: '开头和后文', drafts: [{ draftId: 'd' }] })
+})
+
 test('按天气名称匹配本地图标，保留晴阴别名，缺少图片时只展示文字', async () => {
   const { weatherIcon } = await vite.ssrLoadModule('/src/utils/weather.ts')
   assert.equal(weatherIcon(' 薄雾 '), '/weather/薄雾.png')

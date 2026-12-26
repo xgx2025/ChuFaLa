@@ -54,6 +54,8 @@ public class AgentService implements TravelPlanningEngine {
         AgentTask task = planTaskStore.getTask(id);
         if (task == null || !task.executable() || !task.execution().equals(initial) || !planTaskStore.startTask(initial)) return;
         PlanExecution run = initial;
+        AiEvents.record("attempt", "plan", id, run.attempt(), "step", run.step(),
+                "ageMs", started - task.getCreatedAt());
         try {
             validateVersion(task);
             task.getUserPlan().validate();
@@ -64,6 +66,8 @@ public class AgentService implements TravelPlanningEngine {
                 planProgressStreamManager.advanced(id);
                 state = advance(task, run, state);
                 planTaskStore.checkpoint(run, task, state);
+                AiEvents.record("checkpoint", "plan", id, run.attempt(), "step", run.step(),
+                        "elapsedMs", System.currentTimeMillis() - nodeStarted);
                 log.info("规划节点完成 taskId={}, node={}, elapsedMs={}, queued={}, attempt={}, workflow={}",
                         id, run.step(), System.currentTimeMillis() - nodeStarted, executor.getQueueSize(),
                         run.attempt(), task.getWorkflowVersion());
@@ -73,6 +77,8 @@ public class AgentService implements TravelPlanningEngine {
             // 首次提交与恢复提交都只使用 Redis 已封存的最终快照。
             task.setStep(run.step());
             if (!save(task, run)) return;
+            AiEvents.record("terminal", "plan", id, run.attempt(), "status", "complete",
+                    "elapsedMs", System.currentTimeMillis() - task.getCreatedAt());
             log.info("规划完成 taskId={}, elapsedMs={}, restored={}, totalMs={}, attempt={}", id,
                     System.currentTimeMillis() - started, run.attempt() > 1,
                     System.currentTimeMillis() - task.getCreatedAt(), run.attempt());
@@ -88,6 +94,8 @@ public class AgentService implements TravelPlanningEngine {
                     try {
                         var saved = planHistoryService.findByTaskId(id, run.userId());
                         if (saved != null && planTaskStore.completeTask(run, saved)) {
+                            AiEvents.record("terminal", "plan", id, run.attempt(), "status", "complete",
+                                    "elapsedMs", System.currentTimeMillis() - task.getCreatedAt());
                             planProgressStreamManager.completeTask(id, saved);
                             return;
                         }
@@ -101,13 +109,20 @@ public class AgentService implements TravelPlanningEngine {
                     if (latest != null && latest.execution().equals(run.next())) run = run.next();
                 }
                 planTaskStore.defer(run);
+                AiEvents.record("deferred", "plan", id, run.attempt(), "step", run.step(),
+                        "reason", cause.getClass().getSimpleName());
                 return;
             }
             String message = cause instanceof PlanConstraintException ? cause.getMessage()
                     : cause instanceof RejectedExecutionException ? "规划节点队列已满，请稍后重试"
                     : cause instanceof PythonPlanClient.Unavailable ? "规划服务暂不可用，请稍后重试"
                     : "规划失败或依赖超时，请稍后重试";
-            if (planTaskStore.failTask(run, message)) planProgressStreamManager.failTask(id, message);
+            if (planTaskStore.failTask(run, message)) {
+                AiEvents.record("terminal", "plan", id, run.attempt(), "step", run.step(),
+                        "status", cause instanceof PlanConstraintException ? "conflict" : "failed",
+                        "reason", cause.getClass().getSimpleName(), "elapsedMs", System.currentTimeMillis() - task.getCreatedAt());
+                planProgressStreamManager.failTask(id, message);
+            }
         }
     }
 

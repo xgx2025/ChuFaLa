@@ -83,6 +83,8 @@ Content-Type: application/json
 
 [M7 聊天回放](M7.md) 使用同一组专用测试端口。在 `../chufala-ai/` 执行 `uv run python tests/replay.py --chat`。覆盖原 Java 入口、真实内部 HTTP 和模拟模型、重连、停止、工具权限、草稿与独立确认。两个聊天入口只续订原消息。Redis 事件已过期或找不到时返回 404，浏览器按本人会话取回保存的正文、状态与卡片。
 
+在同一隔离环境的 `../chufala-ai/` 执行 `uv run --frozen python tests/dual_replay.py --java`，检查两个独立 Python 进程、错投、重启、Java 规划取消与工具回传。可单独执行 `uv run --frozen python tests/dual_replay.py --benchmark` 测量模拟并发，后者无需数据库。仅在本机已运行 Ollama 且已安装 `qwen3:0.6b` 时，用 `uv run --frozen python tests/replay.py --local-qwen` 做本地推理验证，仍需独占测试库。详见 [巩固阶段复验与限制](M7_STABILIZATION.md)。
+
 ## 统计日志样本
 
 使用 JDK 21 执行 `java tools/PlanReport.java mock sample.log`。真实模型日志使用 `live`，两个环境分开输入。可在路径后追加每百万输入、输出 Token 的单价，计价币种由输入决定。

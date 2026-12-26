@@ -116,6 +116,10 @@ class WorkflowReplayIT extends HangzhouFixture {
         var client = new PythonPlanClient(attractions, hotels, new ForecastService(maps, json), store);
         setField(client, "url", url);
         setField(client, "token", "test-only");
+        if (System.getenv("CHUFALA_TEST_POOL") != null) {
+            setField(client, "endpoints", new com.hope.chufala.agent.PythonEndpoints(
+                    System.getenv("CHUFALA_TEST_POOL"), "test-only"));
+        }
         setField(service, "python", client);
         setField(service, "planTaskStore", store);
         setField(service, "planProgressStreamManager", new PlanProgressStreamManager(store));
@@ -252,6 +256,13 @@ class WorkflowReplayIT extends HangzhouFixture {
         assertThrows(ResourceNotFoundException.class, () -> other.cancel(user + 1, run.id()));
         worker.planTravel(run);
         verifyCompleted(run.id(), "normal");
+        if (System.getenv("CHUFALA_TEST_POOL") != null) {
+            var replica = new RedisPlanTaskStore(redis, json);
+            assertNotNull(replica.pythonOwner(run));
+            assertEquals(tasks.pythonOwner(run), replica.pythonOwner(run));
+            assertThrows(java.util.concurrent.CancellationException.class,
+                    () -> replica.bindPython(run, "stale"));
+        }
     }
 
     @Test

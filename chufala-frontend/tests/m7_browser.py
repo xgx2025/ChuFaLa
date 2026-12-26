@@ -55,6 +55,8 @@ def run(browser, width, widget):
                 reconnects.append((url, request.headers.get("last-event-id")))
                 body = cancel if url.endswith("/87") else events
                 return route.fulfill(content_type="text/event-stream", body=body[body.index("id:2"):])
+        if url == "/api/agent/chat/85":
+            data = [{"id":"89", "role":"assistant", "content":"历史中的完整回答", "generationStatus":"COMPLETED"}]
         if url.startswith("/api/hotelOrders/"):
             assert url == "/api/hotelOrders/drafts/" + draft["draftId"] + "/confirm"
             assert request.method == "POST" and request.headers.get("authorization") == "Bearer mock"
@@ -92,6 +94,25 @@ def run(browser, width, widget):
         card.get_by_text("重试确认", exact=True).click()
         card.get_by_text("已创建订单 123").wait_for()
         assert confirmations == [{"confirmed": True}] * 2
+        # Simulate a lost terminal after persistence. Keep the reader open until history wins.
+        page.evaluate("""() => {
+          const fetch = window.fetch.bind(window)
+          window.fetch = (url, options) => {
+            if (url !== '/api/agent/chat' || options?.method !== 'POST') return fetch(url, options)
+            const body = new ReadableStream({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode('id:1\\nevent:delta\\ndata:"历史"\\n\\n'))
+              }
+            })
+            return Promise.resolve(new Response(body, {headers:{
+              'Content-Type':'text/event-stream', 'X-Conversation-Id':'85', 'X-Message-Id':'89'
+            }}))
+          }
+        }""")
+        entry.fill("恢复原消息")
+        entry.press("Enter")
+        root.get_by_text("历史中的完整回答", exact=True).last.wait_for(timeout=23000)
+        assert len(stops) == 1 and len(confirmations) == 2
         assert not errors, errors
         print("PASS", width, "widget" if widget else "guide", "failure, stop, replay, confirm", flush=True)
     except Exception:

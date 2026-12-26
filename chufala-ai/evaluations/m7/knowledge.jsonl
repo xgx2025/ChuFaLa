@@ -1,0 +1,40 @@
+{"caseId":"K01","question":"请介绍杭州云舟馆的建筑特色？","expected":6,"split":"dev"}
+{"caseId":"K02","question":"杭州云舟馆建筑风格是什么？","expected":6,"split":"dev"}
+{"caseId":"K03","question":"杭州云舟馆的建筑有什么特色？","expected":6,"split":"dev"}
+{"caseId":"K04","question":"你能讲讲杭州云舟馆的建筑特色吗？","expected":6,"split":"holdout"}
+{"caseId":"K05","question":"杭州的云舟馆有哪些建筑特色","expected":6,"split":"dev"}
+{"caseId":"K06","question":"请问苏州云舟馆的建筑风格","expected":2,"split":"dev"}
+{"caseId":"K07","question":"查资料 苏州 云舟馆 建筑特色","expected":2,"split":"dev"}
+{"caseId":"K08","question":"讲讲苏州云舟馆的建筑有什么特色","expected":2,"split":"holdout"}
+{"caseId":"K09","question":"杭州云舟馆历史沿革","expected":3,"split":"dev"}
+{"caseId":"K10","question":"杭州云舟馆的由来","expected":3,"split":"dev"}
+{"caseId":"K11","question":"介绍一下杭州云舟馆的来历","expected":3,"split":"dev"}
+{"caseId":"K12","question":"查资料 杭州云舟馆历史","expected":3,"split":"holdout"}
+{"caseId":"K13","question":"苏州云舟馆的参观须知","expected":8,"split":"dev"}
+{"caseId":"K14","question":"苏州云舟馆参观礼仪有哪些","expected":8,"split":"dev"}
+{"caseId":"K15","question":"请问苏州云舟馆的无障碍设施","expected":9,"split":"dev"}
+{"caseId":"K16","question":"苏州云舟馆无障碍通道","expected":9,"split":"holdout"}
+{"caseId":"K17","question":"云舟馆建筑特色","expected":"missing","split":"dev"}
+{"caseId":"K18","question":"广州云舟馆历史","expected":"missing","split":"dev"}
+{"caseId":"K19","question":"查资料 杭州云舟馆考古","expected":"missing","split":"dev"}
+{"caseId":"K20","question":"苏杭云舟馆建筑风格","expected":"missing","split":"holdout"}
+{"caseId":"K21","question":"杭州苏州云舟馆历史","expected":"missing","split":"dev"}
+{"caseId":"K22","question":"杭州云舟馆和石砚园历史","expected":"missing","split":"dev"}
+{"caseId":"K23","question":"账号123杭州云舟馆历史","expected":"missing","split":"dev"}
+{"caseId":"K24","question":"云舟馆的无障碍设施","expected":"missing","split":"holdout"}
+{"caseId":"K25","question":"杭州石砚园参观礼仪","expected":"missing","split":"dev"}
+{"caseId":"K26","question":"查资料 杭州石砚园参观须知","expected":"missing","split":"dev"}
+{"caseId":"K27","question":"杭州石砚园的参观礼仪有哪些","expected":"missing","split":"dev"}
+{"caseId":"K28","question":"杭州石砚园的参观须知是什么","expected":"missing","split":"holdout"}
+{"caseId":"K29","question":"杭州云图馆历史","expected":"missing","split":"dev"}
+{"caseId":"K30","question":"查资料 杭州云图馆的来历","expected":"missing","split":"dev"}
+{"caseId":"K31","question":"讲讲杭州云图馆的历史沿革","expected":"missing","split":"dev"}
+{"caseId":"K32","question":"杭州云图馆的由来","expected":"missing","split":"holdout"}
+{"caseId":"K33","question":"杭州云舟馆的今日天气","expected":"live","split":"dev"}
+{"caseId":"K34","question":"查资料 杭州云舟馆的票价","expected":"live","split":"dev"}
+{"caseId":"K35","question":"杭州云舟馆建筑特色和今天的票价","expected":"live","split":"dev"}
+{"caseId":"K36","question":"苏州云舟馆有余票吗","expected":"live","split":"holdout"}
+{"caseId":"K37","question":"查资料 苏州云舟馆的订单","expected":"live","split":"dev"}
+{"caseId":"K38","question":"杭州云舟馆现在开放吗","expected":"live","split":"dev"}
+{"caseId":"K39","question":"苏州云舟馆无障碍通道和门票","expected":"live","split":"dev"}
+{"caseId":"K40","question":"杭州云舟馆附近酒店有房吗","expected":"live","split":"holdout"}

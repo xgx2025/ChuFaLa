@@ -13,6 +13,23 @@ import static org.mockito.Mockito.mock;
 
 class KnowledgeBoundaryTest {
     @Test
+    void weatherRequiresTheRequestedCityAndDay() {
+        var day = java.time.LocalDate.of(2030, 4, 1);
+        var evidence = new LiveEvidence("杭州明天会下雨吗？", false);
+        assertFalse(evidence.acceptsForecast("苏州", "2030-04-02", day));
+        assertFalse(evidence.acceptsForecast("杭州", "2030-04-01", day));
+        assertTrue(evidence.acceptsForecast("杭州市", "2030-04-02", day));
+        assertFalse(new LiveEvidence("天气怎么样？", false).acceptsForecast("苏州", "2030-04-01", day));
+        assertTrue(new LiveEvidence("天气怎么样？", false, true).acceptsForecast("苏州", "2030-04-01", day));
+        var dated = new LiveEvidence("苏州四月一日天气", false);
+        assertFalse(dated.acceptsForecast("杭州", "2030-04-01", day));
+        assertFalse(dated.acceptsForecast("苏州", "2030-04-02", day));
+        assertTrue(dated.acceptsForecast("苏州", "2030-04-01", day));
+        assertTrue(new LiveEvidence("杭州十二月三十一号的天气", false).acceptsForecast("杭州", "2030-12-31", day));
+        assertTrue(new LiveEvidence("杭州未来三天天气", false)
+                .acceptsForecast("杭州", "2030-04-03", day));
+    }
+    @Test
     void labDoesNotRequireMilvusOrEmbeddingProviderAtStartup() {
         try (var context = new AnnotationConfigApplicationContext()) {
             context.registerBean(AccessControl.class, () -> mock(AccessControl.class));

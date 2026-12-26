@@ -38,6 +38,8 @@ public class PythonChatEngine implements ChatEngine {
     private final ObjectMapper json;
     private final WebClient client;
     @Autowired
+    private PythonEndpoints endpoints;
+    @Autowired
     private TripAdjustments adjustments;
 
     public PythonChatEngine(ChatTools tools, ChatStreamManager streams,
@@ -77,6 +79,7 @@ public class PythonChatEngine implements ChatEngine {
         // Explicit, narrowly scoped command. Arbitrary model text cannot publish a proposal.
         int day = request.files().isEmpty() ? rainDay(request.question()) : 0;
         if (day > 0) {
+            AiEvents.record("model_skip", "chat", request.messageId(), 1, "route", "proposal");
             return Mono.fromCallable(() -> {
                 try {
                     var card = adjustments.propose(request.userId(), Long.parseLong(request.messageId()), request.selection(), day);
@@ -95,7 +98,8 @@ public class PythonChatEngine implements ChatEngine {
                     return Flux.error(error);
                 }
                 return run.attempt(2);
-            }));
+            }).onErrorResume(InvalidForecast.class, ignored -> Flux.empty()),
+                    () -> AiEvents.record("degraded", "chat", request.messageId(), 0, "reason", "unverified"));
         });
     }
 
@@ -111,9 +115,18 @@ public class PythonChatEngine implements ChatEngine {
     }
 
     private static final class ProviderFailure extends RuntimeException {}
+    private static final class InvalidForecast extends RuntimeException {}
     private static final class Unavailable extends RuntimeException {}
 
     private boolean transientError(Throwable error) {
+        if (error instanceof WebClientResponseException response && response.getStatusCode().value() == 503) {
+            try {
+                JsonNode body = json.readTree(response.getResponseBodyAsByteArray());
+                if (body != null && "not_configured".equals(body.path("error").asText())) return false;
+            } catch (java.io.IOException ignored) {
+                // 无结构化错误的网关 503 仍按暂时不可用处理。
+            }
+        }
         return error instanceof Unavailable || error instanceof WebClientRequestException
                 || error instanceof WebClientResponseException response
                 && Set.of(429, 502, 503, 504).contains(response.getStatusCode().value());
@@ -125,9 +138,34 @@ public class PythonChatEngine implements ChatEngine {
                            List<String> images, Collection<ChatTools.Definition> tools) {}
     private record Result(String messageId, int attempt, String grant, String toolCallId, String result) {}
 
-    private Mono<Void> signal(String path, Object body) {
-        return client.post().uri(path).bodyValue(body).retrieve().toBodilessEntity()
-                .timeout(Duration.ofSeconds(5)).then();
+    private WebClient bind(Request request, int number) {
+        if (endpoints == null || !endpoints.enabled()) return client;
+        try {
+            var owner = endpoints.choose(request.model());
+            AiEvents.record("owner", "chat", request.messageId(), number, "instance", owner.alias());
+            return client.mutate().baseUrl(owner.base() + "/internal/v1/chat")
+                    .defaultHeader(PythonEndpoints.HEADER, owner.boot()).build();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new CancellationException();
+        } catch (java.io.IOException unavailable) {
+            throw new Unavailable();
+        }
+    }
+
+    private Mono<Void> signal(WebClient bound, String path, Object body, Execution key) {
+        return bound.post().uri(path).bodyValue(body).retrieve().bodyToMono(JsonNode.class)
+                .timeout(Duration.ofSeconds(5))
+                .switchIfEmpty(Mono.error(new ProviderFailure()))
+                .doOnNext(reply -> {
+                    String expected = "/stop".equals(path) ? "stopped" : "accepted";
+                    if (!expected.equals(reply.path("status").asText())) throw new ProviderFailure();
+                    String state = reply.path("delivery").asText();
+                    AiEvents.record("signal", "chat", key.messageId(), key.attempt(), "stage", path,
+                            "status", Set.of("registered", "closed", "signalled").contains(state) ? state : expected);
+                })
+                .doOnError(error -> AiEvents.record("signal", "chat", key.messageId(), key.attempt(),
+                        "stage", path, "status", "unconfirmed")).then();
     }
 
     private final class Run {
@@ -141,8 +179,10 @@ public class PythonChatEngine implements ChatEngine {
 
         Run(Request request) {
             this.request = request;
+            var context = request.context();
             evidence = new LiveEvidence(request.question(), request.selection() != null
-                    && request.selection().planId() != null && !request.selection().planId().isEmpty());
+                    && request.selection().planId() != null && !request.selection().planId().isEmpty(),
+                    !context.history().isEmpty() || !context.tripContext().isBlank() || !request.files().isEmpty());
             for (var callback : tools.forMessage(request.messageId())) {
                 var definition = callback.definition();
                 functions.put(definition.name(), definition);
@@ -160,13 +200,16 @@ public class PythonChatEngine implements ChatEngine {
             return Flux.defer(() -> {
                 checkActive();
                 var key = new Execution(request.messageId(), number, UUID.randomUUID().toString());
-                var events = new Events(key);
+                WebClient bound = bind(request, number);
+                checkActive();
+                var events = new Events(key, bound);
                 var ctx = request.context();
                 var body = new Payload(key.messageId(), number, key.grant(), request.model(), request.deadlineMs(),
                         request.question(), ctx.tripContext(), ctx.summary(), ctx.history(),
                         request.files().stream().map(UploadedFile::getFileUrl).toList(), functions.values());
                 log.info("chat_run messageId={} attempt={} model={} promptVersion=chat-v2", key.messageId(), number, request.model());
-                return client.post().uri("/stream").accept(MediaType.APPLICATION_NDJSON).bodyValue(body)
+                AiEvents.record("attempt", "chat", key.messageId(), number, "route", request.model());
+                return bound.post().uri("/stream").accept(MediaType.APPLICATION_NDJSON).bodyValue(body)
                         .retrieve().bodyToFlux(JsonNode.class)
                         .publishOn(Schedulers.boundedElastic(), 8)
                         .concatMap(events::accept, 1)
@@ -175,7 +218,7 @@ public class PythonChatEngine implements ChatEngine {
                         .doOnError(e -> log.warn("chat_failure messageId={} attempt={} sequence={} reason={}",
                                 key.messageId(), number, events.sequence, e.getClass().getSimpleName()))
                         .doFinally(signal -> {
-                            if (!events.complete) signal("/stop", key).subscribe(null,
+                            if (!events.complete) signal(bound, "/stop", key, key).subscribe(null,
                                     e -> log.warn("停止信号未送达 messageId={} attempt={}", key.messageId(), number));
                         });
             }).subscribeOn(Schedulers.boundedElastic());
@@ -185,7 +228,9 @@ public class PythonChatEngine implements ChatEngine {
             private final Execution key;
             private int sequence;
             private volatile boolean complete;
-            Events(Execution key) { this.key = key; }
+            private boolean answered;
+            private final WebClient bound;
+            Events(Execution key, WebClient bound) { this.key = key; this.bound = bound; }
 
             Mono<String> accept(JsonNode event) {
                 if (!key.messageId().equals(event.path("messageId").textValue())
@@ -205,15 +250,18 @@ public class PythonChatEngine implements ChatEngine {
                                 || (output += payload.textValue().length()) > 32000) {
                             throw new IllegalStateException("回复内容无效");
                         }
+                        answered |= payload.textValue().codePoints().anyMatch(c ->
+                                !Character.isWhitespace(c) && !Character.isSpaceChar(c));
                         yield Mono.just(payload.textValue());
                     }
                     case "toolCall" -> {
                         started = true;
-                        yield invoke(payload, key);
+                        answered = false;
+                        yield invoke(payload, key, bound);
                     }
                     case "complete" -> {
                         checkActive();
-                        if (output == 0 || !"".equals(payload.textValue())) throw new IllegalStateException("无效终态");
+                        if (!answered || !"".equals(payload.textValue())) throw new IllegalStateException("无效终态");
                         complete = true;
                         yield Mono.empty();
                     }
@@ -224,7 +272,15 @@ public class PythonChatEngine implements ChatEngine {
             }
         }
 
-        Mono<String> invoke(JsonNode payload, Execution key) {
+        RuntimeException invalidArgument(Execution key, String name, String reason) {
+            AiEvents.record("tool", "chat", key.messageId(), key.attempt(), "tool", name,
+                    "index", calls.size(), "status", "rejected", "reason", reason);
+            // 仅在纯天气问题且尚未取得证据时由 Java 生成明确的降级提示。拒绝执行，也不重发。
+            if ("getCityForecast".equals(name) && evidence.needsForecast()) return new InvalidForecast();
+            return new IllegalArgumentException("工具参数无效");
+        }
+
+        Mono<String> invoke(JsonNode payload, Execution key, WebClient bound) {
             checkActive();
             conversations.requireConversationOwner(Long.valueOf(request.conversationId()), request.userId());
             String name = payload.path("name").asText();
@@ -242,26 +298,32 @@ public class PythonChatEngine implements ChatEngine {
                 var value = args.get(field);
                 if (spec.isMissingNode() || ("integer".equals(spec.path("type").asText())
                         ? !value.isInt() || value.intValue() <= 0 : !value.isTextual())) {
-                    throw new IllegalArgumentException("工具参数无效");
+                    throw invalidArgument(key, name, spec.isMissingNode() ? "unknown_field" : "invalid_type");
                 }
             }
             for (var required : definition.parameters().path("required")) {
-                if (!args.hasNonNull(required.asText())) throw new IllegalArgumentException("缺失工具参数");
+                if (!args.hasNonNull(required.asText())) throw invalidArgument(key, name, "missing_required");
             }
             var context = new ToolUserContext(request.userId(), request.messageId(), id, request.deadlineMs(), evidence);
             log.info("chat_tool messageId={} attempt={} tool={} count={}", key.messageId(), key.attempt(), name, calls.size());
             String value;
+            long startedAt = System.nanoTime();
+            String outcome = "failed";
             try {
                 value = callbacks.get(name).call(args, context);
+                outcome = "returned";
             } catch (com.hope.chufala.common.exception.ForbiddenException | SecurityException | CancellationException ex) {
                 throw ex;
             } catch (RuntimeException ex) {
                 log.warn("工具不可用 messageId={} tool={} reason={}", key.messageId(), name, ex.getClass().getSimpleName());
                 value = "{\"error\":\"tool_unavailable\"}";
+            } finally {
+                AiEvents.record("tool", "chat", key.messageId(), key.attempt(), "tool", name,
+                        "index", calls.size(), "status", outcome, "elapsedMs", (System.nanoTime() - startedAt) / 1_000_000);
             }
             checkActive();
-            return signal("/result", new Result(key.messageId(), key.attempt(), key.grant(), id,
-                    value == null ? "null" : value))
+            return signal(bound, "/result", new Result(key.messageId(), key.attempt(), key.grant(), id,
+                    value == null ? "null" : value), key)
                     .doOnError(e -> log.warn("chat_failure messageId={} attempt={} stage=tool_result",
                             key.messageId(), key.attempt())).thenReturn("");
         }

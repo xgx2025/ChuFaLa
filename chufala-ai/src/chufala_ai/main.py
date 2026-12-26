@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from typing import Annotated
 
 import httpx
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -21,6 +21,7 @@ from chufala_ai.models.deepseek import DeepSeek, SelectionFailure
 from chufala_ai.planning.proposal import Change, Proposal, propose
 from chufala_ai.planning.workflow import advance
 from chufala_ai.prompts import attractions_v1
+from chufala_ai.telemetry import event
 
 logger = logging.getLogger("uvicorn.error.selection")
 
@@ -32,6 +33,7 @@ class ChatStreamResponse(StreamingResponse):
 def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        app.state.boot = secrets.token_hex(16)
         async with httpx.AsyncClient(transport=transport, trust_env=False) as http:
             app.state.http = http
             app.state.guide = Guide.load(
@@ -68,22 +70,49 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             and secrets.compare_digest(auth.credentials.encode(), settings.service_token.encode())
         )
 
-    @app.post("/internal/v1/plans/propose", response_model=Proposal)
-    async def propose_change(
-        payload: Change,
+    def wrong_owner(owner: str | None) -> bool:
+        return settings.require_owner if owner is None else owner != app.state.boot
+
+    @app.get("/internal/v1/capabilities")
+    async def capabilities(
         auth: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
     ):
         if not authorized(auth):
             return JSONResponse({"error": "unauthorized"}, 401)
+        available = ["qwen", "propose"]
+        if settings.ready:
+            available.extend(["deepseek", "plan"])
+        if settings.doubao_key:
+            available.append("doubao")
+        return {
+            "protocol": 1,
+            "boot": app.state.boot,
+            "available": available,
+            "requireOwner": settings.require_owner,
+        }
+
+    @app.post("/internal/v1/plans/propose", response_model=Proposal)
+    async def propose_change(
+        payload: Change,
+        auth: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
+        owner: Annotated[str | None, Header(alias="X-AI-Owner")] = None,
+    ):
+        if not authorized(auth):
+            return JSONResponse({"error": "unauthorized"}, 401)
+        if wrong_owner(owner):
+            return JSONResponse({"error": "wrong_owner"}, 409)
         return propose(payload)
 
     @app.post("/internal/v1/plans/stop")
     async def stop(
         payload: Execution,
         auth: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
+        owner: Annotated[str | None, Header(alias="X-AI-Owner")] = None,
     ):
         if not authorized(auth) or not settings.ready:
             return JSONResponse({"error": "unauthorized"}, 401)
+        if wrong_owner(owner):
+            return JSONResponse({"error": "wrong_owner"}, 409)
         key = (payload.taskId, payload.attempt)
         # A stop may overtake the corresponding advance request.
         if key not in stopped:
@@ -91,7 +120,7 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             asyncio.get_running_loop().call_later(310, stopped.pop, key, None)
         if task := active.get(key):
             task.cancel()
-        return {"status": "stopped"}
+        return {"status": "stopped", "delivery": "signalled" if task else "registered"}
 
     @app.post(
         "/internal/v1/plans/advance",
@@ -101,11 +130,14 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
     async def run_step(
         payload: Advance,
         auth: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
+        owner: Annotated[str | None, Header(alias="X-AI-Owner")] = None,
     ):
         if app.state.model is None:
             return JSONResponse({"error": "not_configured"}, 503)
         if not authorized(auth):
             return JSONResponse({"error": "unauthorized"}, 401)
+        if wrong_owner(owner):
+            return JSONResponse({"error": "wrong_owner"}, 409)
         key = (payload.taskId, payload.attempt)
         if key in stopped or key in active:
             return JSONResponse({"error": "stopped" if key in stopped else "in_flight"}, 409)
@@ -129,6 +161,15 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             return JSONResponse({"error": failure}, 502)
         finally:
             active.pop(key, None)
+            event(
+                "node_end",
+                "plan",
+                payload.taskId,
+                payload.attempt,
+                step=payload.stepId,
+                reason=failure,
+                elapsedMs=int((time.monotonic() - started) * 1000),
+            )
             prompt = attractions_v1.VERSION if payload.stepId == "PlanItinerary" else "none"
             logger.info(
                 "taskId=%s attempt=%d step=%s elapsedMs=%d model=%s promptVersion=%s "
@@ -165,9 +206,12 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
     async def chat_stream(
         payload: Chat,
         auth: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
+        owner: Annotated[str | None, Header(alias="X-AI-Owner")] = None,
     ):
         if not authorized(auth):
             return JSONResponse({"error": "unauthorized"}, 401)
+        if wrong_owner(owner):
+            return JSONResponse({"error": "wrong_owner"}, 409)
         key = (payload.messageId, payload.attempt, payload.grant)
         if key in chats or key in closed or payload.deadlineMs <= time.time() * 1000:
             return JSONResponse({"error": "inactive"}, 409)
@@ -191,9 +235,12 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
     async def chat_result(
         payload: ToolResult,
         auth: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
+        owner: Annotated[str | None, Header(alias="X-AI-Owner")] = None,
     ):
         if not authorized(auth):
             return JSONResponse({"error": "unauthorized"}, 401)
+        if wrong_owner(owner):
+            return JSONResponse({"error": "wrong_owner"}, 409)
         session = chats.get((payload.messageId, payload.attempt, payload.grant))
         future = (
             session.pending.get(payload.toolCallId) if session and not session.stopped else None
@@ -207,14 +254,19 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
     async def stop_chat(
         payload: ChatExecution,
         auth: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
+        owner: Annotated[str | None, Header(alias="X-AI-Owner")] = None,
     ):
         if not authorized(auth):
             return JSONResponse({"error": "unauthorized"}, 401)
+        if wrong_owner(owner):
+            return JSONResponse({"error": "wrong_owner"}, 409)
         key = (payload.messageId, payload.attempt, payload.grant)
+        delivery = "closed" if key in closed else "registered"
         end(key)
         if session := chats.get(key):
             session.stop()
-        return {"status": "stopped"}
+            delivery = "signalled"
+        return {"status": "stopped", "delivery": delivery}
 
     return app
 

@@ -1,4 +1,4 @@
-"""Run the Java entry point against a loopback FastAPI instance and a fake provider."""
+"""Run Java against loopback FastAPI with fixtures, local Qwen or read-only knowledge."""
 
 import argparse
 import asyncio
@@ -9,6 +9,8 @@ import socket
 from collections import Counter
 from contextvars import ContextVar
 from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import httpx
 import uvicorn
@@ -16,6 +18,7 @@ from chat_fixture import chat_provider, chat_stream, verify_chat
 from fastapi import Request
 from fixtures import ROOT, SETTINGS, completion
 from test_knowledge import CATALOG, search
+from verify_knowledge import SearchOnly, configuration, write_cases
 
 from chufala_ai.main import create_app
 
@@ -43,6 +46,13 @@ async def provider(request: httpx.Request):
                 )
         return search(request)
     if (scenario := case.get()).startswith("chat:"):
+        if scenario == "chat:owner-probe":
+            from chat_fixture import completion as answer
+            from chat_fixture import tool
+
+            if json.loads(request.content)["messages"][-1]["role"] == "tool":
+                return answer("received")
+            return tool("lookup", {})
         return await chat_provider(request, scenario[5:])
     calls[scenario] += 1
     if scenario == "cancel":
@@ -53,7 +63,9 @@ async def provider(request: httpx.Request):
             cancelled.set()
         raise AssertionError("model did not stop")
     budget = 210000 + FAULTS.index(scenario) * 100 if scenario in FAULTS else None
-    return await completion(request, "hangzhou" if scenario == "PlanItinerary" else scenario, budget)
+    return await completion(
+        request, "hangzhou" if scenario == "PlanItinerary" else scenario, budget
+    )
 
 
 knowledge_off = os.getenv("CHUFALA_TEST_KNOWLEDGE_OFF") == "1"
@@ -61,6 +73,7 @@ app = create_app(
     replace(
         SETTINGS,
         doubao_key="mock-only",
+        require_owner=os.getenv("CHUFALA_TEST_REQUIRE_OWNER") == "1",
         knowledge_url="" if knowledge_off else "http://index.invalid",
         knowledge_catalog=CATALOG,
     ),
@@ -76,6 +89,10 @@ async def scenario_from_fixture(request: Request, call_next):
         if "messageId" in body:
             if request.url.path.endswith("/stop"):
                 chat_stops.add(body["grant"])
+            if request.url.path.endswith("/result") and body.get("toolCallId") == "stub":
+                from fastapi.responses import JSONResponse
+
+                return JSONResponse({"status": "accepted"})
             if body.get("question") == "停止":
                 chat_to_cancel.add(body["grant"])
             if "question" in body:
@@ -132,19 +149,40 @@ async def scenario_from_fixture(request: Request, call_next):
 @app.get("/test/started")
 async def wait_for_model():
     await asyncio.wait_for(started.wait(), 5)
+    if os.getenv("CHUFALA_TEST_REQUIRE_OWNER") == "1":
+        started.clear()
     return {"ready": True}
 
 
-async def run(offline: bool, workflow: bool, chat: bool) -> None:
+async def run(
+    offline: bool, workflow: bool, chat: bool, local_qwen: bool = False, knowledge: bool = False
+) -> None:
     if not all(os.environ.get(k) for k in ("CHUFALA_TEST_MYSQL_PORT", "CHUFALA_TEST_REDIS_PORT")):
         raise RuntimeError("replay requires isolated MySQL and Redis ports")
     mvn = shutil.which("mvn")
     if not mvn:
         raise RuntimeError("Maven required")
-    with socket.socket() as listener:
+    with socket.socket() as listener, TemporaryDirectory() as directory:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
-        server = uvicorn.Server(uvicorn.Config(app, access_log=False))
+        # The live smoke path cannot read cloud keys or use a remote model address.
+        target = create_app(replace(SETTINGS, model_key="", doubao_key="")) if local_qwen else app
+        suite = "ChatReplayIT" if chat else "WorkflowReplayIT"
+        java_env = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith(("AI_", "DEEPSEEK_", "DOUBAO_", "CHUFALA_TEST_REVIEWED_CASES"))
+        }
+        if knowledge:
+            settings = configuration()
+            target = create_app(settings, SearchOnly(settings.knowledge_url))
+            cases = Path(directory) / "reviewed.json"
+            write_cases(settings, cases)
+            java_env["CHUFALA_TEST_REVIEWED_CASES"] = str(cases)
+            suite = "ChatReplayIT#reviewedKnowledge"
+        if local_qwen:
+            suite = "ChatReplayIT#localTravelAnswer+weatherWithAndWithoutLocation"
+        server = uvicorn.Server(uvicorn.Config(target, access_log=False))
         service = asyncio.create_task(server.serve(sockets=[listener]))
         try:
             while not server.started:
@@ -156,11 +194,15 @@ async def run(offline: bool, workflow: bool, chat: bool) -> None:
                 "-B",
                 "--no-transfer-progress",
                 *(["-o"] if offline else []),
-                "-Dtest=ChatReplayIT" if chat else "-Dtest=WorkflowReplayIT",
+                f"-Dtest={suite}",
                 "-Dsurefire.failIfNoSpecifiedTests=false",
                 "test",
                 cwd=ROOT.parent / "chufala-backend",
-                env={**os.environ, "CHUFALA_TEST_AI_PORT": str(port)},
+                env={
+                    **java_env,
+                    "CHUFALA_TEST_AI_PORT": str(port),
+                    "CHUFALA_LOCAL_QWEN": "1" if local_qwen else "0",
+                },
             )
             if await process.wait() != 0:
                 raise SystemExit("Java replay failed")
@@ -203,6 +245,12 @@ if __name__ == "__main__":
     mode.add_argument(
         "--workflow", action="store_true", help="run planning with disposable MySQL and Redis"
     )
-    mode.add_argument("--chat", action="store_true", help="run chat with disposable MySQL and Redis")
+    mode.add_argument(
+        "--chat", action="store_true", help="run chat with disposable MySQL and Redis"
+    )
+    mode.add_argument("--local-qwen", action="store_true", help="real loopback Qwen, synthetic DB")
+    mode.add_argument(
+        "--knowledge", action="store_true", help="read-only Milvus, disposable MySQL and Redis"
+    )
     args = parser.parse_args()
-    asyncio.run(run(args.offline, args.workflow, args.chat))
+    asyncio.run(run(args.offline, args.workflow, args.chat, args.local_qwen, args.knowledge))

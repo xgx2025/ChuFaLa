@@ -74,7 +74,7 @@ async def routes(req: Advance, model: DeepSeek, usage: Usage) -> TimedRoutes:
         ],
     )
     check_deadline(req)
-    result = await select_attractions(selection, model, usage)
+    result = await select_attractions(selection, model, usage, req.attempt)
     return arrange(req, result.schedules)
 
 

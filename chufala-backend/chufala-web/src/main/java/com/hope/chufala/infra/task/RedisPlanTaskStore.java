@@ -127,6 +127,24 @@ public class RedisPlanTaskStore {
             if now[1]*1000 + math.floor(now[2]/1000) >= tonumber(field('createdAt')) + 300000 then return 0 end
             """;
     private static final DefaultRedisScript<Long> CHECK = script(RUNNING + "return 1");
+    private static final DefaultRedisScript<String> BIND = new DefaultRedisScript<>(OWNER + """
+            if not owns() or field('status') ~= 'PROCESSING' or field('saving') then return nil end
+            local name = 'pythonOwner:' .. ARGV[3]
+            redis.call('HSETNX', KEYS[1], name, ARGV[5])
+            return field(name)
+            """, String.class);
+
+    /** 只保存别名和进程标识。取消后保留原批次绑定供任一 Java 实例发送停止信号。 */
+    public String bindPython(PlanExecution run, String candidate) {
+        String value = redisTemplate.execute(BIND, List.of(key(run.id())), workerId,
+                run.userId().toString(), Integer.toString(run.attempt()), run.step(), candidate);
+        if (value == null) throw new CancellationException("执行批次不可绑定");
+        return value;
+    }
+
+    public String pythonOwner(PlanExecution run) {
+        return (String) redisTemplate.opsForHash().get(key(run.id()), "pythonOwner:" + run.attempt());
+    }
     private static final DefaultRedisScript<Long> STAGE_SCRIPT = script(RUNNING + """
             local prefix = 'stage:' .. ARGV[5] .. ':'
             if ARGV[12] ~= '' then

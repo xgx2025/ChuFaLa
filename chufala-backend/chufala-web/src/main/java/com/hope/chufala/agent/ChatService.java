@@ -96,6 +96,7 @@ public class ChatService {
 
         for (var file : files) attachmentService.saveAttachmentInfo(messageId, file);
         String assistantMessageId = aiConversationService.createAssistantMessageDraft(conversationId);
+        AiEvents.record("accepted", "chat", assistantMessageId, 1, "route", model);
         SseEmitter emitter;
         Flux<String> output;
         try {
@@ -104,6 +105,7 @@ public class ChatService {
             chatStreamManager.create(assistantMessageId, userId, conversationId);
             emitter = chatStreamManager.subscribe(assistantMessageId, null);
         } catch (RuntimeException ex) {
+            AiEvents.record("terminal", "chat", assistantMessageId, 1, "status", "failed", "stage", "start");
             aiConversationService.updateAssistantMessageContent(assistantMessageId, "", false);
             throw ex;
         }
@@ -156,6 +158,8 @@ public class ChatService {
                 .doOnNext(content -> {
                     if (contentBuilder.length() + content.length() > 32000) throw new IllegalStateException("回复超长");
                     if (firstOutput.compareAndSet(true, false)) {
+                        AiEvents.record("first", "chat", assistantMessageId, 0,
+                                "elapsedMs", System.currentTimeMillis() - startedAt);
                         log.info("聊天首段输出 messageId={}, elapsedMs={}",
                                 assistantMessageId, System.currentTimeMillis() - startedAt);
                     }
@@ -171,7 +175,11 @@ public class ChatService {
                     try {
                         if (cancelled) aiConversationService.cancelAssistantMessage(assistantMessageId, contentBuilder.toString());
                         else aiConversationService.updateAssistantMessageContent(assistantMessageId, contentBuilder.toString(), false);
+                        AiEvents.record("terminal", "chat", assistantMessageId, 0,
+                                "status", cancelled ? "cancelled" : "failed", "reason", error.getClass().getSimpleName(),
+                                "elapsedMs", System.currentTimeMillis() - startedAt);
                     } catch (RuntimeException saveError) {
+                        AiEvents.record("save_error", "chat", assistantMessageId, 0);
                         log.error("保存聊天部分回复失败，messageId={}", assistantMessageId);
                     }
                     try {
@@ -185,6 +193,7 @@ public class ChatService {
                         aiConversationService.updateAssistantMessageContent(assistantMessageId,
                                 contentBuilder.toString(), true);
                     } catch (RuntimeException e) {
+                        AiEvents.record("save_error", "chat", assistantMessageId, 0);
                         log.error("保存聊天回复失败，messageId={}", assistantMessageId);
                         try {
                             chatStreamManager.publish(assistantMessageId, "failed", "保存回复失败，请稍后重试");
@@ -193,6 +202,8 @@ public class ChatService {
                         }
                         return;
                     }
+                    AiEvents.record("terminal", "chat", assistantMessageId, 0,
+                            "status", "complete", "elapsedMs", System.currentTimeMillis() - startedAt);
                     log.info("聊天生成完成 messageId={}, elapsedMs={}",
                             assistantMessageId, System.currentTimeMillis() - startedAt);
                     try {

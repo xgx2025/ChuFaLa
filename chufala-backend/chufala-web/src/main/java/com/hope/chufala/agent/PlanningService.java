@@ -23,10 +23,12 @@ public class PlanningService {
     public String submit(Long userId, UserPlanDTO request) {
         request.validate();
         String id = tasks.submitTask(userId, request);
+        AiEvents.record("accepted", "plan", id, 1, "route", "python-v2");
         try {
             engine.planTravel(new PlanExecution(id, userId, 1, PlanStep.FetchCandidates.name()));
             return id;
         } catch (RejectedExecutionException ex) {
+            AiEvents.record("terminal", "plan", id, 1, "status", "failed", "stage", "queue");
             tasks.removeTask(id);
             throw ex;
         }
@@ -35,6 +37,8 @@ public class PlanningService {
     public String cancel(Long userId, String id) {
         if (tasks.cancel(id, userId)) {
             var cancelled = tasks.getTask(id);
+            AiEvents.record("terminal", "plan", id, cancelled == null ? 0 : cancelled.getAttempt(),
+                    "status", "cancelled");
             if (cancelled != null) engine.stop(cancelled);
             progress.advanced(id);
             return null;

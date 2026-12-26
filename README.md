@@ -153,6 +153,8 @@ openssl pkey -in qweather-private.pem -pubout -out qweather-public.pem
 
 `AI_CHAT_ORDER_TOOLS_ENABLED=false` 并重启 Java 可关闭新回复的本人订单查询和报价准备，已有卡片仍可独立确认。升级时移除旧引擎、账号和比例配置。旧工作流只由匹配的兼容服务完成，见 [M7 兼容与回退](chufala-backend/M7.md)。
 
+默认使用一个 Python 进程。需要多进程时，Java 可用 `AI_INTERNAL_ENDPOINTS` 指定独立地址，池内各 Python 进程设置 `AI_REQUIRE_OWNER=true`。配置示例、回传与停止规则见 [Python 进程绑定](chufala-ai/README.md#多进程配置)，跨端复验与限制见 [M7 巩固验收记录](chufala-backend/M7_STABILIZATION.md)。
+
 ### 可选景点资料和长期偏好
 
 - 旅行顾问和浮窗均可输入“查资料 杭州雷峰塔历史”。按[知识库说明](chufala-ai/README.md#可选的景点资料)配置审核清单和 Milvus 后，可查历史沿革、建筑特色、参观礼仪和无障碍设施。需要自行提供可靠资料。实时天气、价格、余房和本人订单使用业务工具。

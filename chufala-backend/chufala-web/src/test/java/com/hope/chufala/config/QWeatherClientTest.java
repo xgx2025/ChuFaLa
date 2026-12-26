@@ -91,8 +91,9 @@ class QWeatherClientTest {
         assertEquals(2, updates.get(0).getDay());
         assertEquals("-1.3～8℃", updates.get(0).getTemperature());
         assertEquals("和风天气", updates.get(0).getWeatherSource());
-        var evidence = new LiveEvidence("天气", false);
         var tools = new LiveTravelTools(weather, null);
+        assertTrue(tools.getCityForecast("张家界", new LiveEvidence("天气", false)).isEmpty());
+        var evidence = new LiveEvidence("张家界2030-04-02天气", false);
         var result = tools.getCityForecast("张家界", evidence);
         evidence.observe("getCityForecast", json.writeValueAsString(result));
         assertEquals("晴", result.get(0).daytime());

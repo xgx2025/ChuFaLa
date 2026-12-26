@@ -6,9 +6,9 @@ from chufala_ai.prompts import attractions_v1
 
 
 async def select_attractions(
-    request: SelectionRequest, model: DeepSeek, usage: Usage
+    request: SelectionRequest, model: DeepSeek, usage: Usage, attempt: int
 ) -> SelectionResponse:
-    raw = await model.generate(request, usage)
+    raw = await model.generate(request, usage, attempt)
     try:
         selection = Selection.model_validate_json(raw)
     except ValidationError as exc:

@@ -44,6 +44,8 @@ def test_proposal_scope_and_auth():
         path = "/internal/v1/plans/propose"
         body = change().model_dump()
         assert client.post(path, json=body).status_code == 401
+        wrong = client.post(path, json=body, headers={**AUTH, "X-AI-Owner": "previous"})
+        assert wrong.status_code == 409 and wrong.json()["error"] == "wrong_owner"
         for day in (0, 15, "2", True, 1.5):
             assert client.post(path, json={**body, "day": day}, headers=AUTH).status_code == 422
         for day in (1, 3, 14):

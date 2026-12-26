@@ -47,18 +47,28 @@ export function useChatReply(key: string, scroll: () => void) {
       sessionStorage.setItem(key, JSON.stringify({ conversationId, messageId, position: next }))
     }
     checkpoint(position)
+    const history = async () => {
+      const result = await getChatMessagesService(conversationId)
+      const saved = result.data?.find((item: HistoryMessage) => item.id === messageId)
+      if (!saved) return
+      return {
+        content: saved.content, generationStatus: saved.generationStatus,
+        proposal: parseProposal(saved.proposal),
+        drafts: saved.drafts ? restoreDrafts(saved.drafts) : undefined
+      }
+    }
     try {
-      await streamReply(messageId, response, reply, scroll, controller.signal, position, checkpoint)
+      await streamReply(messageId, response, reply, scroll, controller.signal, position, checkpoint, history)
       if (!controller.signal.aborted) sessionStorage.removeItem(key)
     } catch (error) {
       if (controller.signal.aborted) return
       const unavailable = error instanceof Error && /\((400|401|403|404|410)\)/.test(error.message)
       if (unavailable) sessionStorage.removeItem(key)
       try {
-        const result = await getChatMessagesService(conversationId)
-        const saved = result.data?.find((item: HistoryMessage) => item.id === messageId)
-        if (saved?.proposal) reply.proposal = parseProposal(saved.proposal)
-        if (saved?.drafts) reply.drafts = restoreDrafts(saved.drafts)
+        const saved = await history()
+        if (controller.signal.aborted) return
+        if (saved?.proposal) reply.proposal = saved.proposal
+        if (saved?.drafts) reply.drafts = saved.drafts
         if (saved?.generationStatus && saved.generationStatus !== 'GENERATING') {
           reply.content = saved.content || reply.content
           reply.generationStatus = saved.generationStatus

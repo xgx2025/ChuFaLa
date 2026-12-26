@@ -146,12 +146,13 @@ export async function followChatStream(
           handlers.onCursor?.(cursor)
         }
         return event === 'complete' || event === 'failed' || event === 'cancelled'
-      })
+      }, signal)
       if (terminal) return
     } catch (error) {
       if (signal?.aborted) return
       if (response && [400, 401, 403, 404, 410, 429, 503].includes(response.status)) throw error
     }
+    if (signal?.aborted) return
     response = null
     retries = previous === cursor ? retries + 1 : 0
     if (retries > 6) throw new Error('聊天连接反复中断')
@@ -163,8 +164,36 @@ export async function followChatStream(
 export async function streamReply(
   messageId: string, response: Response | null, reply: AssistantReply,
   scroll: () => void, signal: AbortSignal,
-  position?: ChatPosition, remember?: (next: ChatPosition) => void
+  position?: ChatPosition, remember?: (next: ChatPosition) => void,
+  history?: () => Promise<AssistantReply | undefined>, idleMs = 15000
 ) {
+  // 落库与发布不是同一个事务。长时间收不到新帧时，只核对原消息，不重新发送问题。
+  const subscription = new AbortController()
+  const detach = () => subscription.abort()
+  signal.addEventListener('abort', detach, { once: true })
+  if (signal.aborted) detach()
+  let check: ReturnType<typeof setTimeout> | undefined
+  let version = 0
+  const schedule = () => {
+    clearTimeout(check)
+    if (!history || subscription.signal.aborted) return
+    const current = ++version
+    check = setTimeout(async () => {
+      const saved = await history().catch(() => undefined)
+      if (subscription.signal.aborted || current !== version || reply.generationStatus !== 'GENERATING') return
+      if (!saved?.generationStatus || saved.generationStatus === 'GENERATING') {
+        schedule()
+        return
+      }
+      reply.content = saved.content || reply.content
+      reply.generationStatus = saved.generationStatus
+      if (saved.drafts) reply.drafts = saved.drafts
+      if (saved.proposal) reply.proposal = saved.proposal
+      if (saved.generationStatus === 'FAILED') reply.notice = '回复中断，请稍后重试'
+      detach()
+      scroll()
+    }, idleMs)
+  }
   const savedText = response ? '' : reply.content
   // Java persists the text before publishing a delta. Reuse only the prefix consumed by this tab.
   const resume = position && /^\d+$/.test(position.cursor) && Number.isSafeInteger(position.characters)
@@ -174,15 +203,19 @@ export async function streamReply(
   const flush = () => {
     clearTimeout(timer)
     timer = undefined
-    if (signal.aborted) return
+    if (subscription.signal.aborted) return
     reply.content = savedText?.startsWith(text) ? savedText : text
     scroll()
   }
   reply.generationStatus = 'GENERATING'
+  schedule()
   try {
     await followChatStream(messageId, response, {
-      signal,
-      onCursor(cursor) { remember?.({ cursor, characters: text.length }) },
+      signal: subscription.signal,
+      onCursor(cursor) {
+        remember?.({ cursor, characters: text.length })
+        schedule()
+      },
       onEvent(event, data) {
         if (event === 'ready') return
         if (event === 'delta') {
@@ -210,5 +243,8 @@ export async function streamReply(
     }, resume?.cursor)
   } finally {
     flush()
+    clearTimeout(check)
+    signal.removeEventListener('abort', detach)
+    detach()
   }
 }

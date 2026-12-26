@@ -120,6 +120,8 @@ ai:
     order-tools-enabled: ${AI_CHAT_ORDER_TOOLS_ENABLED:true}
   internal:
     url: ${AI_INTERNAL_URL:http://127.0.0.1:8010}
+    # 留空使用单实例。多实例示例 a=http://127.0.0.1:8011,b=http://127.0.0.1:8012
+    endpoints: ${AI_INTERNAL_ENDPOINTS:}
     token: ${AI_INTERNAL_TOKEN:}
 
 logging:

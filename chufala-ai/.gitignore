@@ -3,3 +3,5 @@ __pycache__/
 .ruff_cache/
 .pytest_cache/
 *.egg-info/
+# 正式审核清单与逐条核验记录仅保留在本地。
+/.local/knowledge/
