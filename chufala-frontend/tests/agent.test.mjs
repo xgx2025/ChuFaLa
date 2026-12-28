@@ -16,6 +16,9 @@ after(() => vite.close())
 setActivePinia(createPinia())
 const { readSse } = await vite.ssrLoadModule('/src/utils/sse.ts')
 const { parseProposal, restoreDrafts, streamReply, followChatStream } = await vite.ssrLoadModule('/src/utils/chatStream.ts')
+const { parseProgress, progressRows } = await vite.ssrLoadModule('/src/utils/chatProgress.ts')
+const { completedPhotos, historyPhotos, parsePhotos } = await vite.ssrLoadModule('/src/utils/chatPhotos.ts')
+const { renderChatMarkdown } = await vite.ssrLoadModule('/src/utils/chatMarkdown.ts')
 const { lastTravelDate, validatePlan, budgetLabel, budgetComparison } = await vite.ssrLoadModule('/src/utils/plan.ts')
 const { budgetUsage, costRows, money, percent } = await vite.ssrLoadModule('/src/utils/budget.ts')
 const { useRouteDraft, validMinutes, stayTime } = await vite.ssrLoadModule('/src/utils/routeDraft.ts')
@@ -79,6 +82,113 @@ function fragmented(raw) {
     }
   }))
 }
+
+const step = (kind, state = 'DONE') => ({ kind, state })
+const snapshot = (...steps) => ({ conversationId: '31', messageId: '9007199254740993', steps })
+
+const photo = { name: '天子山', url: 'https://chufala.oss-cn-shenzhen.aliyuncs.com/00000000-0000-4000-8000-000000000001.jpg' }
+test('配图只接受平台 HTTPS 对象，去重并排除额外参数、用户上传和不匹配的历史', async () => {
+  const { url } = photo
+  for (const invalid of [url.replace('https:', 'http:'), url.replace('.com/', '.com.evil/'),
+    url.replace('.com/', '.com:443/'), url.replace('.com/', '.com@evil/'), url.replace('.com/', '.com/../'),
+    url + '?sign=test', url + '#x', url + '\n', url.replace('.jpg', '.svg'), 'file:///a.jpg',
+    'javascript:alert(1)', '//127.0.0.1/a.jpg', 'data:image/svg+xml,test', null]) {
+    assert.equal(parsePhotos([{ ...photo, url: invalid }]), undefined, String(invalid))
+  }
+  const eight = Array.from({ length: 8 }, (_, i) => ({ name: '景点' + i, url: url.replace('1.jpg', i + '.jpg') }))
+  assert.deepEqual(parsePhotos(eight), eight)
+  assert.equal(parsePhotos([...eight, photo]), undefined)
+  assert.deepEqual(parsePhotos([{ ...photo, extra: 'private' }, photo, null]), [photo])
+  const row = { id: '21', conversationId: '31', role: 'assistant', generationStatus: 'COMPLETED', photos: [photo] }
+  assert.deepEqual(historyPhotos(row, '31'), [photo])
+  assert.equal(historyPhotos(row, '32'), undefined)
+  assert.equal(historyPhotos({ ...row, role: 'user' }, '31'), undefined)
+  assert.equal(historyPhotos({ ...row, generationStatus: 'CANCELLED' }, '31'), undefined)
+})
+
+test('只在对应消息完成时接收配图，正文、异会话和中断事件均无效', async () => {
+  const data = JSON.stringify({ ...snapshot(), photos: [photo] })
+  const { messageId, conversationId } = snapshot()
+  assert.equal(completedPhotos(data, conversationId, '123'), undefined)
+  assert.equal(completedPhotos(data, '99', messageId), undefined)
+  assert.equal(completedPhotos('{', conversationId, messageId), undefined)
+  for (const event of ['complete', 'failed', 'cancelled']) {
+    const reply = { content: '', conversationId }
+    await streamReply(messageId, fragmented(frame(1, 'delta', data) + frame(2, event, data) + frame(3, 'complete', data)),
+      reply, () => {}, new AbortController().signal)
+    assert.equal(reply.content, data)
+    assert.deepEqual(reply.photos, event === 'complete' ? [photo] : undefined)
+  }
+  const reply = { content: '', conversationId }
+  await streamReply(messageId, fragmented(frame(1, 'delta', data) + frame(2, 'complete', '')),
+    reply, () => {}, new AbortController().signal)
+  assert.equal(reply.photos, undefined)
+})
+
+test('Markdown 不发起图片请求，隐藏图址表格，保留引用和普通链接', () => {
+  for (const content of ['![风景](' + photo.url + ')', '[风景](' + photo.url + ')', photo.url,
+    '![风景][pic]\n\n[pic]: ' + photo.url, '<img src="https://tracker.invalid/x" onerror="alert(1)">',
+    '<iframe src="https://tracker.invalid/x"></iframe>', '![风景](data:image/png;base64,AAAA)',
+    '[链接](javascript:alert%281%29)', '[链接](//tracker.invalid/x)', '[链接](https://user@tracker.invalid)']) {
+    assert.doesNotMatch(renderChatMarkdown(content, false), /<(?:img|iframe|a\s)|aliyuncs/i)
+  }
+  const table = '| 景点 | 图片地址 |\n|---|---|\n| 天子山 | ' + photo.url + ' |\n'
+  assert.match(renderChatMarkdown(table, false), /天子山/)
+  assert.doesNotMatch(renderChatMarkdown('天子山\n（hasPhoto：有配图）\n\n袁家界 (hasPhoto: true)', false), /hasPhoto|有配图|true/)
+  assert.doesNotMatch(renderChatMarkdown('天子山\n（hasPhoto：有配', true), /hasPhoto/)
+  assert.doesNotMatch(renderChatMarkdown(table, false), /table|aliyuncs/)
+  assert.doesNotMatch(renderChatMarkdown('景点图片：' + photo.url + '。', false), /aliyuncs/)
+  assert.doesNotMatch(renderChatMarkdown('~~~\n' + photo.url + '\n~~~', false), /aliyuncs/)
+  assert.match(renderChatMarkdown('| 景点 | 图片来源 |\n|---|---|\n| 天子山 | [出处](https://guide.example.org) |', false), /<a href=/)
+  assert.doesNotMatch(renderChatMarkdown('看图 ' + photo.url.slice(0, -4), true), /aliyuncs/)
+  assert.match(renderChatMarkdown('资料来源 [导览](https://guide.example.org/page)', false), /href="https:\/\/guide.example.org\/page" rel="noopener noreferrer nofollow"/)
+  assert.match(renderChatMarkdown('| 城市 | 预算 |\n|---|---|\n| 杭州 | 100元 |', false), /<table>/)
+})
+const frame = (id, name, text) => `id:${id}\nevent:${name}\ndata:${JSON.stringify(text)}\n\n`
+
+test('进度只接受本会话本消息的已知动作，去掉额外字段，忽略回退和未编号事件', async () => {
+  const done = step('KNOWLEDGE')
+  const valid = snapshot(done)
+  const parse = (raw, previous) => parseProgress(raw, '31', valid.messageId, previous)
+  for (const raw of [null, '{', snapshot(), snapshot(null), snapshot(step('constructor')), snapshot(step('internal')),
+    snapshot(step('ROOMS', 'invalid')), snapshot(...Array(9).fill(done)), snapshot(step('WEATHER', 'RUNNING'), done),
+    { ...valid, messageId: '9007199254740992' }, { ...valid, conversationId: '32' }]) assert.equal(parse(raw), undefined)
+  assert.equal(parse(snapshot(step('KNOWLEDGE', 'RUNNING')), [done]), undefined)
+  assert.equal(parse(snapshot(step('QUOTE')), [done]), undefined)
+  assert.equal(parse(valid, [done, done]), undefined)
+  assert.deepEqual(parse(snapshot({ ...done, arguments: 'secret' })), [done])
+  const reply = { conversationId: '31', content: '' }
+  await streamReply(valid.messageId, fragmented('event:progress\ndata:' + JSON.stringify(valid) + '\n\n' +
+    frame(999, 'progress', { ...valid, conversationId: '32' }) + frame(2, 'delta', JSON.stringify(valid)) +
+    frame(3, 'complete', '')), reply, () => {}, new AbortController().signal)
+  assert.equal(reply.progress, undefined)
+  assert.equal(reply.content, JSON.stringify(valid))
+})
+
+test('进度续传按快照覆盖，重复及逆序不重复计数，失败与停止保留未完成状态', async t => {
+  const searching = step('ATTRACTIONS', 'RUNNING')
+  const found = step('ATTRACTIONS')
+  const weather = step('WEATHER', 'RUNNING')
+  const event = (id, ...steps) => frame(id, 'progress', JSON.stringify(snapshot(...steps)))
+  const reply = { conversationId: '31', content: '' }
+  const first = event(1, searching) + event(2, found) + frame(3, 'delta', '甲') + event(4, found, searching)
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(options.headers['Last-Event-ID'], '4')
+    assert.deepEqual(reply.progress, [found, searching])
+    return fragmented(first + event(5, found, found) + event(6, found, found, weather) +
+      event(7, searching) + frame(8, 'cancelled', '') + frame(9, 'complete', ''))
+  })
+  await streamReply(snapshot().messageId, fragmented(first), reply, () => {}, new AbortController().signal)
+  assert.equal(reply.content, '甲')
+  assert.equal(reply.generationStatus, 'CANCELLED')
+  assert.deepEqual(progressRows(reply.progress).map(r => r.label), ['已查询景点 2 次', '查询天气'])
+  const history = { conversationId: '31', progress: [found, found, weather] }
+  await streamReply(snapshot().messageId, fragmented(event(1, searching) + frame(2, 'failed', 'internal')),
+    history, () => {}, new AbortController().signal)
+  assert.deepEqual(history.progress, [found, found, weather])
+  assert.equal(history.generationStatus, 'FAILED')
+  assert.doesNotMatch(history.notice, /internal/)
+})
 
 test('逐字节读取规划快照和 Java 完成结果，保留雪花 ID 及日期', async () => {
   const events = []

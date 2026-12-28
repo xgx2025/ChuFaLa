@@ -43,7 +43,11 @@ public class TravelItineraryVO implements Serializable {
 
     public record PlanningInfo(String workflow, String model, String prompt, List<String> preferences,
                                TripConstraints constraints, List<Integer> repairs, List<String> notes,
-                               List<Range> ranges) implements Serializable {}
+                               List<Range> ranges) implements Serializable {
+        public boolean supportsSchedule() {
+            return constraints != null && ("python-v2".equals(workflow) || "budget-lg-v1".equals(workflow));
+        }
+    }
     public record Range(String category, int low, int high, String source) implements Serializable {}
 
     public TravelItineraryVO(List<DailyScheduleVO> dailySchedules, BudgetSummaryVO budgetSummary) {

@@ -182,6 +182,26 @@ class WorkflowReplayIT extends HangzhouFixture {
     }
 
     @Test
+    void v2SavesCheaperHotelWithoutWaitingForAChoice() throws Exception {
+        var fixture = new BudgetFixture();
+        when(attractions.queryAttractionByCity("杭州")).thenReturn(fixture.places);
+        when(hotels.findTripRooms(any())).thenReturn(fixture.hotels);
+        when(maps.getWeather("杭州")).thenReturn("{}");
+        mvc.perform(post("/agent/plan").contentType(MediaType.APPLICATION_JSON)
+                .content(json.writer().without(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+                        .writeValueAsBytes(fixture.plan))).andExpect(status().isOk());
+        var run = queue.remove();
+        worker.planTravel(run);
+        var saved = database.findByTaskId(run.id(), user);
+        assertNotNull(saved, tasks.getReplayState(run.id()).failureMessage());
+        assertEquals(1, database.queryHistory(user).size());
+        assertEquals(990d, saved.getBudgetSummary().getTotal());
+        assertTrue(saved.getBudgetSummary().isHotelAdjusted());
+        assertEquals(202L, saved.getDailySchedules().get(0).getRecommendHotels().get(0).getId());
+        assertEquals(1, stream(run.id(), 0).lines().filter("event:complete"::equals).count());
+    }
+
+    @Test
     void timedPlanThroughEntry() throws Exception {
         var rooms = hotels.findHotelSimpleByCity("杭州");
         when(hotels.findTripRooms(any())).thenReturn(rooms);

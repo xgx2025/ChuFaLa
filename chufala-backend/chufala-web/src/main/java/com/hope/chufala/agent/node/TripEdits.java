@@ -77,7 +77,7 @@ public class TripEdits {
         if (!Objects.equals(trip.getVersion(), edit.baseVersion())) throw new TripAdjustments.Conflict();
         var info = trip.getPlanning();
         var days = trip.getDailySchedules();
-        if (info == null || !"python-v2".equals(info.workflow()) || info.constraints() == null
+        if (info == null || !info.supportsSchedule()
                 || trip.getBudgetSummary() == null || trip.getBudgetSummary().getBreakdown() == null
                 || days == null || edit.days() == null || days.size() != edit.days().size()
                 || !Objects.equals(trip.getDayNum(), days.size()) || edit.lockedIds() == null)

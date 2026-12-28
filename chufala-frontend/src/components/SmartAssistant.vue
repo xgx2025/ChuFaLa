@@ -11,18 +11,13 @@
           <span class="close-btn" @click="toggleChat">×</span>
         </div>
         <div class="chat-messages" ref="messagesContainer">
-          <div v-for="(msg, index) in messages" :key="index" :class="['message', msg.type]">
-            <div 
-              v-if="msg.type === 'assistant'" 
-              class="message-content markdown-body" 
-              :class="{ 'streaming-cursor': isStreaming && index === messages.length - 1 }"
-              v-html="renderMarkdown(msg.content)"
-            ></div>
+          <div v-for="(msg, index) in messages" :key="msg.id ?? index" :class="['message', msg.type]">
+            <ReplyProgress v-if="msg.type === 'assistant'" :reply="msg" :active="msg.id === active"
+              :sending="isTyping && index === messages.length - 1" @expand="keepReplyVisible(index)" />
+            <ReplyBody v-if="msg.type === 'assistant'" :reply="msg" class="message-content"
+              :class="{ 'streaming-cursor': msg.content && msg.id === active && !msg.connection }" />
             <div v-else class="message-content">{{ msg.content }}</div>
             <ReplyDetails v-if="msg.type === 'assistant'" :reply="msg" :active="msg.id === active ? active : undefined" />
-          </div>
-          <div v-if="isTyping" class="message assistant typing">
-            <span></span><span></span><span></span>
           </div>
         </div>
         
@@ -70,34 +65,14 @@
 
 <script setup lang="ts">
 import { ref, nextTick, onMounted, watch } from 'vue';
-import MarkdownIt from 'markdown-it';
-import DOMPurify from 'dompurify';
+import ReplyBody from '@/components/ReplyBody.vue'
 import { getChatMessagesService, sendChatStream } from '@/api/agent';
 import ReplyDetails from '@/components/ReplyDetails.vue';
-import { useChatReply } from '@/utils/useChatReply';
+import ReplyProgress from '@/components/ReplyProgress.vue';
+import { restoreReply, useChatReply, type HistoryMessage } from '@/utils/useChatReply';
+import { useUserInfoStore } from '@/stores/userInfo'
 import { activeTrip } from '@/utils/activeTrip';
-import { parseProposal, restoreDrafts, type AssistantReply } from '@/utils/chatStream';
-
-const md = new MarkdownIt({
-  html: true,
-  linkify: true,
-  typographer: true,
-  breaks: true
-});
-
-const renderMarkdown = (content: string) => {
-  if (!content) return '';
-  
-  // 优化：自动补全未闭合的代码块，防止流式输出时样式错乱
-  let processedContent = content;
-  const codeBlockCount = (content.match(/```/g) || []).length;
-  if (codeBlockCount % 2 !== 0) {
-    processedContent += '\n```';
-  }
-  
-  const html = md.render(processedContent);
-  return DOMPurify.sanitize(html);
-};
+import type { AssistantReply } from '@/utils/chatStream';
 
 const referenceTrip = ref(false);
 watch(() => activeTrip.value?.planId, () => { referenceTrip.value = false });
@@ -136,9 +111,16 @@ const scrollToBottom = () => {
   });
 };
 
+function keepReplyVisible(index: number) {
+  const body = messagesContainer.value
+  if (index === messages.value.length - 1 && body && body.scrollHeight - body.scrollTop - body.clientHeight <= 32) {
+    scrollToBottom()
+  }
+}
+
 const conversationId = ref<string | null>(null);
 
-const { active, savedSession, consume } = useChatReply('chufala:widget-chat-task', scrollToBottom);
+const { active, savedSession, consume } = useChatReply('chufala:widget-chat-task:' + useUserInfoStore().info.id, scrollToBottom);
 
 const processMessage = async (text: string) => {
   if (isTyping.value || isStreaming.value) return;
@@ -156,7 +138,10 @@ const processMessage = async (text: string) => {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const nextConversationId = response.headers.get('X-Conversation-Id');
     const messageId = response.headers.get('X-Message-Id');
-    if (!nextConversationId || !messageId) throw new Error('聊天响应缺少会话标识');
+    if (!nextConversationId || !messageId || (conversationId.value && conversationId.value !== nextConversationId)) {
+      await response.body?.cancel()
+      throw new Error('聊天会话标识不匹配')
+    }
     conversationId.value = nextConversationId;
     const reply = messages.value[index]!;
     reply.id = messageId;
@@ -180,11 +165,10 @@ onMounted(async () => {
   try {
     const result = await getChatMessagesService(saved.conversationId);
     conversationId.value = saved.conversationId;
-    messages.value = result.data.map((msg: Message & { role: string }) => ({
-      type: msg.role, content: msg.content || '', id: msg.id, generationStatus: msg.generationStatus,
-      proposal: parseProposal(msg.proposal), drafts: restoreDrafts(msg.drafts)
+    messages.value = result.data.map((msg: HistoryMessage) => ({
+      type: msg.role, id: msg.id, ...restoreReply(msg, saved.conversationId!)
     }));
-    const reply = messages.value.find(msg => msg.id === saved.messageId);
+    const reply = messages.value.find(msg => msg.id === saved.messageId && msg.type === 'assistant');
     if (reply && saved.messageId) {
       await consume({ conversationId: saved.conversationId, messageId: saved.messageId }, reply);
     }
@@ -293,6 +277,7 @@ const handleQuickReply = (text: string) => {
 }
 
 .message {
+  flex: none;
   max-width: 94%;
   padding: 10px 14px;
   border-radius: 12px;
@@ -309,6 +294,8 @@ const handleQuickReply = (text: string) => {
   border-bottom-left-radius: 2px;
 }
 
+.message.assistant:has(.reply-photos) { width: 94%; }
+
 .message.user {
   align-self: flex-end;
   background-color: var(--c-primary-500);
@@ -316,29 +303,6 @@ const handleQuickReply = (text: string) => {
   border-bottom-right-radius: 2px;
 }
 
-.typing {
-  display: flex;
-  align-items: center;
-  min-height: 24px;
-}
-
-.typing span {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  background-color: var(--c-ink-4);
-  border-radius: 50%;
-  animation: typing 1.4s infinite ease-in-out both;
-  margin: 0 3px;
-}
-
-.typing span:nth-child(1) { animation-delay: -0.32s; }
-.typing span:nth-child(2) { animation-delay: -0.16s; }
-
-@keyframes typing {
-  0%, 80%, 100% { transform: translateY(0); }
-  40% { transform: translateY(-6px); }
-}
 
 /* Streaming Cursor */
 .streaming-cursor::after {

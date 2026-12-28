@@ -29,9 +29,18 @@ class DeepSeek:
             timeout=self.timeout,
         )
 
-    async def generate(self, request: SelectionRequest, usage: Usage, attempt: int) -> str:
+    async def generate(
+        self, request: SelectionRequest, usage: Usage, attempt: int, *, call_id: str | None = None
+    ) -> str:
         call = Invocation(
-            "plan", request.taskId, attempt, 1, "deepseek", self.model, attractions_v1.VERSION
+            "plan",
+            request.taskId,
+            attempt,
+            1,
+            "deepseek",
+            self.model,
+            attractions_v1.VERSION,
+            call_id=call_id,
         )
         try:
             content = await self.complete(

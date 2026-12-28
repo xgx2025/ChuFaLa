@@ -7,6 +7,9 @@ import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.hope.chufala.common.exception.ResourceNotFoundException;
 import com.hope.chufala.mapper.AiConversationMapper;
 import com.hope.chufala.mapper.AiMessageMapper;
+import com.hope.chufala.mapper.AttachmentMapper;
+import com.hope.chufala.model.entity.Attachment;
+import com.hope.chufala.model.vo.AttractionPhotoVO;
 import com.hope.chufala.mapper.HotelBookingRequestMapper;
 import com.hope.chufala.mapper.PlanHistoryMapper;
 import com.hope.chufala.model.vo.TripProposal;
@@ -45,6 +48,8 @@ public class AiConversationServiceImpl implements IAiConversationService {
     private AiConversationMapper aiConversationMapper;
     @Autowired
     private AiMessageMapper aiMessageMapper;
+    @Autowired
+    private AttachmentMapper attachments;
     @Autowired
     private HotelBookingRequestMapper bookings;
     @Autowired
@@ -157,6 +162,24 @@ public class AiConversationServiceImpl implements IAiConversationService {
         finish(messageId, content, isComplete ? "COMPLETED" : "FAILED");
     }
 
+    /** 助手的图片附件只保存平台原图和对应景点名，与正文一起提交。 */
+    @Override
+    @Transactional
+    public void completeWithPhotos(String messageId, String content, List<AttractionPhotoVO> photos) {
+        if (photos.size() > AttractionPhotoVO.LIMIT) throw new IllegalArgumentException("配图超限");
+        finish(messageId, content, "COMPLETED");
+        for (var photo : photos) {
+            if (!photo.valid()) throw new IllegalArgumentException("配图无效");
+            var row = new Attachment();
+            row.setId(IdUtil.getSnowflake().nextId());
+            row.setMessageId(Long.valueOf(messageId));
+            row.setFileType("image");
+            row.setFileName(photo.name());
+            row.setFileUrl(photo.url());
+            if (attachments.insert(row) != 1) throw new IllegalStateException("未保存配图");
+        }
+    }
+
     @Override
     public void cancelAssistantMessage(String messageId, String content) {
         finish(messageId, content, "CANCELLED");
@@ -252,6 +275,26 @@ public class AiConversationServiceImpl implements IAiConversationService {
         var messages = aiMessageMapper.selectList(queryWrapper);
         var index = new HashMap<Long, AiMessage>();
         for (var message : messages) index.put(message.getId(), message);
+        // 只查本会话已完成的助手消息，排除用户上传附件。按写入顺序恢复，不依赖流的有效期。
+        var ids = messages.stream().filter(m -> "assistant".equals(m.getRole())
+                && "COMPLETED".equals(m.getGenerationStatus())).map(AiMessage::getId).toList();
+        if (!ids.isEmpty()) {
+            for (var row : attachments.selectList(new QueryWrapper<Attachment>().in("message_id", ids)
+                    .eq("file_type", "image").orderByAsc("id"))) {
+                var photo = new AttractionPhotoVO(row.getFileName(), row.getFileUrl());
+                if (!photo.valid()) continue;
+                var message = index.get(row.getMessageId());
+                if (message.getPhotos() == null) message.setPhotos(new ArrayList<>());
+                if (message.getPhotos().size() < AttractionPhotoVO.LIMIT) message.getPhotos().add(photo);
+            }
+        }
+        var cutoff = LocalDateTime.now().minusHours(3);
+        var recent = messages.stream().filter(m -> "assistant".equals(m.getRole())
+                && m.getCreateTime() != null && m.getCreateTime().isAfter(cutoff)).toList();
+        if (!recent.isEmpty()) {
+            var progress = streams.recentProgress(userId, id, recent.stream().map(m -> m.getId().toString()).toList());
+            for (var message : recent) message.setProgress(progress.get(message.getId().toString()));
+        }
         for (var row : trips.proposals(id, userId)) {
             var message = index.get(row.messageId());
             if (message != null) message.setProposal(TripProposal.from(row, json));

@@ -174,7 +174,7 @@ public class PlanHistoryServiceImpl implements IPlanHistoryService {
         else {
             var rules = result.getPlanning().constraints();
             text.append("偏好 ").append(result.getPlanning().preferences()).append("。");
-            if ("python-v2".equals(result.getPlanning().workflow())) {
+            if (result.getPlanning().supportsSchedule()) {
                 text.append("必去 ").append(rules.mustVisit()).append("，避开 ").append(rules.avoid())
                         .append("，交通 ").append(rules.transport()).append("，节奏 ").append(rules.pace())
                         .append("，同行 ").append(rules.group()).append("。");

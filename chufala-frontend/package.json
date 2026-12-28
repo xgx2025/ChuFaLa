@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "test": "node --test tests/agent.test.mjs",
+    "test": "node --test --test-concurrency=1 tests/agent.test.mjs tests/interactivePlan.test.mjs",
     "build": "run-p type-check \"build-only {@}\" --",
     "preview": "vite preview",
     "build-only": "vite build",

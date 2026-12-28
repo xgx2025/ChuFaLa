@@ -1,7 +1,9 @@
 import { useTokenStore } from '@/stores/token'
 import { readSse } from './sse'
+import { parseProgress, type ChatStep } from './chatProgress'
+import { completedPhotos, type ChatPhoto } from './chatPhotos'
 
-export type ChatStreamEvent = 'ready' | 'delta' | 'bookingDraft' | 'tripProposal' | 'complete' | 'failed' | 'cancelled'
+export type ChatStreamEvent = 'ready' | 'progress' | 'delta' | 'bookingDraft' | 'tripProposal' | 'complete' | 'failed' | 'cancelled'
 export type GenerationStatus = 'GENERATING' | 'COMPLETED' | 'FAILED' | 'CANCELLED'
 
 export interface BookingDraft {
@@ -59,6 +61,11 @@ export function parseProposal(raw: unknown): TripProposal | undefined {
 }
 
 export interface AssistantReply {
+  conversationId?: string
+  progress?: ChatStep[]
+  photos?: ChatPhoto[]
+  connection?: 'reconnecting' | 'disconnected'
+  stopping?: boolean
   proposal?: TripProposal
   content: string
   generationStatus?: GenerationStatus
@@ -72,13 +79,14 @@ export interface ChatPosition {
 }
 
 export interface ChatStreamHandlers {
-  onEvent: (event: ChatStreamEvent, data: string) => void
+  onEvent: (event: ChatStreamEvent, data: string) => void | false
+  onReconnect?: (pending: boolean) => void
   onCursor?: (id: string) => void
   signal?: AbortSignal
 }
 
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
-const events = new Set(['ready', 'delta', 'bookingDraft', 'tripProposal', 'complete', 'failed', 'cancelled'])
+const events = new Set(['ready', 'progress', 'delta', 'bookingDraft', 'tripProposal', 'complete', 'failed', 'cancelled'])
 
 /** Java 将工具的 JSON 摘要作为字符串再次编码，只接受事件中的报价字段。 */
 export function parseDraft(raw: string): BookingDraft | undefined {
@@ -131,16 +139,18 @@ export async function followChatStream(
         }
       })
       if (!response.ok || !response.body) throw new Error(`聊天流不可用 (${response.status})`)
+      handlers.onReconnect?.(false)
       const terminal = await readSse(response.body, (raw, event, id) => {
         if (signal?.aborted) return true
         if (!events.has(event)) return
+        if (event === 'progress' && !/^[1-9]\d{0,17}$/.test(id)) return
         if (id && /^\d+$/.test(id) && cursor && BigInt(id) <= BigInt(cursor)) return
         let data = raw
         try {
           const parsed = JSON.parse(raw)
           if (typeof parsed === 'string') data = parsed
         } catch { /* 兼容纯文本增量 */ }
-        handlers.onEvent(event as ChatStreamEvent, data)
+        if (handlers.onEvent(event as ChatStreamEvent, data) === false) return
         if (/^\d+$/.test(id)) {
           cursor = id
           handlers.onCursor?.(cursor)
@@ -156,6 +166,7 @@ export async function followChatStream(
     response = null
     retries = previous === cursor ? retries + 1 : 0
     if (retries > 6) throw new Error('聊天连接反复中断')
+    handlers.onReconnect?.(true)
     await pause(Math.min(1000 * 2 ** retries, 10000))
   }
 }
@@ -187,6 +198,8 @@ export async function streamReply(
       }
       reply.content = saved.content || reply.content
       reply.generationStatus = saved.generationStatus
+      if (saved.progress) reply.progress = saved.progress
+      if (saved.photos) reply.photos = saved.photos
       if (saved.drafts) reply.drafts = saved.drafts
       if (saved.proposal) reply.proposal = saved.proposal
       if (saved.generationStatus === 'FAILED') reply.notice = '回复中断，请稍后重试'
@@ -212,6 +225,10 @@ export async function streamReply(
   try {
     await followChatStream(messageId, response, {
       signal: subscription.signal,
+      onReconnect(pending) {
+        if (pending) reply.connection = 'reconnecting'
+        else delete reply.connection
+      },
       onCursor(cursor) {
         remember?.({ cursor, characters: text.length })
         schedule()
@@ -223,7 +240,11 @@ export async function streamReply(
           timer ??= setTimeout(flush, 80)
           return
         }
-        if (event === 'tripProposal') {
+        if (event === 'progress') {
+          const next = parseProgress(data, reply.conversationId, messageId, reply.progress)
+          if (!next) return false
+          reply.progress = next
+        } else if (event === 'tripProposal') {
           const proposal = parseProposal(data)
           if (!proposal) reply.notice = '行程差异不完整，请重新比较'
           else if (!reply.proposal) reply.proposal = proposal
@@ -236,7 +257,11 @@ export async function streamReply(
           }
         } else {
           reply.generationStatus = event === 'cancelled' ? 'CANCELLED' : event === 'failed' ? 'FAILED' : 'COMPLETED'
-          if (event === 'failed') reply.notice = data || '回复中断，请稍后重试'
+          if (event === 'complete') {
+            const photos = completedPhotos(data, reply.conversationId, messageId)
+            if (photos) reply.photos = photos
+          }
+          if (event === 'failed') reply.notice = '回复中断，请稍后重试'
         }
         flush()
       }

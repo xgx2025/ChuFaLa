@@ -207,6 +207,7 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         payload: Chat,
         auth: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
         owner: Annotated[str | None, Header(alias="X-AI-Owner")] = None,
+        progress: Annotated[str | None, Header(alias="X-Chat-Progress")] = None,
     ):
         if not authorized(auth):
             return JSONResponse({"error": "unauthorized"}, 401)
@@ -219,7 +220,7 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             settings.chat_provider(payload.model)
         except ValueError:
             return JSONResponse({"error": "not_configured"}, 503)
-        session = chats[key] = Session(payload, app.state.guide)
+        session = chats[key] = Session(payload, app.state.guide, progress=progress == "1")
 
         async def lines():
             try:
@@ -267,6 +268,11 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             session.stop()
             delivery = "signalled"
         return {"status": "stopped", "delivery": delivery}
+
+    if settings.budget_graph_enabled:
+        from chufala_ai.api.budget_http import install
+
+        install(app, settings, authorized)
 
     return app
 

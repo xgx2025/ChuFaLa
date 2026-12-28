@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hope.chufala.mapper.BudgetRoomMapper">
+    <!-- 与库存详情相同，逐日可售和扣除在途预订后的基准库存取较小值。只读，不补库存行。 -->
+    <select id="sample" resultType="com.hope.chufala.model.dto.budget.BudgetProtocol$RoomPrice" useCache="false" flushCache="true">
+        WITH RECURSIVE nights AS (
+            SELECT DATE(#{plan.checkIn}) AS stay_date WHERE DATE(#{plan.checkIn}) &lt; DATE(#{plan.checkOut})
+            UNION ALL SELECT stay_date + INTERVAL 1 DAY FROM nights
+              WHERE stay_date + INTERVAL 1 DAY &lt; DATE(#{plan.checkOut})
+        ), choices AS (
+            SELECT r.hotel_id,r.id,r.price,
+                   ROW_NUMBER() OVER (PARTITION BY r.hotel_id ORDER BY r.price,r.id) AS preference
+            FROM room r JOIN hotel h ON r.hotel_id=h.id
+            WHERE h.city=#{plan.destination} AND r.status=1 AND r.people * #{plan.roomCount} >= #{plan.people}
+              AND r.price >= 0
+              AND h.id IN (NULL <foreach collection="ids" item="id">,#{id}</foreach>)
+              AND NOT EXISTS (
+                SELECT 1 FROM nights n LEFT JOIN room_daily_stock s
+                    ON s.room_type_id=r.id AND s.stay_date=n.stay_date
+                WHERE COALESCE(s.available_stock,r.stock) &lt; #{plan.roomCount}
+                   OR r.stock - COALESCE((SELECT SUM(o.room_count) FROM hotel_order o
+                      WHERE o.room_type_id=r.id AND o.order_status IN ('待支付','未支付','已支付')
+                        AND o.check_in &lt;= n.stay_date AND o.check_out > n.stay_date),0) &lt; #{plan.roomCount}
+              )
+        )
+        SELECT CAST(c.hotel_id AS CHAR),CAST(c.id AS CHAR),DATE_FORMAT(n.stay_date,'%Y-%m-%d'),
+               CAST(c.price*100 AS SIGNED),DATE_FORMAT(UTC_TIMESTAMP(3),'%Y-%m-%dT%H:%i:%s.%fZ'),'room.price'
+        FROM choices c CROSS JOIN nights n WHERE c.preference=1 ORDER BY c.hotel_id,n.stay_date
+    </select>
+</mapper>

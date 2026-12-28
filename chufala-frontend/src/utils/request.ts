@@ -1,142 +1,76 @@
 import { useTokenStore } from '@/stores/token'
 import axios from 'axios'
-import {ElMessage} from 'element-plus'
+import { ElMessage } from 'element-plus'
 import router from '@/router'
 
+const instance = axios.create({ baseURL: '/api' })
+let renewal: { session: number, pending: Promise<void> } | undefined
 
-const baseURL = '/api'
-const instance = axios.create({baseURL})
-let isRefreshing = false // 是否正在刷新Token
-let requestsQueue: Array<() => void> = []  // 明确为函数数组,等待刷新的请求队列
+instance.interceptors.request.use(config => {
+  const store = useTokenStore()
+  if (config.session !== undefined && config.session !== store.session) {
+    throw new axios.CanceledError('登录账号已改变')
+  }
+  config.session = store.session
+  if (config.skipInterceptors || /\/auth\/(login|sendVerificationCode|register)/.test(config.url ?? '')) return config
+  if (!store.accessToken) {
+    ElMessage.warning('请先登录账号！')
+    router.push('/login')
+    throw new axios.CanceledError('未登录')
+  }
+  config.headers.Authorization = 'Bearer ' + store.accessToken
+  return config
+})
 
+function expire() {
+  useTokenStore().removeToken()
+  ElMessage.warning('登录已过期，请重新登录')
+  router.push('/login')
+}
 
-//添加请求拦截器
-instance.interceptors.request.use(
-    config => {
-        const tokenStore = useTokenStore()
-       
-        const requestPath = config.url
-        if (requestPath?.includes('/auth/login')|| requestPath?.includes('/auth/sendVerificationCode')|| requestPath?.includes('/auth/register')) {
-           return config
-        }
-        // 检查是否有访问令牌
-        if (!tokenStore.accessToken ) {
-            ElMessage.warning('请先登录账号！')
-            router.push('/login')
-            return  config
-        }
-         // 跳过刷新Token请求的拦截器
-        if (config.skipInterceptors) return config
-        if(tokenStore.accessToken){
-            config.headers.Authorization = 'Bearer '+ tokenStore.accessToken
-        }
-        return config
-    },
-    err => {
-        Promise.reject(err)
+instance.interceptors.response.use(result => {
+  if (result.config.session !== useTokenStore().session) throw new axios.CanceledError('登录账号已改变')
+  if (['text', 'blob'].includes(result.config.responseType ?? '')) return result.data
+  if (result.data.code == 0) return result.data
+  if (!result.config.quiet) ElMessage.error(result.data.message || '未知错误')
+  return Promise.reject(result.data)
+}, async err => {
+  const config = err.config
+  const store = useTokenStore()
+  if (!config || config.session !== store.session || config.skipInterceptors) throw err
+  const status = err.response?.status
+  if (status === 401 && config.headers.Authorization) {
+    if (!store.refreshToken || config.renewed) {
+      expire()
+      throw err
     }
-)
-
-
-
-//添加响应拦截器
-instance.interceptors.response.use(
-    result => {
-
-        // 如果是 text 类型响应，直接返回（不处理code）
-        if (result.config.responseType === 'text') {
-        return result.data; 
-        }
-        // 若是直接返回 Blob 对象
-        if (result.config.responseType === 'blob') {
-            return result.data; 
-        }
-
-        if(result.data.code == 0){
-            return result.data
-        }else{
-            ElMessage.error(result.data.message?result.data.message:"未知错误")
-            return Promise.reject(result.data)
-        }
-    },
-    async(err) => {
-        const originalConfig = err.config
-        const tokenStore = useTokenStore()
-        // 刷新Token请求本身失败
-        if (originalConfig?.skipInterceptors) {
-            ElMessage.warning('登录过期，请重新登录！！！')
-            tokenStore.removeToken()
-            router.push('/login')
-            return Promise.reject(err)
-        }
-    
-        // 处理401错误（Token过期）
-        if (err.response?.status === 401) {
-            if (!tokenStore.accessToken) {
-                router.push('/login')
-                // 必须 reject。原实现这里是裸 `return`（返回 undefined），
-                // 调用方会拿到 undefined 继续执行 `result.data`，
-                // 抛出 "Cannot read properties of undefined (reading 'data')"
-                return Promise.reject(err)
-            }
-
-            if (!tokenStore.refreshToken) {
-                // 没有 refreshToken 就无法续期，清理登录态并回到登录页
-                tokenStore.removeToken()
-                ElMessage.warning('登录已过期，请重新登录')
-                router.push('/login')
-                return Promise.reject(err)
-            }
-        // 如果不在刷新中，发起刷新请求
-        if (!isRefreshing) {
-            isRefreshing = true
-            try {
-                // 调用刷新Token接口
-                const refreshRes = await instance.post(
-                    '/auth/refreshToken',
-                    { refreshToken: tokenStore.refreshToken },
-                    { skipInterceptors: true }
-                )
-                
-                // 更新Token
-                tokenStore.setToken(refreshRes.data.accessToken, refreshRes.data.refreshToken)
-                
-                // 重试队列中的所有请求
-                requestsQueue.forEach(cb => cb())
-                requestsQueue = []
-                
-                // 重试当前请求
-                return instance(originalConfig)
-            } catch (refreshErr) {
-                // 刷新失败，需要重新登录
-                tokenStore.removeToken()
-                router.push('/login')
-                return Promise.reject(refreshErr)
-            } finally {
-                isRefreshing = false
-            }
-        } else {
-            // 如果正在刷新中，将请求加入队列等待
-            return new Promise(resolve => {
-                requestsQueue.push(() => {
-                    resolve(instance(originalConfig))
-                })
-            })
-        }
-        }
-        
-        // 处理其他错误
-        if(err.response?.status === 403){
-            ElMessage.error('您没有权限执行此操作！')
-        }
-        if(err.response?.status === 404){
-            ElMessage.error('请求的资源不存在！')
-        }
-        if(err.response?.status === 500){
-            ElMessage.error('服务器异常，请稍后再试！')
-        }
-        return Promise.reject(err)
+    // 同一登录批次共用续期结果。切号、退出或续期失败时，所有等待者一起失效。
+    const session = store.session
+    if (config.headers.Authorization === 'Bearer ' + store.accessToken) {
+      if (renewal?.session !== session) {
+        const pending = instance.post('/auth/refreshToken', { refreshToken: store.refreshToken },
+          { skipInterceptors: true, session, timeout: 15000 })
+          .then(({ data }) => {
+            if (session === store.session) store.setToken(data.accessToken, data.refreshToken, true)
+          })
+          .catch(error => {
+            if (session === store.session) expire()
+            throw error
+          })
+          .finally(() => { if (renewal?.session === session) renewal = undefined })
+        renewal = { session, pending }
+      }
+      await renewal.pending
     }
-)
+    config.renewed = true
+    return instance(config)
+  }
+  if (!config.quiet) {
+    if (status === 403) ElMessage.error('您没有权限执行此操作！')
+    if (status === 404) ElMessage.error('请求的资源不存在！')
+    if (status === 500) ElMessage.error('服务器异常，请稍后再试！')
+  }
+  throw err
+})
 
 export default instance

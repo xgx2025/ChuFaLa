@@ -1,0 +1,573 @@
+{
+  "create": {
+    "model": "CreatePlan",
+    "body": {
+      "requestId": "a0000000-0000-4000-8000-000000000002",
+      "plan": {
+        "destination": "杭州",
+        "startDate": "2030-04-01",
+        "dayNum": 2,
+        "people": 2,
+        "roomCount": 1,
+        "checkIn": "2030-04-01",
+        "checkOut": "2030-04-02",
+        "preferences": [],
+        "constraints": {
+          "mustVisit": [
+            "湖畔展馆"
+          ]
+        },
+        "budget": 1000
+      },
+      "budgetConfirmed": true
+    }
+  },
+  "zero": {
+    "model": "CreatePlan",
+    "body": {
+      "requestId": "a0000000-0000-4000-8000-000000000018",
+      "plan": {
+        "destination": "杭州",
+        "startDate": "2030-04-01",
+        "dayNum": 2,
+        "people": 2,
+        "roomCount": 1,
+        "checkIn": "2030-04-01",
+        "checkOut": "2030-04-02",
+        "preferences": [],
+        "constraints": {
+          "mustVisit": [
+            "湖畔展馆"
+          ]
+        },
+        "budget": 0
+      },
+      "budgetConfirmed": true
+    }
+  },
+  "decide": {
+    "model": "Decision",
+    "body": {
+      "requestId": "a0000000-0000-4000-8000-000000000009",
+      "interactionId": "a0000000-0000-4000-8000-000000000003",
+      "baseDraftVersion": 1,
+      "optionId": "a0000000-0000-4000-8000-000000000006",
+      "confirmed": true
+    }
+  },
+  "accept": {
+    "model": "Decision",
+    "body": {
+      "requestId": "a0000000-0000-4000-8000-000000000010",
+      "interactionId": "a0000000-0000-4000-8000-000000000007",
+      "baseDraftVersion": 3,
+      "optionId": "a0000000-0000-4000-8000-000000000008",
+      "confirmed": true
+    }
+  },
+  "capabilities": {
+    "model": "CapabilitiesResult",
+    "body": {
+      "code": 0,
+      "message": null,
+      "data": {
+        "canCreate": false,
+        "canResume": false,
+        "currency": "CNY",
+        "scope": "GROUP_TOTAL",
+        "maxBudgetCents": 9999999900,
+        "maxRevisions": 2,
+        "savePolicy": "AUTO_IF_COMPLETE_WITHIN_LIMIT_EXCEPT_REFRESH"
+      }
+    }
+  },
+  "created": {
+    "model": "CreatedResult",
+    "body": {
+      "code": 0,
+      "message": null,
+      "data": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "status": "QUEUED",
+        "eventSeq": "1"
+      }
+    }
+  },
+  "list": {
+    "model": "ListResult",
+    "body": {
+      "code": 0,
+      "message": null,
+      "data": {
+        "items": [
+          {
+            "taskId": "a0000000-0000-4000-8000-000000000001",
+            "destination": "杭州",
+            "updatedAt": "2030-03-31T01:00:00Z",
+            "status": "WAITING_CHOICE",
+            "expiresAt": "2030-03-31T13:00:00Z"
+          }
+        ],
+        "nextCursor": null
+      }
+    }
+  },
+  "waiting": {
+    "model": "SnapshotResult",
+    "body": {
+      "code": 0,
+      "message": null,
+      "data": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "status": "WAITING_CHOICE",
+        "stage": "Budget",
+        "eventSeq": "9007199254740993",
+        "draftVersion": 1,
+        "revisionCount": 0,
+        "maxRevisions": 2,
+        "actions": [
+          "decide",
+          "cancel"
+        ],
+        "expiresAt": "2030-03-31T13:00:00Z",
+        "interactionId": "a0000000-0000-4000-8000-000000000003",
+        "reason": "over_budget",
+        "estimate": {
+          "currency": "CNY",
+          "scope": "GROUP_TOTAL",
+          "limitCents": 100000,
+          "totalCents": 111000,
+          "overBudgetCents": 11000,
+          "ticketsCents": 24000,
+          "lodgingCents": 30000,
+          "transportCents": 9000,
+          "mealsCents": 48000,
+          "roomNights": 1,
+          "missing": [],
+          "excluded": [
+            "往返大交通",
+            "额外服务费"
+          ],
+          "estimatedAt": "2030-03-31T01:00:00Z",
+          "basis": "成人票 × 2 人，基础房价 × 1 间夜，公交 60–120 元、餐饮 320–640 元取中点"
+        },
+        "options": [
+          {
+            "optionId": "a0000000-0000-4000-8000-000000000004",
+            "change": {
+              "direction": "lodging",
+              "day": 1,
+              "before": "201",
+              "after": "202",
+              "savingsCents": 12000
+            },
+            "estimatedCents": 99000,
+            "description": "4 月 1 日改住远湖旅店，距离较远，保留全部景点"
+          },
+          {
+            "optionId": "a0000000-0000-4000-8000-000000000006",
+            "change": {
+              "direction": "tickets",
+              "day": 1,
+              "before": "101",
+              "after": "103",
+              "savingsCents": 14000
+            },
+            "estimatedCents": 97000,
+            "description": "4 月 1 日江南展馆换河畔展馆，保留住宿和第二天"
+          }
+        ],
+        "planId": null,
+        "version": null,
+        "refresh": null
+      }
+    }
+  },
+  "final": {
+    "model": "SnapshotResult",
+    "body": {
+      "code": 0,
+      "message": null,
+      "data": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "status": "WAITING_FINAL",
+        "stage": "Budget",
+        "eventSeq": "9007199254740993",
+        "draftVersion": 3,
+        "revisionCount": 2,
+        "maxRevisions": 2,
+        "actions": [
+          "decide",
+          "cancel"
+        ],
+        "expiresAt": "2030-03-31T13:00:00Z",
+        "interactionId": "a0000000-0000-4000-8000-000000000007",
+        "reason": "limit",
+        "estimate": {
+          "currency": "CNY",
+          "scope": "GROUP_TOTAL",
+          "limitCents": 80000,
+          "totalCents": 85000,
+          "overBudgetCents": 5000,
+          "ticketsCents": 10000,
+          "lodgingCents": 18000,
+          "transportCents": 9000,
+          "mealsCents": 48000,
+          "roomNights": 1,
+          "missing": [],
+          "excluded": [
+            "往返大交通",
+            "额外服务费"
+          ],
+          "estimatedAt": "2030-03-31T01:00:00Z",
+          "basis": "成人票 × 2 人，基础房价 × 1 间夜，公交 60–120 元、餐饮 320–640 元取中点"
+        },
+        "options": [
+          {
+            "optionId": "a0000000-0000-4000-8000-000000000008",
+            "change": null,
+            "estimatedCents": 85000,
+            "description": "仍超 50 元，接受当前估算并保存"
+          }
+        ],
+        "planId": null,
+        "version": null,
+        "refresh": null
+      }
+    }
+  },
+  "complete": {
+    "model": "SnapshotResult",
+    "body": {
+      "code": 0,
+      "message": null,
+      "data": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "status": "COMPLETED",
+        "stage": "Save",
+        "eventSeq": "9007199254740996",
+        "draftVersion": 2,
+        "revisionCount": 1,
+        "maxRevisions": 2,
+        "actions": [],
+        "expiresAt": null,
+        "interactionId": null,
+        "reason": null,
+        "estimate": null,
+        "options": [],
+        "planId": "9007199254740999",
+        "version": 1,
+        "refresh": null
+      }
+    }
+  },
+  "accepted": {
+    "model": "AcceptedResult",
+    "body": {
+      "code": 0,
+      "message": null,
+      "data": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "operationId": "a0000000-0000-4000-8000-000000000005",
+        "baseDraftVersion": 1,
+        "status": "QUEUED",
+        "eventSeq": "9007199254740994"
+      }
+    }
+  },
+  "cancelled": {
+    "model": "CancelledResult",
+    "body": {
+      "code": 0,
+      "message": null,
+      "data": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "status": "CANCELLED",
+        "eventSeq": "9007199254740994"
+      }
+    }
+  },
+  "event": {
+    "model": "PlanEvent",
+    "body": {
+      "event": "choice_required",
+      "data": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "status": "WAITING_CHOICE",
+        "stage": "Budget",
+        "eventSeq": "9007199254740993",
+        "draftVersion": 1,
+        "revisionCount": 0,
+        "maxRevisions": 2,
+        "actions": [
+          "decide",
+          "cancel"
+        ],
+        "expiresAt": "2030-03-31T13:00:00Z",
+        "interactionId": "a0000000-0000-4000-8000-000000000003",
+        "reason": "over_budget",
+        "estimate": {
+          "currency": "CNY",
+          "scope": "GROUP_TOTAL",
+          "limitCents": 100000,
+          "totalCents": 111000,
+          "overBudgetCents": 11000,
+          "ticketsCents": 24000,
+          "lodgingCents": 30000,
+          "transportCents": 9000,
+          "mealsCents": 48000,
+          "roomNights": 1,
+          "missing": [],
+          "excluded": [
+            "往返大交通",
+            "额外服务费"
+          ],
+          "estimatedAt": "2030-03-31T01:00:00Z",
+          "basis": "成人票 × 2 人，基础房价 × 1 间夜，公交 60–120 元、餐饮 320–640 元取中点"
+        },
+        "options": [
+          {
+            "optionId": "a0000000-0000-4000-8000-000000000004",
+            "change": {
+              "direction": "lodging",
+              "day": 1,
+              "before": "201",
+              "after": "202",
+              "savingsCents": 12000
+            },
+            "estimatedCents": 99000,
+            "description": "4 月 1 日改住远湖旅店，距离较远，保留全部景点"
+          },
+          {
+            "optionId": "a0000000-0000-4000-8000-000000000006",
+            "change": {
+              "direction": "tickets",
+              "day": 1,
+              "before": "101",
+              "after": "103",
+              "savingsCents": 14000
+            },
+            "estimatedCents": 97000,
+            "description": "4 月 1 日江南展馆换河畔展馆，保留住宿和第二天"
+          }
+        ],
+        "planId": null,
+        "version": null,
+        "refresh": null
+      }
+    }
+  },
+  "saving": {
+    "model": "PlanError",
+    "body": {
+      "code": 409,
+      "message": "行程正在保存，请查询当前任务",
+      "data": {
+        "reason": "saving",
+        "status": "SAVING"
+      }
+    }
+  },
+  "missing": {
+    "model": "SnapshotResult",
+    "body": {
+      "code": 0,
+      "message": null,
+      "data": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "status": "WAITING_FINAL",
+        "stage": "Budget",
+        "eventSeq": "9007199254740993",
+        "draftVersion": 1,
+        "revisionCount": 0,
+        "maxRevisions": 2,
+        "actions": [
+          "decide",
+          "cancel"
+        ],
+        "expiresAt": "2030-03-31T13:00:00Z",
+        "interactionId": "a0000000-0000-4000-8000-000000000019",
+        "reason": "missing",
+        "estimate": {
+          "currency": "CNY",
+          "scope": "GROUP_TOTAL",
+          "limitCents": 100000,
+          "totalCents": 81000,
+          "overBudgetCents": 0,
+          "ticketsCents": 24000,
+          "lodgingCents": 0,
+          "transportCents": 9000,
+          "mealsCents": 48000,
+          "roomNights": 1,
+          "missing": [
+            "第1晚房价"
+          ],
+          "excluded": [
+            "往返大交通",
+            "额外服务费"
+          ],
+          "estimatedAt": "2030-03-31T01:00:00Z",
+          "basis": "成人票 × 2 人，公交和餐饮取区间中点，房价待核实"
+        },
+        "options": [
+          {
+            "optionId": "a0000000-0000-4000-8000-000000000020",
+            "change": null,
+            "estimatedCents": 81000,
+            "description": "已知小计 810 元，房价待核实，接受并保存"
+          }
+        ],
+        "planId": null,
+        "version": null,
+        "refresh": null
+      }
+    }
+  },
+  "single": {
+    "model": "SnapshotResult",
+    "body": {
+      "code": 0,
+      "message": null,
+      "data": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "status": "WAITING_CHOICE",
+        "stage": "Budget",
+        "eventSeq": "9007199254740993",
+        "draftVersion": 1,
+        "revisionCount": 0,
+        "maxRevisions": 2,
+        "actions": [
+          "decide",
+          "cancel"
+        ],
+        "expiresAt": "2030-03-31T13:00:00Z",
+        "interactionId": "a0000000-0000-4000-8000-000000000021",
+        "reason": "over_budget",
+        "estimate": {
+          "currency": "CNY",
+          "scope": "GROUP_TOTAL",
+          "limitCents": 100000,
+          "totalCents": 111000,
+          "overBudgetCents": 11000,
+          "ticketsCents": 24000,
+          "lodgingCents": 30000,
+          "transportCents": 9000,
+          "mealsCents": 48000,
+          "roomNights": 1,
+          "missing": [],
+          "excluded": [
+            "往返大交通",
+            "额外服务费"
+          ],
+          "estimatedAt": "2030-03-31T01:00:00Z",
+          "basis": "成人票 × 2 人，基础房价 × 1 间夜，公交 60–120 元、餐饮 320–640 元取中点"
+        },
+        "options": [
+          {
+            "optionId": "a0000000-0000-4000-8000-000000000022",
+            "change": {
+              "direction": "lodging",
+              "day": 1,
+              "before": "201",
+              "after": "202",
+              "savingsCents": 12000
+            },
+            "estimatedCents": 99000,
+            "description": "4 月 1 日改住远湖旅店，距离较远，保留全部景点"
+          }
+        ],
+        "planId": null,
+        "version": null,
+        "refresh": null
+      }
+    }
+  },
+  "priceCard": {
+    "model": "SnapshotResult",
+    "body": {
+      "code": 0,
+      "message": null,
+      "data": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "status": "WAITING_FINAL",
+        "stage": "Budget",
+        "eventSeq": "9007199254740993",
+        "draftVersion": 2,
+        "revisionCount": 0,
+        "maxRevisions": 2,
+        "actions": [
+          "decide",
+          "cancel"
+        ],
+        "expiresAt": "2030-03-31T13:00:00Z",
+        "interactionId": "a0000000-0000-4000-8000-000000000043",
+        "reason": "price_changed",
+        "estimate": {
+          "currency": "CNY",
+          "scope": "GROUP_TOTAL",
+          "limitCents": 100000,
+          "totalCents": 99000,
+          "overBudgetCents": 0,
+          "ticketsCents": 24000,
+          "lodgingCents": 18000,
+          "transportCents": 9000,
+          "mealsCents": 48000,
+          "roomNights": 1,
+          "missing": [],
+          "excluded": [
+            "往返大交通",
+            "额外服务费"
+          ],
+          "estimatedAt": "2030-03-31T01:00:00Z",
+          "basis": "成人票 × 2 人，逐晚房价 × 1 间，交通和餐饮取同行估算"
+        },
+        "options": [
+          {
+            "optionId": "a0000000-0000-4000-8000-000000000044",
+            "change": null,
+            "estimatedCents": 99000,
+            "description": "确认更新后的估算"
+          }
+        ],
+        "planId": null,
+        "version": null,
+        "refresh": {
+          "previousDraftVersion": 1,
+          "previousTotalCents": 111000,
+          "sources": [
+            "nightly_room"
+          ]
+        }
+      }
+    }
+  },
+  "confirmPrice": {
+    "model": "Decision",
+    "body": {
+      "requestId": "a0000000-0000-4000-8000-000000000045",
+      "interactionId": "a0000000-0000-4000-8000-000000000043",
+      "baseDraftVersion": 2,
+      "optionId": "a0000000-0000-4000-8000-000000000044",
+      "confirmed": true
+    }
+  },
+  "oldPriceCard": {
+    "model": "PlanError",
+    "body": {
+      "code": 409,
+      "message": "草稿已更新，请重新核对费用",
+      "data": {
+        "reason": "stale_draft",
+        "status": "WAITING_FINAL"
+      }
+    }
+  }
+}

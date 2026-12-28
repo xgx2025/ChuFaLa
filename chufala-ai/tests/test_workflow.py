@@ -7,10 +7,11 @@ from threading import Event
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from fixtures import SETTINGS, sample
+from fixtures import SETTINGS, budget_sample, sample
 
 from chufala_ai.api.advance import Advance
 from chufala_ai.main import create_app
+from chufala_ai.planning.timetable import nearby_stays
 from chufala_ai.planning.workflow import budget, candidates, next_slot
 
 PATH = "/internal/v1/plans/advance"
@@ -42,6 +43,23 @@ def payload(step="PlanItinerary"):
             "queriedAt": "2030-03-31T01:00:00Z",
         },
     }
+
+
+def test_v2_budget_changes_the_first_hotel_before_save():
+    fixture = budget_sample()
+    data = payload("CalculateBudget")
+    data.update(plan=fixture["plan"], state=fixture["state"])
+    req = Advance.model_validate(data)
+    assert nearby_stays(req).stays == [["201", "202"]]
+    with TestClient(create_app(SETTINGS, httpx.MockTransport(lambda _: pytest.fail()))) as client:
+        response = client.post(PATH, json=data, headers=AUTH)
+        assert response.status_code == 200
+        assert response.json()["nextStep"] == "Save"
+        result = response.json()["state"]
+        expected = fixture["expected"]["legacy"]
+        assert result["totalCents"] == expected["totalCents"]
+        assert result["stays"] == [[expected["hotel"]]]
+        assert result["hotelAdjusted"] and result["missing"] == []
 
 
 def test_cancel_in_flight_and_stop_before_dispatch():

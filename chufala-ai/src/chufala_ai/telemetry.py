@@ -38,10 +38,12 @@ class Invocation:
         provider: str,
         model: str,
         prompt: str,
+        *,
+        call_id: str | None = None,
     ):
         self.identity = (flow, key, attempt)
         self.fields = {
-            "callId": uuid4().hex,
+            "callId": call_id or uuid4().hex,
             "round": round_no,
             "provider": provider,
             "model": model,

@@ -18,6 +18,7 @@ from chufala_ai.api.advance import (
     Weather,
     WeatherDay,
 )
+from chufala_ai.api.budget_protocol import BudgetInput, StepRequest
 from chufala_ai.api.contracts import Candidate, SelectionRequest, Usage
 from chufala_ai.models.deepseek import DeepSeek, SelectionFailure
 from chufala_ai.planning.selection import select_attractions
@@ -37,7 +38,7 @@ def next_slot(hours: str | None, earliest: int = 0) -> int | None:
     return None
 
 
-def candidates(req: Advance) -> Candidates:
+def candidates(req: Advance | StepRequest) -> Candidates:
     def score(text: str) -> int:
         return sum(p[:2] in text for p in req.plan.preferences)
 
@@ -57,12 +58,12 @@ def candidates(req: Advance) -> Candidates:
     )
 
 
-async def routes(req: Advance, model: DeepSeek, usage: Usage) -> TimedRoutes:
+def selection_input(req: Advance | StepRequest) -> SelectionRequest:
     places = {a.id: a for a in req.state.attractions}
     if len(places) < req.plan.dayNum:
         raise SelectionFailure("insufficient_attractions")
-    selection = SelectionRequest(
-        taskId=req.taskId,
+    return SelectionRequest(
+        taskId=req.taskId if isinstance(req, Advance) else req.operation.taskId,
         **req.plan.model_dump(
             mode="json", exclude={"checkIn", "checkOut", "roomCount", "constraints"}
         ),
@@ -73,12 +74,16 @@ async def routes(req: Advance, model: DeepSeek, usage: Usage) -> TimedRoutes:
             for a in places.values()
         ],
     )
+
+
+async def routes(req: Advance, model: DeepSeek, usage: Usage) -> TimedRoutes:
+    selection = selection_input(req)
     check_deadline(req)
     result = await select_attractions(selection, model, usage, req.attempt)
     return arrange(req, result.schedules)
 
 
-def weather(req: Advance) -> Weather:
+def weather(req: Advance | StepRequest) -> Weather:
     available = {}
     for cast in req.state.forecasts:
         if cast.dayweather.strip() and cast.daytemp.strip() and cast.nighttemp.strip():
@@ -98,6 +103,25 @@ def weather(req: Advance) -> Weather:
 
 
 def budget(req: Advance) -> Budget:
+    """The v2 workflow may replace hotels before saving."""
+    return _calculate(req, adjust_hotels=True)
+
+
+def estimate(req: Advance | BudgetInput) -> Budget:
+    """Price the given itinerary without changing its first choices."""
+    return _calculate(req, adjust_hotels=False)
+
+
+def nightly_prices(req: Advance | BudgetInput) -> dict[tuple[int, str], int | None]:
+    if isinstance(req, BudgetInput):
+        dates = {
+            (req.plan.startDate + timedelta(days=n - 1)).isoformat(): n for n in req.plan.nights()
+        }
+        return {(dates[p.date], p.hotelId): p.priceCents for p in req.roomPrices}
+    return {(n, h.id): h.priceCents for n in req.plan.nights() for h in req.state.hotels}
+
+
+def _calculate(req: Advance | BudgetInput, *, adjust_hotels: bool) -> Budget:
     plan = req.plan
     places = {a.id: a for a in req.state.attractions}
     hotels = {h.id: h for h in req.state.hotels}
@@ -115,10 +139,11 @@ def budget(req: Advance) -> Budget:
     if tickets or not missing:
         costs["门票费用"] = tickets
     nights = plan.nights()
+    rates = nightly_prices(req)
     if not nights:
         costs["住宿费用"] = 0
     for day, options in zip(nights, selected, strict=True):
-        price = hotels[options[0]].priceCents if options else None
+        price = rates[day, options[0]] if options else None
         if price is None:
             missing.append(f"第{day}晚房价")
         else:
@@ -130,7 +155,7 @@ def budget(req: Advance) -> Budget:
     total = sum(costs.values())
     adjusted = False
     priced: list[Hotel] = [h for h in hotels.values() if h.priceCents is not None]
-    if total > plan.budgetCents and priced:
+    if adjust_hotels and total > plan.budgetCents and priced:
         cheapest = min(priced, key=lambda h: h.priceCents or 0)
         for index, options in enumerate(selected):
             price = hotels[options[0]].priceCents if options else None
@@ -151,7 +176,7 @@ def budget(req: Advance) -> Budget:
         stays=selected,
         roomNights=len(nights) * plan.roomCount,
         hotelAdjusted=adjusted,
-        suggestion="可提高预算或缩短住宿" if over else "",
+        suggestion="可提高预算或缩短住宿" if over and adjust_hotels else "",
         breakdown=[Amount(category=k, amountCents=v) for k, v in costs.items()],
     )
 

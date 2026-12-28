@@ -324,6 +324,22 @@
               ],
               "title": "X-Ai-Owner"
             }
+          },
+          {
+            "name": "X-Chat-Progress",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Chat-Progress"
+            }
           }
         ],
         "requestBody": {
@@ -1206,6 +1222,7 @@
             "enum": [
               "delta",
               "toolCall",
+              "knowledge",
               "complete",
               "failed"
             ],

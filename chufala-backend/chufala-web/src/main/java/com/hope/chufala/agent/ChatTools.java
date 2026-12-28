@@ -48,6 +48,10 @@ public class ChatTools {
     public record Definition(String name, String description, JsonNode parameters) {}
 
     public Tool[] forMessage(String messageId) {
+        return forMessage(messageId, new AttractionPhotos(""));
+    }
+
+    Tool[] forMessage(String messageId, AttractionPhotos photos) {
         var budget = new AtomicInteger(8);
         var result = new ArrayList<Tool>();
         DEFINITIONS.properties().forEach(entry -> {
@@ -55,7 +59,7 @@ public class ChatTools {
             if (orderToolsEnabled || !ORDER_TOOLS.contains(name)) {
                 var spec = entry.getValue();
                 result.add(new Tool(new Definition(name, spec.required("description").asText(),
-                        spec.required("parameters").deepCopy()), messageId, budget));
+                        spec.required("parameters").deepCopy()), messageId, budget, photos));
             }
         });
         return result.toArray(Tool[]::new);
@@ -66,6 +70,7 @@ public class ChatTools {
         private final Definition definition;
         private final String messageId;
         private final AtomicInteger remaining;
+        private final AttractionPhotos photos;
 
         public Definition definition() { return definition; }
 
@@ -76,10 +81,12 @@ public class ChatTools {
                     || remaining.decrementAndGet() < 0) throw new IllegalStateException("工具执行已失效");
             String name = definition.name();
             Object result = switch (name) {
-                case "findAttractionById" -> attractions.findAttractionById(args.get("id").textValue());
-                case "findAttractionByCity" -> attractions.findAttractionByCity(args.get("city").textValue());
+                case "findAttractionById" -> photos.observe(attractions.findAttractionById(args.get("id").textValue()));
+                case "findAttractionByCity" -> attractions.findAttractionByCity(args.get("city").textValue())
+                        .stream().map(photos::observe).toList();
                 case "findHotelByAttraction" -> attractions.findHotelByAttraction(args.get("city").textValue());
-                case "searchAttractionsByKeyword" -> attractions.searchAttractionsByKeyword(args.get("keyword").textValue());
+                case "searchAttractionsByKeyword" -> attractions.searchAttractionsByKeyword(args.get("keyword").textValue())
+                        .stream().map(photos::observe).toList();
                 case "getCurrentTime" -> time.getCurrentTime();
                 case "getCurrentUserNickname" -> users.getCurrentUserNickname(context);
                 case "getHotelRoomsByHotelId" -> hotels.getHotelRoomsByHotelId(args.get("hotelId").textValue());

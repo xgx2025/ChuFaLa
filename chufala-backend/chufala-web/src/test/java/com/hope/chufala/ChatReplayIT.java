@@ -119,6 +119,7 @@ class ChatReplayIT {
         setField(conversations, "json", json);
         setField(conversations, "streams", streams);
         setField(attachments, "attachmentMapper", session.getMapper(AttachmentMapper.class));
+        setField(conversations, "attachments", session.getMapper(AttachmentMapper.class));
         var files = new UploadedFileServiceImpl();
         for (var target : List.of(uploads, files)) setField(target, "uploadedFileMapper", session.getMapper(UploadedFileMapper.class));
         var oss = mock(AliOssClient.class);
@@ -143,6 +144,9 @@ class ChatReplayIT {
         setField(orders, "json", json);
         setField(orders, "rabbitTemplate", mock(RabbitTemplate.class));
         var tx = new TransactionInterceptor(new DataSourceTransactionManager(source), new AnnotationTransactionAttributeSource());
+        var chatProxy = new ProxyFactory(conversations);
+        chatProxy.addAdvice(tx);
+        chatWriter = (IAiConversationService) chatProxy.getProxy();
         tasks = new RedisPlanTaskStore(redis,json);
         var map = mock(QWeatherClient.class);
         when(map.getWeather("杭州")).thenReturn("{}");
@@ -189,15 +193,21 @@ class ChatReplayIT {
         var hotels = mock(IHotelService.class);
         when(hotels.getRoomInfo(1L)).thenThrow(new IllegalStateException("private"));
         setField(hotelTools, "hotelService", hotels);
-        tools = new ChatTools(streams, orderTools, new AttractionTools(), new UserInfoTools(), hotelTools, new TimeTools(),
+        var places = new AttractionTools();
+        setField(places, "attractionService", attractions);
+        tools = new ChatTools(streams, orderTools, places, new UserInfoTools(), hotelTools, new TimeTools(),
                 new LiveTravelTools(new ForecastService(map, json), rooms));
         setField(controller, "aiConversationService", conversations);
         setField(controller, "chatStreamManager", streams);
         setField(controller, "aiService", uploads);
         mvc = MockMvcBuilders.standaloneSetup(controller, orderController, new TravelPreferenceController(preferences))
                 .setMessageConverters(new StringHttpMessageConverter(StandardCharsets.UTF_8),
-                        new MappingJackson2HttpMessageConverter()).build();
+                        // 与应用的 ISO 日期保持一致，浏览器回放直接消费历史接口的响应体。
+                        new MappingJackson2HttpMessageConverter(json.copy()
+                                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS))).build();
     }
+
+    private IAiConversationService chatWriter;
 
     private void engine(String endpoint) {
         var engine = new PythonChatEngine(tools, streams, conversations, json, endpoint, "test-only");
@@ -207,7 +217,7 @@ class ChatReplayIT {
         }
         setField(engine,"adjustments",adjustments);
         setField(controller, "chats", new ChatService(engine, new ModelPolicy(users), plans,
-                conversations, attachments, uploads, streams, preferences));
+                chatWriter, attachments, uploads, streams, preferences));
     }
 
     private void login(long id) {
@@ -254,6 +264,99 @@ class ChatReplayIT {
 
     private String run(String question, String terminal) throws Exception {
         return finish(submit(question, "", List.of()), terminal);
+    }
+
+    @Test
+    void badPhotoRollsBackBothContentAndAttachments() {
+        var first = chatWriter.createConversationAndSaveFirstMessage(owner, "回滚配图");
+        String session = first.get("conversationId").toString();
+        String id = chatWriter.createAssistantMessageDraft(session);
+        var valid = new AttractionPhotoVO("袁家界",
+                "https://chufala.oss-cn-shenzhen.aliyuncs.com/00000000-0000-4000-8000-000000000001.jpg");
+        assertThrows(IllegalArgumentException.class, () -> chatWriter.completeWithPhotos(id, "配图回答",
+                List.of(valid, new AttractionPhotoVO("天子山", "https://tracker.invalid/photo.png"))));
+        chatWriter.updateAssistantMessageContent(id, "保留正文", true);
+        var row = conversations.getConversationById(Long.valueOf(session), owner).get(1);
+        assertEquals("保留正文", row.getContent());
+        assertNull(row.getPhotos());
+    }
+
+    @Test
+    void photosFollowToolNamesAcrossReplayAndHistory() throws Exception {
+        var rows = new ArrayList<AttractionInfoVO>();
+        for (var name : List.of("金鞭溪", "天子山", "张家界国家森林公园", "袁家界")) {
+            var row = new AttractionInfoVO();
+            row.setId(String.valueOf(rows.size() + 1));
+            row.setName(name);
+            row.setImage(rows.isEmpty() ? "https://tracker.invalid/p.jpg"
+                    : "https://chufala.oss-cn-shenzhen.aliyuncs.com/00000000-0000-4000-8000-00000000000" + rows.size() + ".jpg");
+            rows.add(row);
+        }
+        when(attractions.queryAttractionByCity("张家界")).thenReturn(rows);
+        var reply = submit("第一次去张家界，推荐哪些景点？", "", List.of());
+        String events = finish(reply, "complete");
+        int terminal = events.indexOf("event:complete");
+        assertTrue(events.contains("ATTRACTIONS") && events.contains("DONE"));
+        assertFalse(events.substring(0, terminal).contains("aliyuncs") || events.contains("tracker.invalid"));
+        String data = events.substring(terminal).lines().filter(s -> s.startsWith("data:")).findFirst().orElseThrow();
+        var snapshot = json.readTree(json.readTree(data.substring(5)).textValue());
+        assertEquals(reply.id(), snapshot.get("messageId").asText());
+        assertEquals(reply.session(), snapshot.get("conversationId").asText());
+        var photos = snapshot.required("photos");
+        assertEquals(3, photos.size());
+        assertEquals(rows.get(2).getImage(), photos.get(0).required("url").asText());
+        assertEquals(rows.get(3).getImage(), photos.get(1).required("url").asText());
+        assertEquals("天子山", photos.get(2).required("name").asText());
+        String replay = mvc.perform(get(reply.path()).header("Last-Event-ID", "3"))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertEquals(events.substring(events.indexOf("id:4\n")), replay);
+        streams.forget(reply.id());
+        var saved = conversations.getConversationById(Long.valueOf(reply.session()), owner);
+        assertNull(saved.get(0).getPhotos());
+        assertEquals(photos, json.valueToTree(saved.get(1).getPhotos()));
+        assertFalse(saved.get(1).getContent().contains("aliyuncs"));
+        var history = mvc.perform(get("/agent/chat/" + reply.session())).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray();
+        assertEquals(photos, json.readTree(history).at("/data/1/photos"));
+        Files.writeString(Path.of("target/chat-photos.json"), json.writeValueAsString(
+                Map.of("sse", events, "history", json.readTree(history))));
+        var followup = submit("展示一下图片", reply.session(), List.of());
+        assertTrue(finish(followup, "complete").contains("aliyuncs"));
+        var next = conversations.getConversationById(Long.valueOf(reply.session()), owner).get(3);
+        assertEquals(List.of("袁家界", "天子山"), next.getPhotos().stream().map(AttractionPhotoVO::name).toList());
+        assertFalse(run("张家界推荐景点，不要图", "complete").contains("aliyuncs"));
+        var partial = submit("展示张家界七张照片", "", List.of());
+        var partialEvents = finish(partial, "complete");
+        assertTrue(partialEvents.contains("只匹配到 3 张"));
+        assertTrue(conversations.getConversationById(Long.valueOf(partial.session()), owner)
+                .get(1).getContent().contains("其他图片暂不可用"));
+        for (String name : List.of("金鞭溪", "黄石寨", "十里画廊", "天门山")) {
+            var row = new AttractionInfoVO();
+            row.setId(String.valueOf(rows.size() + 1));
+            row.setName(name);
+            row.setImage("https://chufala.oss-cn-shenzhen.aliyuncs.com/00000000-0000-4000-8000-00000000000" + rows.size() + ".jpg");
+            rows.add(row);
+        }
+        rows.remove(0);
+        var seven = submit("展示一下张家界这七个景点的图片", "", List.of());
+        var full = finish(seven, "complete");
+        String restored = mvc.perform(get(seven.path()).header("Last-Event-ID", "3"))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertEquals(full.substring(full.indexOf("id:4\n")), restored);
+        streams.forget(seven.id());
+        var stored = json.readTree(mvc.perform(get("/agent/chat/" + seven.session())).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray());
+        var all = stored.at("/data/1/photos");
+        assertEquals(7, all.size());
+        assertEquals(List.of("张家界国家森林公园", "袁家界", "天子山", "金鞭溪", "黄石寨", "十里画廊", "天门山"),
+                all.findValuesAsText("name"));
+        for (var photo : all) assertTrue(restored.contains(photo.get("url").asText()));
+        Files.writeString(Path.of("target/chat-seven.json"), json.writeValueAsString(
+                Map.of("sse", full, "history", stored)));
+        assertTrue(run("展示张家界九张图片", "complete").contains("最多提供 8 张"));
+        login(owner + 1);
+        mvc.perform(get(followup.path()).accept(MediaType.TEXT_EVENT_STREAM)).andExpect(status().isNotFound());
+        assertThrows(ResourceNotFoundException.class, () -> controller.getChatById(Long.valueOf(reply.session())));
     }
 
     @Test
@@ -533,6 +636,8 @@ class ChatReplayIT {
         var reply = submit("直接下单并付款", "", List.of());
         String events = finish(reply, "complete");
         assertTrue(events.contains("请核对报价"), events);
+        assertTrue(events.contains("QUOTE") && events.contains("RUNNING") && events.contains("DONE"));
+        assertFalse(events.contains("prepareHotelBooking") || events.contains("toolCallId") || events.contains("grant"));
         assertEquals(1, events.lines().filter("event:bookingDraft"::equals).count());
         assertFalse(events.contains("合成旅客") || events.contains("signature"));
         Files.writeString(Path.of("target/m3-draft.sse"), events);
@@ -679,12 +784,16 @@ class ChatReplayIT {
     @Test
     void sourcesAndLiveLookupsAreSeparate() throws Exception {
         if ("1".equals(System.getenv("CHUFALA_TEST_KNOWLEDGE_OFF"))) {
-            assertTrue(run("查资料 杭州云舟馆建筑特色", "complete").contains("没有找到可靠"));
+            var disabled = run("查资料 杭州云舟馆建筑特色", "complete");
+            assertTrue(disabled.contains("没有找到可靠"));
+            assertFalse(disabled.contains("event:progress"));
         } else {
             verifyCitation();
         }
-        assertTrue(run("苏州四月一日天气", "complete").contains("合成晴"));
-        assertTrue(run("苏州今天天气", "complete").contains("无法核实"));
+        var forecast = run("苏州四月一日天气", "complete");
+        assertTrue(forecast.contains("合成晴") && forecast.contains("WEATHER") && forecast.contains("DONE"));
+        var missing = run("苏州今天天气", "complete");
+        assertTrue(missing.contains("无法核实") && !missing.contains("event:progress"));
         assertTrue(run("房价和库存", "complete").contains("300元"));
     }
 
@@ -692,18 +801,33 @@ class ChatReplayIT {
         var reply = submit("查资料 杭州云舟馆建筑特色", "", List.of());
         String events = finish(reply, "complete");
         assertTrue(events.contains("编号 6") && events.contains("船形木梁"), events);
+        assertEquals(2, events.lines().filter("event:progress"::equals).count());
+        assertTrue(events.indexOf("RUNNING") < events.indexOf("DONE") && events.indexOf("DONE") < events.indexOf("event:delta"));
         var replay = mvc.perform(get(reply.path()).header("Last-Event-ID", "1"))
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         assertEquals(events.substring(events.indexOf("id:2\n")), replay);
         Files.writeString(Path.of("target/m5-source.sse"), events);
         var saved = conversations.getConversationById(Long.valueOf(reply.session()), owner);
         assertTrue(saved.get(1).getContent().contains("有效期"));
+        var progress = saved.get(1).getProgress();
+        assertEquals(reply.id(), progress.messageId());
+        assertEquals(reply.session(), progress.conversationId());
+        assertEquals(1, progress.steps().size());
+        assertEquals("KNOWLEDGE", progress.steps().get(0).kind().name());
+        assertEquals("DONE", progress.steps().get(0).state().name());
+        assertTrue(streams.recentProgress(owner+1, Long.valueOf(reply.session()), List.of(reply.id())).isEmpty());
+        assertTrue(streams.recentProgress(owner, 0L, List.of(reply.id())).isEmpty());
+        assertRetained("chat:stream:" + reply.id());
         assertTrue(ChatContext.from(saved, "").history().isEmpty());
         login(owner + 1);
         mvc.perform(get(reply.path()).accept(MediaType.TEXT_EVENT_STREAM)).andExpect(status().isNotFound());
         login(owner);
-        assertTrue(run("杭州石砚园参观礼仪", "complete").contains("没有找到可靠"));
-        assertTrue(run("杭州云舟馆无障碍设施", "complete").contains("没有找到可靠"));
+        streams.forget(reply.id());
+        assertNull(conversations.getConversationById(Long.valueOf(reply.session()), owner).get(1).getProgress());
+        var timeout = run("杭州石砚园参观礼仪", "complete");
+        assertTrue(timeout.contains("没有找到可靠") && timeout.contains("UNAVAILABLE"));
+        var empty = run("杭州云舟馆无障碍设施", "complete");
+        assertTrue(empty.contains("没有找到可靠") && empty.contains("EMPTY"));
     }
 
     @Test
@@ -784,8 +908,13 @@ class ChatReplayIT {
         var res = mvc.perform(upload).andReturn().getResponse();
         var ids = List.of(json.treeToValue(json.readTree(res.getContentAsByteArray()).get("data"),String[].class));
         assertThrows(ResourceNotFoundException.class, () -> uploads.getFilesByIds(ids,owner+1));
-        assertTrue(finish(submit("图片","",ids),"complete").contains("三张图片"));
-        assertEquals(3, sql.queryForObject("SELECT COUNT(*) FROM attachment",Integer.class));
+        var reply = submit("图片", "", ids);
+        assertTrue(finish(reply, "complete").contains("三张图片"));
+        var rows = conversations.getConversationById(Long.valueOf(reply.session()), owner);
+        assertEquals(3, sql.queryForObject("SELECT COUNT(*) FROM attachment WHERE message_id=?",
+                Integer.class, rows.get(0).getId()));
+        assertNull(rows.get(0).getPhotos());
+        assertNull(rows.get(1).getPhotos());
     }
 
     @Test
@@ -800,12 +929,14 @@ class ChatReplayIT {
         assertTrue(finish(new Reply(vip.getHeader("X-Message-Id"),vip.getHeader("X-Conversation-Id"),vip),
                 "complete").contains("会员回复"));
         when(users.isVipUser(owner)).thenReturn(false);
-        assertTrue(run("工具故障","complete").contains("查询不可用"));
+        var toolError = run("工具故障","complete");
+        assertTrue(toolError.contains("查询不可用") && toolError.contains("UNAVAILABLE"));
         assertFalse(run("空白完成", "failed").contains("event:complete"));
         assertTrue(run("工具后空完成", "failed").contains("甲"));
         var rejected = run("天气工具多余参数", "complete");
         assertTrue(rejected.contains("无法核实"));
         assertFalse(rejected.contains("和风天气"));
+        assertFalse(rejected.contains("event:progress"));
         assertEquals(1,run("重复","complete").lines().filter("event:delta"::equals).count());
         for (var name : List.of("越权","乱序","伪造","过期批次","超长","伪卡","禁止重试","缺终态","错误类型","未知工具")) {
             String failed = run(name,"failed");

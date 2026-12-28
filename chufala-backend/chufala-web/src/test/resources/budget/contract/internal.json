@@ -1,0 +1,1371 @@
+{
+  "graphCapabilities": {
+    "model": "GraphCapabilities",
+    "body": {
+      "workflowVersion": "budget-lg-v1",
+      "schemaVersion": 2,
+      "graphRevision": "budget-pilot-2",
+      "boot": "abababababababababababababababab",
+      "storageReady": false
+    }
+  },
+  "step": {
+    "model": "StepRequest",
+    "body": {
+      "operation": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "schemaVersion": 2,
+        "graphRevision": "budget-pilot-2",
+        "epoch": 1,
+        "operationId": "a0000000-0000-4000-8000-000000000013",
+        "stepId": "RecommendHotel",
+        "inputDigest": "7e3edaca54bf5c0fab9174ae84a9b838f9721cade0e3e7239bbd922853c5bb99"
+      },
+      "deadlineEpochMs": 1901149260000,
+      "plan": {
+        "destination": "杭州",
+        "startDate": "2030-04-01",
+        "dayNum": 2,
+        "people": 2,
+        "roomCount": 1,
+        "checkIn": "2030-04-01",
+        "checkOut": "2030-04-02",
+        "budgetCents": 100000,
+        "preferences": [],
+        "constraints": {
+          "mustVisit": [
+            "湖畔展馆"
+          ]
+        }
+      },
+      "state": {
+        "attractions": [
+          {
+            "id": "102",
+            "name": "湖畔展馆",
+            "address": "湖畔",
+            "tags": "室内",
+            "openTime": "09:00-17:00",
+            "priceCents": 2000,
+            "position": [
+              120.16,
+              30.25
+            ]
+          },
+          {
+            "id": "101",
+            "name": "江南展馆",
+            "address": "江南",
+            "tags": "室内",
+            "openTime": "09:00-17:00",
+            "priceCents": 10000,
+            "position": [
+              120.15,
+              30.25
+            ]
+          },
+          {
+            "id": "103",
+            "name": "河畔展馆",
+            "address": "河畔",
+            "tags": "室内",
+            "openTime": "10:00-17:00",
+            "priceCents": 3000,
+            "position": [
+              120.14,
+              30.25
+            ]
+          }
+        ],
+        "hotels": [
+          {
+            "id": "201",
+            "name": "近湖旅店",
+            "priceCents": 30000,
+            "rating": "4.5",
+            "position": [
+              120.155,
+              30.25
+            ]
+          },
+          {
+            "id": "202",
+            "name": "远湖旅店",
+            "priceCents": 18000,
+            "rating": "4.3",
+            "position": [
+              120.19,
+              30.28
+            ]
+          }
+        ],
+        "routes": [
+          [
+            "101"
+          ],
+          [
+            "102"
+          ]
+        ],
+        "stays": [],
+        "estimates": {
+          "交通费用": 9000,
+          "餐饮费用": 48000
+        },
+        "forecasts": [],
+        "weatherSource": "和风天气",
+        "queriedAt": "2030-03-31T01:00:00Z"
+      }
+    }
+  },
+  "stepDone": {
+    "model": "OperationResult",
+    "body": {
+      "operation": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "schemaVersion": 2,
+        "graphRevision": "budget-pilot-2",
+        "epoch": 1,
+        "operationId": "a0000000-0000-4000-8000-000000000013",
+        "stepId": "RecommendHotel",
+        "inputDigest": "7e3edaca54bf5c0fab9174ae84a9b838f9721cade0e3e7239bbd922853c5bb99"
+      },
+      "graph": null,
+      "checkpointId": null,
+      "usage": null,
+      "outcome": {
+        "type": "STEP_DONE",
+        "delta": {
+          "stays": [
+            [
+              "201",
+              "202"
+            ]
+          ],
+          "missing": false
+        }
+      }
+    }
+  },
+  "start": {
+    "model": "StartRequest",
+    "body": {
+      "operation": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "schemaVersion": 2,
+        "graphRevision": "budget-pilot-2",
+        "epoch": 1,
+        "operationId": "a0000000-0000-4000-8000-000000000011",
+        "stepId": "Budget",
+        "inputDigest": "4dbd50b8faf9070ba5b24cbcb987d0da8ed1c28af04efde521cf36182cefe868"
+      },
+      "deadlineEpochMs": 1901149260000,
+      "graph": {
+        "graphGeneration": 1,
+        "threadId": "a0000000-0000-4000-8000-000000000012",
+        "expectedCheckpointId": null,
+        "baseDraftVersion": 0
+      },
+      "snapshot": {
+        "plan": {
+          "destination": "杭州",
+          "startDate": "2030-04-01",
+          "dayNum": 2,
+          "people": 2,
+          "roomCount": 1,
+          "checkIn": "2030-04-01",
+          "checkOut": "2030-04-02",
+          "budgetCents": 100000,
+          "preferences": [],
+          "constraints": {
+            "mustVisit": [
+              "湖畔展馆"
+            ]
+          }
+        },
+        "state": {
+          "attractions": [
+            {
+              "id": "102",
+              "name": "湖畔展馆",
+              "address": "湖畔",
+              "tags": "室内",
+              "openTime": "09:00-17:00",
+              "priceCents": 2000,
+              "position": [
+                120.16,
+                30.25
+              ]
+            },
+            {
+              "id": "101",
+              "name": "江南展馆",
+              "address": "江南",
+              "tags": "室内",
+              "openTime": "09:00-17:00",
+              "priceCents": 10000,
+              "position": [
+                120.15,
+                30.25
+              ]
+            },
+            {
+              "id": "103",
+              "name": "河畔展馆",
+              "address": "河畔",
+              "tags": "室内",
+              "openTime": "10:00-17:00",
+              "priceCents": 3000,
+              "position": [
+                120.14,
+                30.25
+              ]
+            }
+          ],
+          "hotels": [
+            {
+              "id": "201",
+              "name": "近湖旅店",
+              "priceCents": 30000,
+              "rating": "4.5",
+              "position": [
+                120.155,
+                30.25
+              ]
+            },
+            {
+              "id": "202",
+              "name": "远湖旅店",
+              "priceCents": 18000,
+              "rating": "4.3",
+              "position": [
+                120.19,
+                30.28
+              ]
+            }
+          ],
+          "routes": [
+            [
+              "101"
+            ],
+            [
+              "102"
+            ]
+          ],
+          "stays": [
+            [
+              "201",
+              "202"
+            ]
+          ],
+          "estimates": {
+            "交通费用": 9000,
+            "餐饮费用": 48000
+          },
+          "forecasts": [],
+          "weatherSource": "和风天气",
+          "queriedAt": "2030-03-31T01:00:00Z"
+        },
+        "starts": [
+          [
+            540
+          ],
+          [
+            540
+          ]
+        ],
+        "lockedStops": [],
+        "lockedNights": [],
+        "roomPrices": [
+          {
+            "hotelId": "201",
+            "roomId": "301",
+            "date": "2030-04-01",
+            "priceCents": 30000,
+            "sampledAt": "2030-03-31T01:00:00Z",
+            "source": "合成房价"
+          },
+          {
+            "hotelId": "202",
+            "roomId": "302",
+            "date": "2030-04-01",
+            "priceCents": 18000,
+            "sampledAt": "2030-03-31T01:00:00Z",
+            "source": "合成房价"
+          }
+        ]
+      }
+    }
+  },
+  "interrupt": {
+    "model": "OperationResult",
+    "body": {
+      "operation": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "schemaVersion": 2,
+        "graphRevision": "budget-pilot-2",
+        "epoch": 1,
+        "operationId": "a0000000-0000-4000-8000-000000000011",
+        "stepId": "Budget",
+        "inputDigest": "4dbd50b8faf9070ba5b24cbcb987d0da8ed1c28af04efde521cf36182cefe868"
+      },
+      "graph": {
+        "graphGeneration": 1,
+        "threadId": "a0000000-0000-4000-8000-000000000012",
+        "expectedCheckpointId": null,
+        "baseDraftVersion": 0
+      },
+      "checkpointId": "a0000000-0000-4000-8000-000000000014",
+      "usage": null,
+      "outcome": {
+        "type": "INTERRUPTED",
+        "draft": {
+          "draftVersion": 1,
+          "revisionCount": 0,
+          "draftDigest": "ace7d8cd86fab87679f35c22e0ba2d8281915704a672d1ffee4fd78532ca5006",
+          "delta": null,
+          "estimate": {
+            "currency": "CNY",
+            "scope": "GROUP_TOTAL",
+            "limitCents": 100000,
+            "totalCents": 111000,
+            "overBudgetCents": 11000,
+            "ticketsCents": 24000,
+            "lodgingCents": 30000,
+            "transportCents": 9000,
+            "mealsCents": 48000,
+            "roomNights": 1,
+            "missing": [],
+            "excluded": [
+              "往返大交通",
+              "额外服务费"
+            ],
+            "estimatedAt": "2030-03-31T01:00:00Z",
+            "basis": "成人票 × 2 人，基础房价 × 1 间夜，公交 60–120 元、餐饮 320–640 元取中点"
+          }
+        },
+        "interruptId": "wait-1",
+        "reason": "over_budget",
+        "options": [
+          {
+            "change": {
+              "direction": "lodging",
+              "day": 1,
+              "before": "201",
+              "after": "202",
+              "savingsCents": 12000
+            },
+            "previewDigest": "f768ca793b16dc12abb3ca8203fce87090c67fa2f38ae0c6983e70964042a625"
+          },
+          {
+            "change": {
+              "direction": "tickets",
+              "day": 1,
+              "before": "101",
+              "after": "103",
+              "savingsCents": 14000
+            },
+            "previewDigest": "ae0094b2256916ad6397b981c654dd8840a96055009b70c0a92eb35baa706baf"
+          }
+        ],
+        "refresh": null
+      }
+    }
+  },
+  "resume": {
+    "model": "ResumeRequest",
+    "body": {
+      "operation": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "schemaVersion": 2,
+        "graphRevision": "budget-pilot-2",
+        "epoch": 2,
+        "operationId": "a0000000-0000-4000-8000-000000000005",
+        "stepId": "Budget",
+        "inputDigest": "8f82f72ace70209d807345af07d7d8cd5c56181540fb356651a09cc2f910607e"
+      },
+      "graph": {
+        "graphGeneration": 1,
+        "threadId": "a0000000-0000-4000-8000-000000000012",
+        "expectedCheckpointId": "a0000000-0000-4000-8000-000000000014",
+        "baseDraftVersion": 1
+      },
+      "deadlineEpochMs": 1901149860000,
+      "command": {
+        "kind": "choose",
+        "interruptId": "wait-1",
+        "interactionId": "a0000000-0000-4000-8000-000000000003",
+        "previewDigest": "ae0094b2256916ad6397b981c654dd8840a96055009b70c0a92eb35baa706baf",
+        "checkedAt": "2030-03-31T01:10:00Z",
+        "evidenceDigest": "ace7d8cd86fab87679f35c22e0ba2d8281915704a672d1ffee4fd78532ca5006"
+      }
+    }
+  },
+  "refresh": {
+    "model": "ResumeRequest",
+    "body": {
+      "operation": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "schemaVersion": 2,
+        "graphRevision": "budget-pilot-2",
+        "epoch": 2,
+        "operationId": "a0000000-0000-4000-8000-000000000016",
+        "stepId": "Budget",
+        "inputDigest": "e07fec77f7ab9ebddb1e87b66eb9c59e99273cf78264a699a557498d7ae253d0"
+      },
+      "graph": {
+        "graphGeneration": 1,
+        "threadId": "a0000000-0000-4000-8000-000000000012",
+        "expectedCheckpointId": "a0000000-0000-4000-8000-000000000014",
+        "baseDraftVersion": 1
+      },
+      "deadlineEpochMs": 1901149860000,
+      "command": {
+        "kind": "refresh",
+        "interruptId": "wait-1",
+        "snapshot": {
+          "plan": {
+            "destination": "杭州",
+            "startDate": "2030-04-01",
+            "dayNum": 2,
+            "people": 2,
+            "roomCount": 1,
+            "checkIn": "2030-04-01",
+            "checkOut": "2030-04-02",
+            "budgetCents": 100000,
+            "preferences": [],
+            "constraints": {
+              "mustVisit": [
+                "湖畔展馆"
+              ]
+            }
+          },
+          "state": {
+            "attractions": [
+              {
+                "id": "102",
+                "name": "湖畔展馆",
+                "address": "湖畔",
+                "tags": "室内",
+                "openTime": "09:00-17:00",
+                "priceCents": 2000,
+                "position": [
+                  120.16,
+                  30.25
+                ]
+              },
+              {
+                "id": "101",
+                "name": "江南展馆",
+                "address": "江南",
+                "tags": "室内",
+                "openTime": "09:00-17:00",
+                "priceCents": 10000,
+                "position": [
+                  120.15,
+                  30.25
+                ]
+              },
+              {
+                "id": "103",
+                "name": "河畔展馆",
+                "address": "河畔",
+                "tags": "室内",
+                "openTime": "10:00-17:00",
+                "priceCents": 3000,
+                "position": [
+                  120.14,
+                  30.25
+                ]
+              }
+            ],
+            "hotels": [
+              {
+                "id": "201",
+                "name": "近湖旅店",
+                "priceCents": 30000,
+                "rating": "4.5",
+                "position": [
+                  120.155,
+                  30.25
+                ]
+              },
+              {
+                "id": "202",
+                "name": "远湖旅店",
+                "priceCents": 18000,
+                "rating": "4.3",
+                "position": [
+                  120.19,
+                  30.28
+                ]
+              }
+            ],
+            "routes": [
+              [
+                "101"
+              ],
+              [
+                "102"
+              ]
+            ],
+            "stays": [
+              [
+                "201",
+                "202"
+              ]
+            ],
+            "estimates": {
+              "交通费用": 9000,
+              "餐饮费用": 48000
+            },
+            "forecasts": [],
+            "weatherSource": "和风天气",
+            "queriedAt": "2030-03-31T01:00:00Z"
+          },
+          "starts": [
+            [
+              540
+            ],
+            [
+              540
+            ]
+          ],
+          "lockedStops": [],
+          "lockedNights": [],
+          "roomPrices": [
+            {
+              "hotelId": "201",
+              "roomId": "301",
+              "date": "2030-04-01",
+              "priceCents": 30000,
+              "sampledAt": "2030-03-31T01:00:00Z",
+              "source": "合成房价"
+            },
+            {
+              "hotelId": "202",
+              "roomId": "302",
+              "date": "2030-04-01",
+              "priceCents": 18000,
+              "sampledAt": "2030-03-31T01:00:00Z",
+              "source": "合成房价"
+            }
+          ]
+        },
+        "invalidatedInteractionId": "a0000000-0000-4000-8000-000000000003"
+      }
+    }
+  },
+  "ready": {
+    "model": "OperationResult",
+    "body": {
+      "operation": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "schemaVersion": 2,
+        "graphRevision": "budget-pilot-2",
+        "epoch": 2,
+        "operationId": "a0000000-0000-4000-8000-000000000005",
+        "stepId": "Budget",
+        "inputDigest": "8f82f72ace70209d807345af07d7d8cd5c56181540fb356651a09cc2f910607e"
+      },
+      "graph": {
+        "graphGeneration": 1,
+        "threadId": "a0000000-0000-4000-8000-000000000012",
+        "expectedCheckpointId": "a0000000-0000-4000-8000-000000000014",
+        "baseDraftVersion": 1
+      },
+      "checkpointId": "a0000000-0000-4000-8000-000000000015",
+      "usage": null,
+      "outcome": {
+        "type": "READY_TO_SAVE",
+        "reason": "within_estimate",
+        "draft": {
+          "draftVersion": 2,
+          "revisionCount": 1,
+          "draftDigest": "ca5572e0d754973ca06e33ccc73a093edc89b9f247e4da3eb924e371a4ab6e66",
+          "delta": {
+            "direction": "tickets",
+            "day": 1,
+            "before": "101",
+            "after": "103",
+            "savingsCents": 14000
+          },
+          "estimate": {
+            "currency": "CNY",
+            "scope": "GROUP_TOTAL",
+            "limitCents": 100000,
+            "totalCents": 97000,
+            "overBudgetCents": 0,
+            "ticketsCents": 10000,
+            "lodgingCents": 30000,
+            "transportCents": 9000,
+            "mealsCents": 48000,
+            "roomNights": 1,
+            "missing": [],
+            "excluded": [
+              "往返大交通",
+              "额外服务费"
+            ],
+            "estimatedAt": "2030-03-31T01:00:00Z",
+            "basis": "成人票 × 2 人，基础房价 × 1 间夜，公交 60–120 元、餐饮 320–640 元取中点"
+          }
+        }
+      }
+    }
+  },
+  "inspect": {
+    "model": "InspectRequest",
+    "body": {
+      "operation": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "schemaVersion": 2,
+        "graphRevision": "budget-pilot-2",
+        "epoch": 2,
+        "operationId": "a0000000-0000-4000-8000-000000000005",
+        "stepId": "Budget",
+        "inputDigest": "8f82f72ace70209d807345af07d7d8cd5c56181540fb356651a09cc2f910607e"
+      },
+      "graph": {
+        "graphGeneration": 1,
+        "threadId": "a0000000-0000-4000-8000-000000000012",
+        "expectedCheckpointId": "a0000000-0000-4000-8000-000000000014",
+        "baseDraftVersion": 1
+      },
+      "deadlineEpochMs": 1901149860000
+    }
+  },
+  "inspected": {
+    "model": "Inspection",
+    "body": {
+      "status": "FOUND",
+      "operation": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "schemaVersion": 2,
+        "graphRevision": "budget-pilot-2",
+        "epoch": 2,
+        "operationId": "a0000000-0000-4000-8000-000000000005",
+        "stepId": "Budget",
+        "inputDigest": "8f82f72ace70209d807345af07d7d8cd5c56181540fb356651a09cc2f910607e"
+      },
+      "graph": {
+        "graphGeneration": 1,
+        "threadId": "a0000000-0000-4000-8000-000000000012",
+        "expectedCheckpointId": "a0000000-0000-4000-8000-000000000014",
+        "baseDraftVersion": 1
+      },
+      "result": {
+        "operation": {
+          "taskId": "a0000000-0000-4000-8000-000000000001",
+          "workflowVersion": "budget-lg-v1",
+          "schemaVersion": 2,
+          "graphRevision": "budget-pilot-2",
+          "epoch": 2,
+          "operationId": "a0000000-0000-4000-8000-000000000005",
+          "stepId": "Budget",
+          "inputDigest": "8f82f72ace70209d807345af07d7d8cd5c56181540fb356651a09cc2f910607e"
+        },
+        "graph": {
+          "graphGeneration": 1,
+          "threadId": "a0000000-0000-4000-8000-000000000012",
+          "expectedCheckpointId": "a0000000-0000-4000-8000-000000000014",
+          "baseDraftVersion": 1
+        },
+        "checkpointId": "a0000000-0000-4000-8000-000000000015",
+        "usage": null,
+        "outcome": {
+          "type": "READY_TO_SAVE",
+          "reason": "within_estimate",
+          "draft": {
+            "draftVersion": 2,
+            "revisionCount": 1,
+            "draftDigest": "ca5572e0d754973ca06e33ccc73a093edc89b9f247e4da3eb924e371a4ab6e66",
+            "delta": {
+              "direction": "tickets",
+              "day": 1,
+              "before": "101",
+              "after": "103",
+              "savingsCents": 14000
+            },
+            "estimate": {
+              "currency": "CNY",
+              "scope": "GROUP_TOTAL",
+              "limitCents": 100000,
+              "totalCents": 97000,
+              "overBudgetCents": 0,
+              "ticketsCents": 10000,
+              "lodgingCents": 30000,
+              "transportCents": 9000,
+              "mealsCents": 48000,
+              "roomNights": 1,
+              "missing": [],
+              "excluded": [
+                "往返大交通",
+                "额外服务费"
+              ],
+              "estimatedAt": "2030-03-31T01:00:00Z",
+              "basis": "成人票 × 2 人，基础房价 × 1 间夜，公交 60–120 元、餐饮 320–640 元取中点"
+            }
+          }
+        }
+      }
+    }
+  },
+  "stop": {
+    "model": "StopRequest",
+    "body": {
+      "operation": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "schemaVersion": 2,
+        "graphRevision": "budget-pilot-2",
+        "epoch": 2,
+        "operationId": "a0000000-0000-4000-8000-000000000005",
+        "stepId": "Budget",
+        "inputDigest": "8f82f72ace70209d807345af07d7d8cd5c56181540fb356651a09cc2f910607e"
+      },
+      "graph": {
+        "graphGeneration": 1,
+        "threadId": "a0000000-0000-4000-8000-000000000012",
+        "expectedCheckpointId": "a0000000-0000-4000-8000-000000000014",
+        "baseDraftVersion": 1
+      },
+      "deadlineEpochMs": 1901149860000
+    }
+  },
+  "stopped": {
+    "model": "StopReceipt",
+    "body": {
+      "operation": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "schemaVersion": 2,
+        "graphRevision": "budget-pilot-2",
+        "epoch": 2,
+        "operationId": "a0000000-0000-4000-8000-000000000005",
+        "stepId": "Budget",
+        "inputDigest": "8f82f72ace70209d807345af07d7d8cd5c56181540fb356651a09cc2f910607e"
+      },
+      "graph": {
+        "graphGeneration": 1,
+        "threadId": "a0000000-0000-4000-8000-000000000012",
+        "expectedCheckpointId": "a0000000-0000-4000-8000-000000000014",
+        "baseDraftVersion": 1
+      },
+      "delivery": "signalled"
+    }
+  },
+  "noRoute": {
+    "model": "OperationResult",
+    "body": {
+      "operation": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "schemaVersion": 2,
+        "graphRevision": "budget-pilot-2",
+        "epoch": 1,
+        "operationId": "a0000000-0000-4000-8000-000000000017",
+        "stepId": "PlanItinerary",
+        "inputDigest": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "graph": null,
+      "checkpointId": null,
+      "usage": null,
+      "outcome": {
+        "type": "NO_SOLUTION",
+        "reason": "no_legal_route"
+      }
+    }
+  },
+  "staleParent": {
+    "model": "InternalError",
+    "body": {
+      "error": "stale_parent"
+    }
+  },
+  "doneFetchCandidates": {
+    "model": "OperationResult",
+    "body": {
+      "operation": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "schemaVersion": 2,
+        "graphRevision": "budget-pilot-2",
+        "epoch": 1,
+        "operationId": "a0000000-0000-4000-8000-000000000023",
+        "stepId": "FetchCandidates",
+        "inputDigest": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "graph": null,
+      "checkpointId": null,
+      "usage": null,
+      "outcome": {
+        "type": "STEP_DONE",
+        "delta": {
+          "attractionIds": [
+            "102",
+            "101",
+            "103"
+          ],
+          "hotelIds": [
+            "201",
+            "202"
+          ]
+        }
+      }
+    }
+  },
+  "donePlanItinerary": {
+    "model": "OperationResult",
+    "body": {
+      "operation": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "schemaVersion": 2,
+        "graphRevision": "budget-pilot-2",
+        "epoch": 1,
+        "operationId": "a0000000-0000-4000-8000-000000000024",
+        "stepId": "PlanItinerary",
+        "inputDigest": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "graph": null,
+      "checkpointId": null,
+      "usage": {
+        "inputTokens": 160,
+        "outputTokens": 26
+      },
+      "outcome": {
+        "type": "STEP_DONE",
+        "delta": {
+          "schedules": [
+            {
+              "attractionIds": [
+                "101"
+              ],
+              "tips": null
+            },
+            {
+              "attractionIds": [
+                "102"
+              ],
+              "tips": null
+            }
+          ],
+          "repairs": [
+            0,
+            0
+          ],
+          "conflictDay": null
+        }
+      }
+    }
+  },
+  "doneWeatherInquiry": {
+    "model": "OperationResult",
+    "body": {
+      "operation": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "schemaVersion": 2,
+        "graphRevision": "budget-pilot-2",
+        "epoch": 1,
+        "operationId": "a0000000-0000-4000-8000-000000000025",
+        "stepId": "WeatherInquiry",
+        "inputDigest": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "graph": null,
+      "checkpointId": null,
+      "usage": null,
+      "outcome": {
+        "type": "STEP_DONE",
+        "delta": {
+          "source": "和风天气",
+          "queriedAt": "2030-03-31T01:00:00Z",
+          "days": [
+            {
+              "date": "2030-04-01",
+              "weather": "暂无预报",
+              "temperature": null
+            },
+            {
+              "date": "2030-04-02",
+              "weather": "暂无预报",
+              "temperature": null
+            }
+          ]
+        }
+      }
+    }
+  },
+  "doneDistanceCalculation": {
+    "model": "OperationResult",
+    "body": {
+      "operation": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "schemaVersion": 2,
+        "graphRevision": "budget-pilot-2",
+        "epoch": 1,
+        "operationId": "a0000000-0000-4000-8000-000000000026",
+        "stepId": "DistanceCalculation",
+        "inputDigest": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "graph": null,
+      "checkpointId": null,
+      "usage": null,
+      "outcome": {
+        "type": "STEP_DONE",
+        "delta": {
+          "starts": [
+            [
+              540
+            ],
+            [
+              540
+            ]
+          ]
+        }
+      }
+    }
+  },
+  "acceptedFinal": {
+    "model": "OperationResult",
+    "body": {
+      "operation": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "schemaVersion": 2,
+        "graphRevision": "budget-pilot-2",
+        "epoch": 2,
+        "operationId": "a0000000-0000-4000-8000-000000000027",
+        "stepId": "Budget",
+        "inputDigest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      },
+      "graph": {
+        "graphGeneration": 1,
+        "threadId": "a0000000-0000-4000-8000-000000000012",
+        "expectedCheckpointId": "a0000000-0000-4000-8000-000000000028",
+        "baseDraftVersion": 3
+      },
+      "checkpointId": "a0000000-0000-4000-8000-000000000029",
+      "usage": null,
+      "outcome": {
+        "type": "READY_TO_SAVE",
+        "reason": "accepted",
+        "draft": {
+          "draftVersion": 3,
+          "revisionCount": 2,
+          "draftDigest": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "delta": null,
+          "estimate": {
+            "currency": "CNY",
+            "scope": "GROUP_TOTAL",
+            "limitCents": 80000,
+            "totalCents": 85000,
+            "overBudgetCents": 5000,
+            "ticketsCents": 10000,
+            "lodgingCents": 18000,
+            "transportCents": 9000,
+            "mealsCents": 48000,
+            "roomNights": 1,
+            "missing": [],
+            "excluded": [
+              "往返大交通",
+              "额外服务费"
+            ],
+            "estimatedAt": "2030-03-31T01:00:00Z",
+            "basis": "成人票 × 2 人，基础房价 × 1 间夜，公交 60–120 元、餐饮 320–640 元取中点"
+          }
+        }
+      }
+    }
+  },
+  "reissued": {
+    "model": "OperationResult",
+    "body": {
+      "operation": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "schemaVersion": 2,
+        "graphRevision": "budget-pilot-2",
+        "epoch": 2,
+        "operationId": "a0000000-0000-4000-8000-000000000016",
+        "stepId": "Budget",
+        "inputDigest": "e07fec77f7ab9ebddb1e87b66eb9c59e99273cf78264a699a557498d7ae253d0"
+      },
+      "graph": {
+        "graphGeneration": 1,
+        "threadId": "a0000000-0000-4000-8000-000000000012",
+        "expectedCheckpointId": "a0000000-0000-4000-8000-000000000014",
+        "baseDraftVersion": 1
+      },
+      "checkpointId": "a0000000-0000-4000-8000-000000000030",
+      "usage": null,
+      "outcome": {
+        "type": "INTERRUPTED",
+        "draft": {
+          "draftVersion": 1,
+          "revisionCount": 0,
+          "draftDigest": "ace7d8cd86fab87679f35c22e0ba2d8281915704a672d1ffee4fd78532ca5006",
+          "delta": null,
+          "estimate": {
+            "currency": "CNY",
+            "scope": "GROUP_TOTAL",
+            "limitCents": 100000,
+            "totalCents": 111000,
+            "overBudgetCents": 11000,
+            "ticketsCents": 24000,
+            "lodgingCents": 30000,
+            "transportCents": 9000,
+            "mealsCents": 48000,
+            "roomNights": 1,
+            "missing": [],
+            "excluded": [
+              "往返大交通",
+              "额外服务费"
+            ],
+            "estimatedAt": "2030-03-31T01:00:00Z",
+            "basis": "成人票 × 2 人，基础房价 × 1 间夜，公交 60–120 元、餐饮 320–640 元取中点"
+          }
+        },
+        "interruptId": "wait-2",
+        "reason": "over_budget",
+        "options": [
+          {
+            "change": {
+              "direction": "lodging",
+              "day": 1,
+              "before": "201",
+              "after": "202",
+              "savingsCents": 12000
+            },
+            "previewDigest": "6c062488ef82c8862739f4abb8bd912b566d71ac5124b2a8fcd285d372b5374d"
+          },
+          {
+            "change": {
+              "direction": "tickets",
+              "day": 1,
+              "before": "101",
+              "after": "103",
+              "savingsCents": 14000
+            },
+            "previewDigest": "4f5c04640abf40c15a06bddb064f8cdb60d01c60e603478a6ddd3ca745658437"
+          }
+        ],
+        "refresh": null
+      }
+    }
+  },
+  "reprice": {
+    "model": "ResumeRequest",
+    "body": {
+      "operation": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "schemaVersion": 2,
+        "graphRevision": "budget-pilot-2",
+        "epoch": 2,
+        "operationId": "a0000000-0000-4000-8000-000000000041",
+        "stepId": "Budget",
+        "inputDigest": "7654b24b3fc3ac5ab0fe267c23422ab8753411d6c272cc96c7cca8b6ffa76291"
+      },
+      "graph": {
+        "graphGeneration": 1,
+        "threadId": "a0000000-0000-4000-8000-000000000012",
+        "expectedCheckpointId": "a0000000-0000-4000-8000-000000000014",
+        "baseDraftVersion": 1
+      },
+      "deadlineEpochMs": 1901149860000,
+      "command": {
+        "kind": "refresh",
+        "interruptId": "wait-1",
+        "snapshot": {
+          "plan": {
+            "destination": "杭州",
+            "startDate": "2030-04-01",
+            "dayNum": 2,
+            "people": 2,
+            "roomCount": 1,
+            "checkIn": "2030-04-01",
+            "checkOut": "2030-04-02",
+            "budgetCents": 100000,
+            "preferences": [],
+            "constraints": {
+              "mustVisit": [
+                "湖畔展馆"
+              ]
+            }
+          },
+          "state": {
+            "attractions": [
+              {
+                "id": "102",
+                "name": "湖畔展馆",
+                "address": "湖畔",
+                "tags": "室内",
+                "openTime": "09:00-17:00",
+                "priceCents": 2000,
+                "position": [
+                  120.16,
+                  30.25
+                ]
+              },
+              {
+                "id": "101",
+                "name": "江南展馆",
+                "address": "江南",
+                "tags": "室内",
+                "openTime": "09:00-17:00",
+                "priceCents": 10000,
+                "position": [
+                  120.15,
+                  30.25
+                ]
+              },
+              {
+                "id": "103",
+                "name": "河畔展馆",
+                "address": "河畔",
+                "tags": "室内",
+                "openTime": "10:00-17:00",
+                "priceCents": 3000,
+                "position": [
+                  120.14,
+                  30.25
+                ]
+              }
+            ],
+            "hotels": [
+              {
+                "id": "201",
+                "name": "近湖旅店",
+                "priceCents": 30000,
+                "rating": "4.5",
+                "position": [
+                  120.155,
+                  30.25
+                ]
+              },
+              {
+                "id": "202",
+                "name": "远湖旅店",
+                "priceCents": 18000,
+                "rating": "4.3",
+                "position": [
+                  120.19,
+                  30.28
+                ]
+              }
+            ],
+            "routes": [
+              [
+                "101"
+              ],
+              [
+                "102"
+              ]
+            ],
+            "stays": [
+              [
+                "201",
+                "202"
+              ]
+            ],
+            "estimates": {
+              "交通费用": 9000,
+              "餐饮费用": 48000
+            },
+            "forecasts": [],
+            "weatherSource": "和风天气",
+            "queriedAt": "2030-03-31T01:00:00Z"
+          },
+          "starts": [
+            [
+              540
+            ],
+            [
+              540
+            ]
+          ],
+          "lockedStops": [],
+          "lockedNights": [],
+          "roomPrices": [
+            {
+              "hotelId": "201",
+              "roomId": "301",
+              "date": "2030-04-01",
+              "priceCents": 18000,
+              "sampledAt": "2030-03-31T01:00:00Z",
+              "source": "合成房价"
+            },
+            {
+              "hotelId": "202",
+              "roomId": "302",
+              "date": "2030-04-01",
+              "priceCents": 18000,
+              "sampledAt": "2030-03-31T01:00:00Z",
+              "source": "合成房价"
+            }
+          ]
+        },
+        "invalidatedInteractionId": "a0000000-0000-4000-8000-000000000003"
+      }
+    }
+  },
+  "priceWait": {
+    "model": "OperationResult",
+    "body": {
+      "operation": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "schemaVersion": 2,
+        "graphRevision": "budget-pilot-2",
+        "epoch": 2,
+        "operationId": "a0000000-0000-4000-8000-000000000041",
+        "stepId": "Budget",
+        "inputDigest": "7654b24b3fc3ac5ab0fe267c23422ab8753411d6c272cc96c7cca8b6ffa76291"
+      },
+      "graph": {
+        "graphGeneration": 1,
+        "threadId": "a0000000-0000-4000-8000-000000000012",
+        "expectedCheckpointId": "a0000000-0000-4000-8000-000000000014",
+        "baseDraftVersion": 1
+      },
+      "checkpointId": "a0000000-0000-4000-8000-000000000042",
+      "usage": null,
+      "outcome": {
+        "type": "INTERRUPTED",
+        "draft": {
+          "draftVersion": 2,
+          "revisionCount": 0,
+          "draftDigest": "e1dc968ccabbab025d79e060081fa50251e283b95b8ebb40b157e77ab858b3f5",
+          "delta": null,
+          "estimate": {
+            "currency": "CNY",
+            "scope": "GROUP_TOTAL",
+            "limitCents": 100000,
+            "totalCents": 99000,
+            "overBudgetCents": 0,
+            "ticketsCents": 24000,
+            "lodgingCents": 18000,
+            "transportCents": 9000,
+            "mealsCents": 48000,
+            "roomNights": 1,
+            "missing": [],
+            "excluded": [
+              "往返大交通",
+              "额外服务费"
+            ],
+            "estimatedAt": "2030-03-31T01:00:00Z",
+            "basis": "成人票 × 2 人，逐晚房价 × 1 间，交通和餐饮取同行估算"
+          }
+        },
+        "interruptId": "wait-price",
+        "reason": "price_changed",
+        "options": [
+          {
+            "change": null,
+            "previewDigest": "a17b174d7a1051eed8e897efe7fc4e2fcecee8d807cd0b16ad20353a9503aed4"
+          }
+        ],
+        "refresh": {
+          "previousDraftVersion": 1,
+          "previousTotalCents": 111000,
+          "sources": [
+            "nightly_room"
+          ]
+        }
+      }
+    }
+  },
+  "priceChoice": {
+    "model": "ResumeRequest",
+    "body": {
+      "operation": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "schemaVersion": 2,
+        "graphRevision": "budget-pilot-2",
+        "epoch": 3,
+        "operationId": "a0000000-0000-4000-8000-000000000046",
+        "stepId": "Budget",
+        "inputDigest": "18de23b2c3daf3dade054fab15f32de314f8c1f820dd257c61ff11e5903895a8"
+      },
+      "graph": {
+        "graphGeneration": 1,
+        "threadId": "a0000000-0000-4000-8000-000000000012",
+        "expectedCheckpointId": "a0000000-0000-4000-8000-000000000042",
+        "baseDraftVersion": 2
+      },
+      "deadlineEpochMs": 1901149860000,
+      "command": {
+        "kind": "choose",
+        "interruptId": "wait-price",
+        "interactionId": "a0000000-0000-4000-8000-000000000043",
+        "previewDigest": "a17b174d7a1051eed8e897efe7fc4e2fcecee8d807cd0b16ad20353a9503aed4",
+        "checkedAt": "2030-03-31T01:10:00Z",
+        "evidenceDigest": "e1dc968ccabbab025d79e060081fa50251e283b95b8ebb40b157e77ab858b3f5"
+      }
+    }
+  },
+  "priceReady": {
+    "model": "OperationResult",
+    "body": {
+      "operation": {
+        "taskId": "a0000000-0000-4000-8000-000000000001",
+        "workflowVersion": "budget-lg-v1",
+        "schemaVersion": 2,
+        "graphRevision": "budget-pilot-2",
+        "epoch": 3,
+        "operationId": "a0000000-0000-4000-8000-000000000046",
+        "stepId": "Budget",
+        "inputDigest": "18de23b2c3daf3dade054fab15f32de314f8c1f820dd257c61ff11e5903895a8"
+      },
+      "graph": {
+        "graphGeneration": 1,
+        "threadId": "a0000000-0000-4000-8000-000000000012",
+        "expectedCheckpointId": "a0000000-0000-4000-8000-000000000042",
+        "baseDraftVersion": 2
+      },
+      "checkpointId": "a0000000-0000-4000-8000-000000000047",
+      "usage": null,
+      "outcome": {
+        "type": "READY_TO_SAVE",
+        "reason": "price_confirmed",
+        "draft": {
+          "draftVersion": 2,
+          "revisionCount": 0,
+          "draftDigest": "e1dc968ccabbab025d79e060081fa50251e283b95b8ebb40b157e77ab858b3f5",
+          "delta": null,
+          "estimate": {
+            "currency": "CNY",
+            "scope": "GROUP_TOTAL",
+            "limitCents": 100000,
+            "totalCents": 99000,
+            "overBudgetCents": 0,
+            "ticketsCents": 24000,
+            "lodgingCents": 18000,
+            "transportCents": 9000,
+            "mealsCents": 48000,
+            "roomNights": 1,
+            "missing": [],
+            "excluded": [
+              "往返大交通",
+              "额外服务费"
+            ],
+            "estimatedAt": "2030-03-31T01:00:00Z",
+            "basis": "成人票 × 2 人，逐晚房价 × 1 间，交通和餐饮取同行估算"
+          }
+        }
+      }
+    }
+  }
+}

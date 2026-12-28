@@ -3,6 +3,8 @@ package com.hope.chufala.agent;
 import com.hope.chufala.common.exception.ResourceNotFoundException;
 import com.hope.chufala.infra.stream.PlanProgressStreamManager;
 import com.hope.chufala.infra.task.RedisPlanTaskStore;
+import com.hope.chufala.infra.budget.PlanAdmission;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.hope.chufala.model.dto.UserPlanDTO;
 import com.hope.chufala.model.vo.TravelItineraryVO;
 import com.hope.chufala.service.IPlanHistoryService;
@@ -19,10 +21,12 @@ public class PlanningService {
     private final RedisPlanTaskStore tasks;
     private final PlanProgressStreamManager progress;
     private final IPlanHistoryService history;
+    @Autowired(required = false)
+    private PlanAdmission admission;
 
     public String submit(Long userId, UserPlanDTO request) {
         request.validate();
-        String id = tasks.submitTask(userId, request);
+        String id = admission == null ? tasks.submitTask(userId, request) : admission.ordinary(userId, request);
         AiEvents.record("accepted", "plan", id, 1, "route", "python-v2");
         try {
             engine.planTravel(new PlanExecution(id, userId, 1, PlanStep.FetchCandidates.name()));

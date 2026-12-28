@@ -1,6 +1,33 @@
 import request from '@/utils/request'
 import { useTokenStore } from '@/stores/token'
 import type { PlanRequest } from '@/utils/plan'
+import { interactiveContract as contract, type CreatePlan, type Decision } from './interactivePlan'
+
+const interactivePath = '/agent/interactive-plans'
+const taskPath = (task: string) => interactivePath + '/' + encodeURIComponent(task)
+const options = { quiet: true, timeout: 15000 }
+
+async function checked<T>(result: Promise<unknown>, guard: (input: unknown) => input is { data: T }) {
+  const body = await result
+  if (!guard(body)) throw new Error('无法核对规划响应')
+  return body.data
+}
+
+export const interactivePlans = {
+  capabilities: () => checked(request.get(interactivePath + '/capabilities', options), contract.CapabilitiesResult),
+  list: (params?: { cursor?: string, createRequestId?: string }) =>
+    checked(request.get(interactivePath, { ...options, params }), contract.ListResult),
+  snapshot: (task: string) => checked(request.get(taskPath(task), options), contract.SnapshotResult),
+  events: (task: string) => '/api' + taskPath(task) + '/events',
+  create: (body: CreatePlan, revision: string) => checked(request.post(interactivePath, body, {
+    ...options, headers: revision && !body.plan.preferences.length ? { 'X-Preference-Revision': revision } : {}
+  }), contract.CreatedResult),
+  decide: (task: string, body: Decision) =>
+    checked(request.post(taskPath(task) + '/decisions', body, options), contract.AcceptedResult),
+  cancel: (task: string, key: string) => checked(request.delete(taskPath(task), {
+    ...options, headers: { 'Idempotency-Key': key }
+  }), contract.CancelledResult)
+}
 
 export const getTripPlanService = (plan: PlanRequest, revision?: string) =>
   request.post('/agent/plan', plan, {
@@ -25,8 +52,8 @@ export const revokePreferences = () => request.delete(preferencePath)
 export const cancelPlan = (taskId: string) =>
   request.delete(`/agent/plan/${encodeURIComponent(taskId)}`)
 
-export const getPlanByTask = (taskId: string) =>
-  request.get(`/agent/plan/task/${encodeURIComponent(taskId)}`)
+export const getPlanByTask = (taskId: string, quiet = false) =>
+  request.get(`/agent/plan/task/${encodeURIComponent(taskId)}`, { quiet })
 
 export const cancelChat = (messageId: string) =>
   request.delete(`/agent/chat/stream/${encodeURIComponent(messageId)}`)

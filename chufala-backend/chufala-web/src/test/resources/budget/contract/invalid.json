@@ -1,0 +1,659 @@
+[
+  {
+    "sample": "create",
+    "path": "userId",
+    "value": "42"
+  },
+  {
+    "sample": "create",
+    "path": "plan.owner",
+    "value": "attacker"
+  },
+  {
+    "sample": "create",
+    "path": "plan.budget",
+    "value": -1
+  },
+  {
+    "sample": "create",
+    "path": "plan.budget",
+    "value": 1000.001
+  },
+  {
+    "sample": "create",
+    "path": "plan.budget",
+    "value": 100000000
+  },
+  {
+    "sample": "create",
+    "path": "plan.budget",
+    "value": "1000"
+  },
+  {
+    "sample": "create",
+    "path": "plan.budgetScope",
+    "value": "per_person"
+  },
+  {
+    "sample": "create",
+    "path": "budgetConfirmed",
+    "value": false
+  },
+  {
+    "sample": "create",
+    "path": "budgetConfirmed",
+    "value": 1
+  },
+  {
+    "sample": "create",
+    "path": "requestId",
+    "value": "bad"
+  },
+  {
+    "sample": "decide",
+    "path": "confirmed",
+    "value": false
+  },
+  {
+    "sample": "decide",
+    "path": "baseDraftVersion",
+    "value": 0
+  },
+  {
+    "sample": "decide",
+    "path": "optionId",
+    "value": "tickets"
+  },
+  {
+    "sample": "decide",
+    "path": "action",
+    "value": "accept"
+  },
+  {
+    "sample": "decide",
+    "path": "priceCents",
+    "value": 0
+  },
+  {
+    "sample": "decide",
+    "path": "threadId",
+    "value": "forged"
+  },
+  {
+    "sample": "decide",
+    "path": "checkpointId",
+    "value": "forged"
+  },
+  {
+    "sample": "decide",
+    "path": "operationId",
+    "value": "a0000000-0000-4000-8000-000000000009"
+  },
+  {
+    "sample": "decide",
+    "path": "confirmed"
+  },
+  {
+    "sample": "waiting",
+    "path": "data.eventSeq",
+    "value": 123
+  },
+  {
+    "sample": "waiting",
+    "path": "data.threadId",
+    "value": "leak"
+  },
+  {
+    "sample": "waiting",
+    "path": "data.options.0.change.direction",
+    "value": "accept"
+  },
+  {
+    "sample": "waiting",
+    "path": "data.options.0.change.savingsCents",
+    "value": 0
+  },
+  {
+    "sample": "waiting",
+    "path": "data.options.0.estimatedCents",
+    "value": 98000
+  },
+  {
+    "sample": "waiting",
+    "path": "data.options.1.optionId",
+    "value": "a0000000-0000-4000-8000-000000000004"
+  },
+  {
+    "sample": "waiting",
+    "path": "data.options.1.change.direction",
+    "value": "lodging"
+  },
+  {
+    "sample": "waiting",
+    "path": "data.estimate.totalCents",
+    "value": 999
+  },
+  {
+    "sample": "waiting",
+    "path": "data.revisionCount",
+    "value": 2
+  },
+  {
+    "sample": "final",
+    "path": "data.options.0.change",
+    "value": {
+      "direction": "lodging",
+      "day": 1,
+      "before": "201",
+      "after": "202",
+      "savingsCents": 12000
+    }
+  },
+  {
+    "sample": "complete",
+    "path": "data.planId",
+    "value": 123
+  },
+  {
+    "sample": "complete",
+    "path": "data.interactionId",
+    "value": "a0000000-0000-4000-8000-000000000003"
+  },
+  {
+    "sample": "event",
+    "path": "event",
+    "value": "complete"
+  },
+  {
+    "sample": "saving",
+    "path": "code",
+    "value": 0
+  },
+  {
+    "sample": "step",
+    "path": "operation.workflowVersion",
+    "value": "python-v2"
+  },
+  {
+    "sample": "step",
+    "path": "operation.schemaVersion",
+    "value": 1
+  },
+  {
+    "sample": "step",
+    "path": "operation.stepId",
+    "value": "CalculateBudget"
+  },
+  {
+    "sample": "step",
+    "path": "operation.epoch",
+    "value": 0
+  },
+  {
+    "sample": "step",
+    "path": "operation.inputDigest",
+    "value": "bad"
+  },
+  {
+    "sample": "stepDone",
+    "path": "outcome.delta",
+    "value": {
+      "starts": [
+        [
+          540
+        ]
+      ]
+    }
+  },
+  {
+    "sample": "start",
+    "path": "graph.expectedCheckpointId",
+    "value": "old"
+  },
+  {
+    "sample": "start",
+    "path": "snapshot.state.userId",
+    "value": "42"
+  },
+  {
+    "sample": "start",
+    "path": "snapshot.roomPrices.0.roomId"
+  },
+  {
+    "sample": "start",
+    "path": "snapshot.starts",
+    "value": []
+  },
+  {
+    "sample": "start",
+    "path": "snapshot.state.routes.0",
+    "value": []
+  },
+  {
+    "sample": "resume",
+    "path": "graph.expectedCheckpointId",
+    "value": null
+  },
+  {
+    "sample": "resume",
+    "path": "command.priceCents",
+    "value": 0
+  },
+  {
+    "sample": "resume",
+    "path": "command.previewDigest"
+  },
+  {
+    "sample": "refresh",
+    "path": "command.previewDigest",
+    "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+    "sample": "inspect",
+    "path": "command",
+    "value": {}
+  },
+  {
+    "sample": "stop",
+    "path": "userId",
+    "value": 42
+  },
+  {
+    "sample": "interrupt",
+    "path": "outcome.options",
+    "value": []
+  },
+  {
+    "sample": "interrupt",
+    "path": "outcome.reason"
+  },
+  {
+    "sample": "interrupt",
+    "path": "outcome.type",
+    "value": "READY_TO_SAVE"
+  },
+  {
+    "sample": "interrupt",
+    "path": "outcome.draft.revisionCount",
+    "value": 2
+  },
+  {
+    "sample": "interrupt",
+    "path": "outcome.options.1.change.direction",
+    "value": "lodging"
+  },
+  {
+    "sample": "interrupt",
+    "path": "outcome.draft.estimate.scope",
+    "value": "PER_PERSON"
+  },
+  {
+    "sample": "interrupt",
+    "path": "usage",
+    "value": {
+      "inputTokens": 10,
+      "outputTokens": 0
+    }
+  },
+  {
+    "sample": "ready",
+    "path": "outcome.interruptId",
+    "value": "wait-2"
+  },
+  {
+    "sample": "ready",
+    "path": "outcome.draft.estimate.missing",
+    "value": [
+      "第1晚房价"
+    ]
+  },
+  {
+    "sample": "ready",
+    "path": "checkpointId",
+    "value": "a0000000-0000-4000-8000-000000000014"
+  },
+  {
+    "sample": "noRoute",
+    "path": "outcome.type",
+    "value": "READY_TO_SAVE"
+  },
+  {
+    "sample": "staleParent",
+    "path": "error",
+    "value": "unknown"
+  },
+  {
+    "sample": "create",
+    "path": "plan.constraints.continuousStay",
+    "value": null
+  },
+  {
+    "sample": "create",
+    "path": "plan.budget",
+    "value": 0.001
+  },
+  {
+    "sample": "create",
+    "path": "plan.constraints.mustVisit",
+    "value": [
+      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    ]
+  },
+  {
+    "sample": "create",
+    "path": "plan.constraints.avoid",
+    "value": [
+      "湖畔展馆"
+    ]
+  },
+  {
+    "sample": "waiting",
+    "path": "data.expiresAt",
+    "value": "2030-02-30T13:00:00Z"
+  },
+  {
+    "sample": "waiting",
+    "path": "data.version",
+    "value": 1
+  },
+  {
+    "sample": "decide",
+    "path": "confirmed",
+    "value": 1
+  },
+  {
+    "sample": "waiting",
+    "path": "data.estimate.lodgingCents",
+    "value": -100
+  },
+  {
+    "sample": "final",
+    "path": "data.reason",
+    "value": "missing"
+  },
+  {
+    "sample": "missing",
+    "path": "data.reason",
+    "value": "no_savings"
+  },
+  {
+    "sample": "missing",
+    "path": "data.estimate.missing",
+    "value": []
+  },
+  {
+    "sample": "complete",
+    "path": "data.estimate"
+  },
+  {
+    "sample": "complete",
+    "path": "data.revisionCount",
+    "value": 3
+  },
+  {
+    "sample": "complete",
+    "path": "code",
+    "value": false
+  },
+  {
+    "sample": "step",
+    "path": "operation.stepId",
+    "value": "Budget"
+  },
+  {
+    "sample": "step",
+    "path": "state.estimates.userId",
+    "value": 42
+  },
+  {
+    "sample": "start",
+    "path": "snapshot.roomPrices",
+    "value": []
+  },
+  {
+    "sample": "step",
+    "path": "state.attractions.0.duration",
+    "value": 0
+  },
+  {
+    "sample": "start",
+    "path": "snapshot.state.hotels.0.priceCents"
+  },
+  {
+    "sample": "start",
+    "path": "snapshot.roomPrices.0.priceCents"
+  },
+  {
+    "sample": "donePlanItinerary",
+    "path": "usage.inputTokens",
+    "value": -1
+  },
+  {
+    "sample": "donePlanItinerary",
+    "path": "outcome.delta.schedules.0.attractionIds",
+    "value": []
+  },
+  {
+    "sample": "stepDone",
+    "path": "outcome.delta.stays.0",
+    "value": [
+      "fake"
+    ]
+  },
+  {
+    "sample": "stop",
+    "path": "operation.graphRevision",
+    "value": "budget-lab-1"
+  },
+  {
+    "sample": "stopped",
+    "path": "graph",
+    "value": null
+  },
+  {
+    "sample": "ready",
+    "path": "usage"
+  },
+  {
+    "sample": "acceptedFinal",
+    "path": "outcome.draft.draftVersion",
+    "value": 4
+  },
+  {
+    "sample": "acceptedFinal",
+    "path": "outcome.reason",
+    "value": "within_estimate"
+  },
+  {
+    "sample": "inspected",
+    "path": "result.operation.epoch",
+    "value": 1
+  },
+  {
+    "sample": "inspected",
+    "path": "result.graph.threadId",
+    "value": "a0000000-0000-4000-8000-000000000042"
+  },
+  {
+    "sample": "graphCapabilities",
+    "path": "schemaVersion",
+    "value": 1
+  },
+  {
+    "sample": "priceCard",
+    "path": "data.refresh",
+    "value": null
+  },
+  {
+    "sample": "priceCard",
+    "path": "data.refresh.previousDraftVersion",
+    "value": 2
+  },
+  {
+    "sample": "priceCard",
+    "path": "data.refresh.sources",
+    "value": []
+  },
+  {
+    "sample": "priceCard",
+    "path": "data.refresh.sources.0",
+    "value": "model"
+  },
+  {
+    "sample": "priceCard",
+    "path": "data.refresh.previousTotalCents",
+    "value": -1
+  },
+  {
+    "sample": "priceCard",
+    "path": "data.options.0.change",
+    "value": {
+      "direction": "lodging",
+      "day": 1,
+      "before": "201",
+      "after": "202",
+      "savingsCents": 12000
+    }
+  },
+  {
+    "sample": "priceCard",
+    "path": "data.estimate.missing",
+    "value": [
+      "住宿"
+    ]
+  },
+  {
+    "sample": "priceCard",
+    "path": "data.options",
+    "value": []
+  },
+  {
+    "sample": "priceCard",
+    "path": "data.status",
+    "value": "WAITING_CHOICE"
+  },
+  {
+    "sample": "priceCard",
+    "path": "data.reason",
+    "value": "missing"
+  },
+  {
+    "sample": "priceCard",
+    "path": "data.options.0.estimatedCents",
+    "value": 111000
+  },
+  {
+    "sample": "confirmPrice",
+    "path": "confirmed",
+    "value": false
+  },
+  {
+    "sample": "confirmPrice",
+    "path": "priceCents",
+    "value": 99000
+  },
+  {
+    "sample": "confirmPrice",
+    "path": "change",
+    "value": null
+  },
+  {
+    "sample": "capabilities",
+    "path": "data.savePolicy",
+    "value": "AUTO_IF_COMPLETE_WITHIN_LIMIT"
+  },
+  {
+    "sample": "oldPriceCard",
+    "path": "code",
+    "value": 410
+  },
+  {
+    "sample": "oldPriceCard",
+    "path": "data.reason",
+    "value": "price_changed"
+  },
+  {
+    "sample": "reprice",
+    "path": "command.interactionId",
+    "value": "a0000000-0000-4000-8000-000000000043"
+  },
+  {
+    "sample": "reprice",
+    "path": "command.previewDigest",
+    "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+    "sample": "priceWait",
+    "path": "outcome.refresh",
+    "value": null
+  },
+  {
+    "sample": "priceWait",
+    "path": "outcome.draft.draftVersion",
+    "value": 1
+  },
+  {
+    "sample": "priceWait",
+    "path": "outcome.reason",
+    "value": "no_savings"
+  },
+  {
+    "sample": "priceWait",
+    "path": "outcome.refresh.sources",
+    "value": [
+      "hotels",
+      "hotels"
+    ]
+  },
+  {
+    "sample": "priceWait",
+    "path": "outcome.draft.estimate.missing",
+    "value": [
+      "房价"
+    ]
+  },
+  {
+    "sample": "priceWait",
+    "path": "graph.baseDraftVersion",
+    "value": 0
+  },
+  {
+    "sample": "priceReady",
+    "path": "outcome.reason",
+    "value": "within_estimate"
+  },
+  {
+    "sample": "priceReady",
+    "path": "outcome.draft.draftVersion",
+    "value": 3
+  },
+  {
+    "sample": "priceReady",
+    "path": "outcome.draft.revisionCount",
+    "value": 1
+  },
+  {
+    "sample": "priceChoice",
+    "path": "operation.graphRevision",
+    "value": "budget-pilot-1"
+  },
+  {
+    "sample": "priceChoice",
+    "path": "command.kind",
+    "value": "refresh"
+  },
+  {
+    "sample": "ready",
+    "path": "outcome.reason",
+    "value": "price_confirmed"
+  },
+  {
+    "sample": "priceReady",
+    "path": "outcome.reason",
+    "value": "accepted"
+  },
+  {
+    "sample": "refresh",
+    "path": "command.invalidatedInteractionId"
+  }
+]

@@ -1,7 +1,7 @@
 <template>
   <div class="travel-planner">
     <div class="guide-wrap">
-      <header class="guide-toolbar">
+      <header v-if="!budget.panel" class="guide-toolbar">
         <span class="folio">
           <el-icon><Notebook v-if="viewing" /><Compass v-else /></el-icon>{{ viewing ? '旅行手册' : '旅行规划' }}
         </span>
@@ -12,11 +12,30 @@
         <button v-else-if="currentHistoryId && !viewing && !isPlanning && !loadingDetail" @click="backToPlan">返回原行程</button>
         <button v-if="!viewing && !isPlanning && !planningFailure && !currentHistoryId" @click="openBrief()"><el-icon><EditPen /></el-icon>一句话规划</button>
         <button v-if="!viewing && !isPlanning" @click="ask(false)"><el-icon><ChatDotRound /></el-icon>旅行顾问</button>
+        <button v-if="budget.capability || budget.list.length || budget.listError" class="task-btn"
+          :disabled="isPlanning || loadingDetail || isGenerating" @click="budget.drawer = true; budget.load()">
+          <el-icon><Wallet /></el-icon>预算任务{{ budget.todo ? ' · 1 待办' : '' }}
+        </button>
         <button class="history-btn" :disabled="isPlanning || loadingDetail || isGenerating" @click="showHistory = true">
           <el-icon><Clock /></el-icon>规划历史
         </button>
       </header>
 
+      <el-drawer class="journal-drawer" v-model="budget.drawer" title="我的预算任务" :size="compact ? '94%' : 410"
+        append-to-body @closed="budgetChoice?.focusTitle()">
+        <p v-if="budget.listing" role="status">正在读取任务…</p>
+        <button v-else-if="budget.listError" @click="budget.load()">任务读取失败，重新加载</button>
+        <el-empty v-else-if="!budget.list.length" description="暂无预算任务" />
+        <div v-for="item in budget.list" :key="item.taskId" class="entry">
+          <button class="history-item" @click="budget.open(item.taskId, item.destination)">
+            <strong>{{ item.destination }} · {{ labels[item.status] }}</strong>
+            <small>{{ dayjs(item.updatedAt).format('YYYY-MM-DD HH:mm') }} 更新
+              <template v-if="item.expiresAt"> · {{ dayjs(item.expiresAt).format('MM-DD HH:mm') }} 截止</template>
+            </small>
+          </button>
+        </div>
+        <button v-if="budget.cursor" :disabled="budget.listing" @click="budget.load(true)">加载更多任务</button>
+      </el-drawer>
       <el-drawer class="journal-drawer" v-model="showHistory" title="规划历史" :size="compact ? Math.round(viewportWidth * .94) : 410" append-to-body>
         <p v-if="loadingHistory">正在读取历史…</p>
         <button v-else-if="historyError" @click="loadHistory">读取失败，重新加载</button>
@@ -32,7 +51,8 @@
         </div>
       </el-drawer>
 
-      <div v-if="loadingDetail || detailError" class="paper" role="status">
+      <GuideBudgetChoice v-if="budget.panel" ref="budgetChoice" :state="budget" />
+      <div v-else-if="loadingDetail || detailError" class="paper" role="status">
         <h2>{{ loadingDetail ? '正在打开行程…' : '暂时无法打开这份行程' }}</h2>
         <template v-if="detailError">
           <button class="primary" @click="applyHistory(detailError)">重新加载</button>
@@ -41,7 +61,7 @@
       </div>
       <div v-else-if="isPlanning || planningFailure" class="loading-state paper">
         <div class="loading-state__topline">
-          <span class="loading-state__eyebrow"><span v-if="isPlanning" class="loading-state__pulse"></span> {{ travelForm.destination }} · {{ isPlanning ? '行程编排中' : planningFailure === '已取消规划' ? '已取消' : '行程编排中断' }}</span>
+          <span class="loading-state__eyebrow"><span v-if="isPlanning" class="loading-state__pulse"></span> {{ restoredTask ? '上次规划' : travelForm.destination }} · {{ isPlanning ? '行程编排中' : planningFailure === '已取消规划' ? '已取消' : '行程编排中断' }}</span>
           <span class="planning-connection" :class="`planning-connection--${planningConnectionState}`">{{ savingPlan ? '正在保存' : planningFailure === '已取消规划' ? '已取消' : planningConnectionLabel }}</span>
         </div>
         <h2>{{ isPlanning ? '你的旅程，正在成形' : '规划已暂停' }}</h2>
@@ -53,7 +73,7 @@
             {{ savingPlan ? '正在保存行程' : cancellingPlan ? '正在取消' : '取消规划' }}
           </button>
           <button v-if="['offline','reconnecting'].includes(planningConnectionState)" class="primary" type="button" @click="retryPlanningConnection">重新连接进度</button>
-          <button v-else-if="!isPlanning" class="primary" type="button" @click="generateItinerary">重新生成行程</button>
+          <button v-else-if="!isPlanning && !restoredTask" class="primary" type="button" @click="generateItinerary">重新生成行程</button>
           <button v-if="!isPlanning" @click="planningFailure = ''">修改需求</button>
         </div>
         <div class="planning-route-visual" aria-hidden="true">
@@ -172,6 +192,14 @@
               <label><input type="checkbox" v-model="rules.continuousStay" /> 尽量连住同一家酒店</label>
             </details>
             <button type="button" class="generate-btn primary" :disabled="isGenerating" @click="generateItinerary">{{ editing ? '生成新行程' : '生成我的行程' }}</button>
+            <button v-if="budget.todo" type="button" class="budget-start" :disabled="isGenerating"
+              @click="budget.open(budget.todo.taskId, budget.todo.destination)">继续预算规划 · {{ budget.todo.destination }} · {{ labels[budget.todo.status] }}</button>
+            <details v-else-if="budget.capability?.canCreate" class="interactive-entry">
+              <summary><el-icon><Wallet /></el-icon>超出预算时，让我选怎么调整</summary>
+              <p>按同行总额估算门票、住宿、餐饮和市内交通。超支时最多调整两次。费用齐全且未超预算会自动保存，变价后需再次确认。不含往返大交通和额外服务费。</p>
+              <button type="button" class="budget-start" :disabled="isGenerating || travelForm.budget == null"
+                @click="generateItinerary(true)">确认总预算 {{ travelForm.budget == null ? '' : money(travelForm.budget) }} 并分步规划</button>
+            </details>
           </el-form>
         </section>
         <aside class="ideas">
@@ -391,19 +419,15 @@
                 </div>
               </div>
               <p v-else-if="!chatMessages.length" class="empty-chat">这段对话还没有消息</p>
-              <div v-for="(msg, index) in chatMessages" :key="msg.id" class="message-row" :class="msg.role">
+              <div v-for="(msg, index) in chatMessages" :key="msg.id ?? index" class="message-row" :class="msg.role">
                 <img v-if="msg.role === 'ai'" class="message-avatar" src="@/assets/b.jpg" alt="旅行顾问">
                 <img v-else-if="userInfoStore.info?.avatar" class="message-avatar" :src="userInfoStore.info.avatar" alt="我">
                 <div class="message-content">
+                  <ReplyProgress v-if="msg.role === 'ai'" :reply="msg" :active="msg.id === active"
+                    :sending="!msg.id && isGenerating && index === chatMessages.length - 1" />
                   <div v-if="msg.content" class="message-bubble">
-                    <div v-if="msg.role === 'ai'">
-                      <div v-if="msg.content === '...' && isGenerating && index === chatMessages.length - 1" class="typing-indicator">
-                        <span></span><span></span><span></span>
-                      </div>
-                      <div v-else class="markdown-body" :class="{ 'streaming-cursor': isGenerating && index === chatMessages.length - 1 }">
-                        <MarkdownRender :content="preprocessMarkdown(msg.content)" :max-live-nodes="0" />
-                      </div>
-                    </div>
+                    <ReplyBody v-if="msg.role === 'ai'" :reply="msg"
+                      :class="{ 'streaming-cursor': msg.id === active && !msg.connection }" />
                     <div v-else style="white-space: pre-wrap;">{{ msg.content }}</div>
                   </div>
                   <ReplyDetails v-if="msg.role === 'ai'" :reply="msg" :active="msg.id === active ? active : undefined" />
@@ -479,6 +503,9 @@ import ChatModelPicker from '@/components/ChatModelPicker.vue'
 import ChatHistory from '@/components/ChatHistory.vue'
 import GuideCompare from '@/components/GuideCompare.vue'
 import GuideMap from '@/components/GuideMap.vue'
+import GuideBudgetChoice from '@/components/GuideBudgetChoice.vue'
+import { useInteractivePlan } from '@/utils/useInteractivePlan'
+import { labels } from '@/utils/interactiveProgress'
 import {
   Calendar, ChatDotRound, CircleCheckFilled, Compass, Download, EditPen, Guide, Location,
   Notebook, Operation, Plus, Refresh, Switch, User, Wallet, Clock, MapLocation,
@@ -496,49 +523,13 @@ import { config } from '@/utils/config';
 import { useTokenStore } from '@/stores/token';
 import { authSse, SseHttpError } from '@/utils/authSse';
 import ReplyDetails from '@/components/ReplyDetails.vue';
+import ReplyProgress from '@/components/ReplyProgress.vue';
 import PlanningNotes from '@/components/PlanningNotes.vue';
 import { activeTrip } from '@/utils/activeTrip';
-import { parseProposal, restoreDrafts } from '@/utils/chatStream';
-import { useChatReply } from '@/utils/useChatReply';
-import MarkdownRender from 'markstream-vue';
-import 'markstream-vue/index.css';
+import { restoreReply, useChatReply } from '@/utils/useChatReply';
+import ReplyBody from '@/components/ReplyBody.vue'
 
 const GuideBudget = defineAsyncComponent(() => import('@/components/GuideBudget.vue'))
-
-const preprocessMarkdown = (content) => {
-  if (!content) return '';
-  let processedContent = content;
-
-  // 0. 预处理：尝试修复丢失的空格 (针对紧凑输出)
-  //  "##标题" -> "## 标题" (限制为 ##+ 以避免 #1 标签)
-  processedContent = processedContent.replace(/(#{2,6})([^\s#])/g, '$1 $2');
-  // "1.内容" -> "1. 内容" (排除数字，如 1.2，且要求前面是行首或空白符)
-  processedContent = processedContent.replace(/(^|[\s\n])(\d+\.)([^\s\d])/g, '$1$2 $3');
-  // " -内容" -> " - 内容" (仅处理前面有空格的情况，避免破坏 "上海-北京")
-  processedContent = processedContent.replace(/(\s-)([^\s])/g, '$1 $2');
-
-  // 紧凑的中文列表格式 (包括前面无空格的情况): "文字-列表项:" -> "文字\n\n- 列表项:"
-  processedContent = processedContent.replace(/([^\n])\s*-\s*(\**[\u4e00-\u9fa5]{2,10}\**[:：])/g, '$1\n\n- $2');
-
-  // 流式输出可能导致换行符丢失，手动补充 Markdown 换行
-  // 1. 标题前加换行，保留开头连续的 #，避免把三级标题拆成两个标题。
-  processedContent = processedContent.replace(/([^\n#])\s*(#{1,6}\s)/g, '$1\n\n$2');
-  // 2. 有序列表前加换行 (吞掉前面的空格)
-  processedContent = processedContent.replace(/([^\n])\s*(\d+\.\s)/g, '$1\n\n$2');
-  // 3. 无序列表前加换行 (吞掉前面的空格)
-  processedContent = processedContent.replace(/([^\n])\s*(-\s)/g, '$1\n\n$2');
-  // 4. 代码块前加换行 (吞掉前面的空格)
-  processedContent = processedContent.replace(/([^\n])\s*(```)/g, '$1\n\n$2');
-
-  // 5. 修复紧凑的列表项 (针对截图中的问题)
-  // 情况A: "标点-文字" -> "标点\n\n- 文字" (如 "时间：-清晨", "建议：-使用")
-  processedContent = processedContent.replace(/([：:。；;！!])\s*-([^\s\-])/g, '$1\n\n- $2');
-
-  // 情况B: 列表项缺少空格 "\n-文字" -> "\n- 文字"
-  processedContent = processedContent.replace(/\n-([^\s\-])/g, '\n- $1');
-
-  return processedContent;
-};
 
 const userInfoStore = useUserInfoStore();
 const tokenStore = useTokenStore();
@@ -657,7 +648,7 @@ const chatBody = ref()
 const chatThread = ref()
 const selectedDay = ref(0)
 const today = computed(() => itinerary.value[selectedDay.value])
-const hasSchedule = computed(() => planVersion.value && planningInfo.value?.workflow === 'python-v2'
+const hasSchedule = computed(() => planVersion.value && ['python-v2', 'budget-lg-v1'].includes(planningInfo.value?.workflow)
   && planningInfo.value.constraints && budgetSummary.value?.breakdown
   && today.value?.activities.length && today.value.activities.every(stop => stop.visit))
 const pendingForDay = computed(() => {
@@ -752,13 +743,18 @@ const loadSession = async (id, fromHistory = false) => {
       chatMessages.value = res.data.map(msg => ({
         id: msg.id,
         role: msg.role === 'user' ? 'user' : 'ai',
-        content: msg.content || '',
-        generationStatus: msg.generationStatus,
-        proposal: parseProposal(msg.proposal),
-        drafts: restoreDrafts(msg.drafts),
+        ...restoreReply(msg, id),
         time: new Date(msg.createTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       }));
       scrollChat();
+      if (fromHistory) {
+        const reply = chatMessages.value.slice().reverse().find(msg => msg.role === 'ai' && msg.generationStatus === 'GENERATING')
+        if (reply?.id) {
+          isGenerating.value = true
+          try { await consume({ conversationId: id, messageId: reply.id }, reply) }
+          finally { isGenerating.value = false }
+        }
+      }
     }
   } catch (error) {
     if (version !== chatVersion) return
@@ -894,7 +890,7 @@ watch(chatBody, (body, _, onCleanup) => {
   observer.observe(chatThread.value)
   onCleanup(() => observer.disconnect())
 }, { flush: 'post' })
-const { active, remember, savedSession, consume } = useChatReply('chufala:chat-task', scrollChat);
+const { active, remember, savedSession, consume } = useChatReply('chufala:chat-task:' + userInfoStore.info.id, scrollChat);
 
 const resumeChatTask = async () => {
   const { conversationId, messageId } = savedSession();
@@ -904,7 +900,7 @@ const resumeChatTask = async () => {
   try {
     await loadSession(conversationId);
     if (!messageId || currentSessionId.value !== conversationId) return;
-    const aiMessage = chatMessages.value.find(msg => msg.id === messageId);
+    const aiMessage = chatMessages.value.find(msg => msg.id === messageId && msg.role === 'ai');
     if (aiMessage) await consume({ messageId, conversationId }, aiMessage);
   } finally {
     isGenerating.value = false;
@@ -926,7 +922,7 @@ const sendMessage = async (text) => {
     time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   });
   chatMessages.value.push({
-    id: Date.now() + 1, role: 'ai', content: '...',
+    role: 'ai', content: '',
     time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   });
   // Always mutate Vue's proxy, not the raw object passed into the reactive array.
@@ -950,7 +946,10 @@ const sendMessage = async (text) => {
     if (!response.ok) throw new Error(response.status === 403 && model === 'deepseek' ? 'VIP_REQUIRED' : `HTTP ${response.status}`);
     const conversationId = response.headers.get('X-Conversation-Id');
     const messageId = response.headers.get('X-Message-Id');
-    if (!conversationId || !messageId) throw new Error('聊天响应缺少会话标识');
+    if (!conversationId || !messageId || (currentSessionId.value && currentSessionId.value !== conversationId)) {
+      await response.body?.cancel()
+      throw new Error('聊天会话标识不匹配')
+    }
     currentSessionId.value = conversationId;
     aiMessage.id = messageId;
     if (!chatHistory.value.some(item => item.id === conversationId)) {
@@ -1135,7 +1134,8 @@ const planningWeatherDays = computed(() => {
     }));
 });
 const planningStageStateLabel = state => ({ PENDING: '待开始', RUNNING: '进行中', COMPLETED: '已完成', FAILED: '未完成' })[state] || '待开始';
-const PLANNING_TASK_KEY = 'chufala:planning-task';
+const PLANNING_TASK_KEY = 'chufala:planning-task:' + userInfoStore.info.id;
+const restoredTask = ref(false)
 const clearSavedPlanningTask = () => {
   try { sessionStorage.removeItem(PLANNING_TASK_KEY); }
   catch (error) { console.warn('清理本地规划任务失败', error); }
@@ -1208,9 +1208,8 @@ const savePlanningStreamState = () => {
     const saved = JSON.parse(sessionStorage.getItem(PLANNING_TASK_KEY) || 'null');
     if (saved?.taskId !== activePlanningTaskId.value) return;
     sessionStorage.setItem(PLANNING_TASK_KEY, JSON.stringify({
-      ...saved,
+      taskId: activePlanningTaskId.value,
       lastEventId: planningLastEventId,
-      snapshot: planningSnapshot.value,
     }));
   } catch (error) {
     console.warn('保存规划进度失败', error);
@@ -1397,26 +1396,30 @@ const retryPlanningConnection = () => {
   connectPlanningTask(activePlanningTaskId.value);
 };
 
-const resumePlanningTask = () => {
+const resumePlanningTask = async () => {
+  if (!userInfoStore.info.id || !tokenStore.accessToken || budget.panel) return
   try {
-    const saved = JSON.parse(sessionStorage.getItem(PLANNING_TASK_KEY) || 'null');
+    let saved = JSON.parse(sessionStorage.getItem(PLANNING_TASK_KEY) || 'null');
+    // 升级前的单键没有账号信息，仅用任务号向原接口查归属，不读取其中的表单和进度。
+    if (!saved && sessionStorage.getItem('chufala:planning-task')) {
+      const legacy = JSON.parse(sessionStorage.getItem('chufala:planning-task'))
+      if (!/^[a-f0-9-]{36}$/.test(legacy?.taskId)) return
+      const { data } = await getPlanByTask(legacy.taskId, true)
+      if (!isPlannerMounted || isPlanning.value || budget.panel || viewing.value || loadingDetail.value) return
+      sessionStorage.removeItem('chufala:planning-task')
+      if (data?.planId) return showPlanningResult(data)
+      saved = { taskId: legacy.taskId }
+      sessionStorage.setItem(PLANNING_TASK_KEY, JSON.stringify(saved))
+    }
     if (!saved?.taskId) return;
     activePlanningTaskId.value = saved.taskId;
     planningLastEventId = /^[0-9]+$/.test(saved.lastEventId || '') ? saved.lastEventId : '';
-    if (saved.snapshot) applyPlanningSnapshot(saved.snapshot);
-    if (saved.plan) {
-      const { dayNum, constraints, ...fields } = saved.plan;
-      restoreRules(constraints);
-      travelForm.value = { ...fields, days: dayNum };
-      travelForm.value.checkIn = saved.plan.checkIn;
-      travelForm.value.checkOut = saved.plan.checkOut;
-    }
+    restoredTask.value = true
     isPlanning.value = true;
-    if (!saved.snapshot) planningProgress.value = '正在恢复上次的规划进度…';
+    planningProgress.value = '正在恢复上次的规划进度…';
     connectPlanningTask(saved.taskId);
   } catch (error) {
-    console.warn('恢复规划任务失败', error);
-    clearSavedPlanningTask();
+    if (error instanceof SyntaxError) clearSavedPlanningTask()
   }
 };
 const itinerary = ref([]);
@@ -1531,6 +1534,14 @@ const loadingHistory = ref(false)
 const historyError = ref(false)
 const loadingDetail = ref(false)
 const detailError = ref(null)
+const budgetChoice = ref()
+const budget = useInteractivePlan(
+  () => isPlanning.value || isGenerating.value || loadingDetail.value,
+  id => {
+    void loadHistory()
+    void applyHistory({ id, interactive: true })
+  }
+)
 let historyVersion = 0
 async function loadHistory() {
   const version = ++historyVersion
@@ -1555,6 +1566,8 @@ async function applyHistory(item) {
   const id = String(item.id)
   try {
     const { data } = await getHistoricalItineraryService(id)
+    if (!isPlannerMounted) return
+    if (item.interactive && (String(data?.planId) !== id || data?.planning?.workflow !== 'budget-lg-v1')) throw new Error()
     if (!data || (data.planId != null && String(data.planId) !== id)) throw new Error()
     displayPlan(data, id, item)
   } catch {
@@ -1583,7 +1596,7 @@ function invalid(problem, selector) {
     input?.scrollIntoView({ block:'center', behavior:'instant' })
   })
 }
-const generateItinerary = async () => {
+const generateItinerary = async (interactive = false) => {
   if (isPlanning.value || isGenerating.value) return;
   planToast?.close()
   const { days, ...form } = travelForm.value;
@@ -1603,8 +1616,13 @@ const generateItinerary = async () => {
     !form.destination.trim() ? '.destination input' : !days ? '.days input' : '.people input')
   if (userPlan.destination.length > 50) return invalid('目的地不超过 50 字', '.destination input')
   if (form.budget == null) return invalid('请填写同行总预算', '.budget input')
+  if (interactive === true) {
+    if (!budget.create(userPlan, preferenceRevision.value)) invalid('请核对预算、偏好和可用的规划方式', '.budget input')
+    return
+  }
   toTop()
   closePlanningConnection();
+  restoredTask.value = false
   taskReminder.value = false
   isPlanning.value = true;
   planningFailure.value = '';
@@ -1618,22 +1636,18 @@ const generateItinerary = async () => {
     const revision = preferenceRevision.value;
 
     const result = await getTripPlanService(userPlan, revision);
+    if (!isPlannerMounted) return
     const taskId = result.data;
     if (!taskId) throw new Error('未收到规划任务 ID');
     activePlanningTaskId.value = taskId;
     try {
-      sessionStorage.setItem(PLANNING_TASK_KEY, JSON.stringify({
-        taskId,
-        plan: userPlan,
-        destination: userPlan.destination,
-        people: userPlan.people,
-        budget: userPlan.budget,
-      }));
+      sessionStorage.setItem(PLANNING_TASK_KEY, JSON.stringify({ taskId }));
     } catch (error) {
       console.warn('保存规划任务失败，刷新后将无法恢复进度', error);
     }
     connectPlanningTask(taskId);
   } catch (error) {
+    if (!isPlannerMounted) return
     finishPlanningTask();
     planningConnectionState.value = 'failed'
     planningFailure.value = error.response?.data?.message || (typeof error.code === 'number' && error.message) || '行程规划启动失败，请稍后重试。';
@@ -1706,6 +1720,9 @@ onUnmounted(() => {
 
 <style scoped src="../styles/guide.css"></style>
 <style scoped>
+.guide-toolbar .task-btn, .budget-start { color: #194dbd; background: #ecf3ff; }
+.input-card .interactive-entry { margin-top: 16px; }
+.input-card .budget-start { width: 100%; margin-top: 12px; font-weight: 600; }
 .chat-title { flex: 1; font-size: 19px; white-space: nowrap; }
 .chat-tools { display: flex; align-items: center; gap: 4px; }
 .chat-tools button { min-height: 38px; padding-inline: 10px; }
@@ -1794,9 +1811,7 @@ onUnmounted(() => {
   color: #20364e;
 }
 
-.markdown-body :deep(.paragraph-node) { margin: 0 0 12px; }
-.markdown-body :deep(.node-slot:first-child .heading-node) { margin-top: 0; }
-.markdown-body :deep(.node-slot:last-child .paragraph-node:last-child) { margin-bottom: 0; }
+.markdown-body :deep(p) { margin: 0 0 10px; }
 
 :deep(.markdown-body h1),
 :deep(.markdown-body h2),
@@ -1909,15 +1924,6 @@ onUnmounted(() => {
   background-color: var(--c-bg-sub);
 }
 
-:deep(.markdown-body img) {
-  border-radius: 8px;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.1);
-  margin: 12px 0;
-  max-width: 100%;
-  box-sizing: content-box;
-  background-color: #fff;
-}
-
 /* Disabled States */
 .disabled-card,
 .disabled-item {
@@ -1944,41 +1950,6 @@ onUnmounted(() => {
   50% { opacity: 0; }
 }
 
-/* Typing Indicator */
-.typing-indicator {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 8px 4px;
-  min-height: 24px;
-}
-
-.typing-indicator span {
-  width: 6px;
-  height: 6px;
-  background-color: var(--c-ink-3);
-  border-radius: 50%;
-  animation: typing 1.4s infinite ease-in-out both;
-}
-
-.typing-indicator span:nth-child(1) {
-  animation-delay: -0.32s;
-}
-
-.typing-indicator span:nth-child(2) {
-  animation-delay: -0.16s;
-}
-
-@keyframes typing {
-  0%, 80%, 100% {
-    transform: scale(0);
-    opacity: 0.5;
-  }
-  40% {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
 .loading-state { max-width: 920px; margin: auto; text-align: left; }
 .loading-state > label { display: flex; align-items: center; gap: 6px; font-size: 14px; color: #506985; min-height: 44px; cursor: pointer; }
 .loading-state input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: var(--journal-blue); }

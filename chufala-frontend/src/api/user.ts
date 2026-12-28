@@ -16,7 +16,7 @@ export const getVerifyCodeService =(email:string)=> {
 }
 
 export const getUserInfoService =()=> { 
-    return request.get('/user/info')
+    return request.get('/user/info', { timeout: 15000 })
 }
 
 export const updateUserInfoService =(userInfo:any)=> { 

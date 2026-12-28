@@ -119,6 +119,8 @@ async def scenario_from_fixture(request: Request, call_next):
                 case.set(FAULTS[marker // 100 - 2100])
             if marker == 245000 and step == "PlanItinerary":
                 case.set("timed")
+            if marker == 100000 and step == "PlanItinerary":
+                case.set("budget")
             assert "userId" not in body and "image" not in body["state"]["attractions"][0]
             if marker == 200200 and step == "PlanItinerary":
                 body["attempt"] = 2
@@ -221,7 +223,7 @@ async def run(
                 ]
                 assert sorted(steps.values()) == sorted(
                     [
-                        *[complete] * 8,
+                        *[complete] * 9,
                         complete[:2],
                         complete[:2] + complete[1:],
                         complete[:2],
@@ -230,7 +232,7 @@ async def run(
                         *[complete[:2] for _ in FAULTS[1:]],
                     ]
                 ), steps
-                expected = Counter({"PlanItinerary": 9, "cancel": 1, "one-day": 2})
+                expected = Counter({"PlanItinerary": 9, "cancel": 1, "one-day": 2, "budget": 1})
                 expected.update(FAULTS)
                 assert calls == expected, calls
         finally:

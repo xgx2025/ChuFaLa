@@ -9,6 +9,10 @@ async def select_attractions(
     request: SelectionRequest, model: DeepSeek, usage: Usage, attempt: int
 ) -> SelectionResponse:
     raw = await model.generate(request, usage, attempt)
+    return validated_selection(request, raw, usage)
+
+
+def validated_selection(request: SelectionRequest, raw: str, usage: Usage) -> SelectionResponse:
     try:
         selection = Selection.model_validate_json(raw)
     except ValidationError as exc:

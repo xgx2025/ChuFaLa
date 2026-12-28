@@ -82,6 +82,22 @@ async def chat_provider(request: httpx.Request, scenario: str):
         "getRoomAvailability",
     }
     messages = body["messages"]
+    if scenario in (
+        "第一次去张家界，推荐哪些景点？", "展示一下图片", "张家界推荐景点，不要图",
+        "展示一下张家界这七个景点的图片", "展示张家界九张图片", "展示张家界七张照片",
+    ):
+        assert "默认图文并茂" in messages[0]["content"]
+        assert "每处单独一段" in messages[0]["content"] and "hasPhoto" not in str(body)
+        assert "aliyuncs" not in str(messages) and "tracker.invalid" not in str(messages)
+        if messages[-1]["role"] != "tool":
+            return tool("findAttractionByCity", {"city": "张家界"})
+        rows = json.loads(messages[-1]["content"])
+        assert all("image" not in row for row in rows)
+        if "七" in scenario or "九" in scenario:
+            return completion("张家界国家森林公园、袁家界、天子山、金鞭溪、黄石寨、十里画廊、天门山。")
+        if scenario == "展示一下图片":
+            return completion("袁家界看石柱，天子山看峰林。")
+        return completion("张家界国家森林公园适合安排一整天。先去袁家界，再到天子山。")
     if scenario == "第二账号":
         return completion("已连接")
     if scenario == "春天出门踏青，给我两条随身物品建议，限五十字。":
@@ -263,6 +279,12 @@ def verify_chat(stopped: bool):
     assert calls == Counter(
         {
             "按我的偏好推荐景点": 5,
+            "第一次去张家界，推荐哪些景点？": 2,
+            "展示一下张家界这七个景点的图片": 2,
+            "展示张家界九张图片": 2,
+            "展示张家界七张照片": 2,
+            "展示一下图片": 2,
+            "张家界推荐景点，不要图": 2,
             "这次只去自然景点，不按我的偏好推荐": 1,
             "普通旅行问题": 1,
             "核对行程": 1,

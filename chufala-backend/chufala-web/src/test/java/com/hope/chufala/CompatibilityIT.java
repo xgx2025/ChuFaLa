@@ -36,15 +36,15 @@ class CompatibilityIT {
     private final int redis = Integer.parseInt(System.getenv("CHUFALA_TEST_REDIS_PORT"));
     private final String password = System.getenv("CHUFALA_TEST_MYSQL_PASSWORD");
     private final String suffix = UUID.randomUUID().toString().replace("-", "");
-    private final String upgraded = "m6_upgrade_" + suffix;
+    final String upgraded = "m6_upgrade_" + suffix;
     private final String fresh = "m6_fresh_" + suffix;
-    private final JdbcTemplate admin = database("");
+    final JdbcTemplate admin = database("");
     private final ObjectMapper json = new ObjectMapper();
     private final HttpClient client = HttpClient.newHttpClient();
     private String origin;
     private JwtTokenService tokens;
 
-    private JdbcTemplate database(String name) {
+    JdbcTemplate database(String name) {
         return new JdbcTemplate(new DriverManagerDataSource(mysql + name, "root", password));
     }
 
@@ -64,18 +64,26 @@ class CompatibilityIT {
                 for (String step : List.of("chat", "trip", "preference")) {
                     apply(upgraded, Files.readString(DB.resolve("migration/20261220_" + step + ".sql")));
                 }
+                apply(upgraded, Files.readString(DB.resolve("migration/20261226_plan_run.sql")));
                 compareSchemas();
                 assertEquals(1, sql.queryForObject("SELECT count(*) FROM hotel_booking_request WHERE message_id IS NULL", Integer.class));
                 assertEquals(0, sql.queryForObject("SELECT count(*) FROM travel_preference", Integer.class));
                 try (var app = start()) {
                     origin = "http://127.0.0.1:" + app.getWebServer().getPort();
                     tokens = app.getBean(JwtTokenService.class);
+                    assertTrue(app.getBeansOfType(com.hope.chufala.infra.budget.PlanAdmission.class).isEmpty());
+                    var routes = app.getBean("requestMappingHandlerMapping",
+                            org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping.class);
+                    assertTrue(routes.getHandlerMethods().keySet().stream().flatMap(m -> m.getPatternValues().stream())
+                            .noneMatch(path -> path.startsWith("/agent/interactive-plans")));
                     assertEquals(List.of("pythonChatEngine"), List.of(app.getBeanNamesForType(
                             com.hope.chufala.agent.ChatEngine.class)));
                     assertEquals(0, app.getBeanNamesForType(org.springframework.ai.chat.model.ChatModel.class).length);
                     verifyLoginAndAiFailure(sql);
                     verifyHistory();
                     verifyBooking(sql);
+                    assertEquals(0, sql.queryForObject("SELECT COUNT(*) FROM plan_run", Integer.class));
+                    assertEquals(0, sql.queryForObject("SELECT COUNT(*) FROM plan_run_admission", Integer.class));
                 }
                 if ("1".equals(System.getenv("CHUFALA_TEST_PACKAGED"))) verifyPackagedJar();
             } finally {
@@ -86,7 +94,7 @@ class CompatibilityIT {
         }
     }
 
-    private void apply(String name, String script) throws Exception {
+    void apply(String name, String script) throws Exception {
         // MySQL 客户端的 delimiter 指令不属于 JDBC 语法。保留触发器正文内部的分号。
         try (var connection = database(name).getDataSource().getConnection()) {
             var parts = script.replace("\r", "").split("(?m)^delimiter ;;?\\n");
@@ -100,7 +108,8 @@ class CompatibilityIT {
 
     private void compareSchemas() {
         for (String query : List.of("""
-                SELECT TABLE_NAME,COLUMN_NAME,COLUMN_TYPE,IS_NULLABLE,COLUMN_DEFAULT,COLLATION_NAME,EXTRA,COLUMN_COMMENT
+                SELECT TABLE_NAME,COLUMN_NAME,COLUMN_TYPE,IS_NULLABLE,COLUMN_DEFAULT,COLLATION_NAME,EXTRA,COLUMN_COMMENT,
+                       GENERATION_EXPRESSION
                 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=? ORDER BY TABLE_NAME,COLUMN_NAME
                 """, """
                 SELECT TABLE_NAME,INDEX_NAME,NON_UNIQUE,SEQ_IN_INDEX,COLUMN_NAME,COLLATION,INDEX_TYPE
@@ -141,7 +150,7 @@ class CompatibilityIT {
                 """);
     }
 
-    private List<String> arguments() throws Exception {
+    List<String> arguments() throws Exception {
         var pair = KeyPairGenerator.getInstance("RSA").generateKeyPair();
         var args = new java.util.ArrayList<>(List.of(
                 "--spring.config.location=file:./src/main/resources/application.yml.example[.yaml]",
@@ -163,8 +172,9 @@ class CompatibilityIT {
         return args;
     }
 
-    private ServletWebServerApplicationContext start() throws Exception {
+    ServletWebServerApplicationContext start(String... extra) throws Exception {
         var args = arguments();
+        args.addAll(List.of(extra));
         var env = new StandardEnvironment();
         env.getPropertySources().remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
         return (ServletWebServerApplicationContext) new SpringApplicationBuilder(ChufalaApplication.class)

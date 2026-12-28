@@ -1,0 +1,28 @@
+{
+  "plan": {
+    "destination": "杭州", "startDate": "2030-04-01", "dayNum": 2,
+    "people": 2, "roomCount": 1, "checkIn": "2030-04-01", "checkOut": "2030-04-02",
+    "budgetCents": 100000, "preferences": [], "constraints": {"mustVisit": ["湖畔展馆"]}
+  },
+  "state": {
+    "attractions": [
+      {"id": "102", "name": "湖畔展馆", "address": "湖畔", "tags": "室内", "openTime": "09:00-17:00", "priceCents": 2000, "position": [120.16, 30.25]},
+      {"id": "101", "name": "江南展馆", "address": "江南", "tags": "室内", "openTime": "09:00-17:00", "priceCents": 10000, "position": [120.15, 30.25]},
+      {"id": "103", "name": "河畔展馆", "address": "河畔", "tags": "室内", "openTime": "10:00-17:00", "priceCents": 3000, "position": [120.14, 30.25]}
+    ],
+    "hotels": [
+      {"id": "201", "name": "近湖旅店", "priceCents": 30000, "rating": "4.5", "position": [120.155, 30.25]},
+      {"id": "202", "name": "远湖旅店", "priceCents": 18000, "rating": "4.3", "position": [120.19, 30.28]}
+    ],
+    "routes": [["101"], ["102"]], "stays": [["201", "202"]],
+    "estimates": {"交通费用": 9000, "餐饮费用": 48000},
+    "forecasts": [], "weatherSource": "和风天气", "queriedAt": "2030-03-31T01:00:00Z"
+  },
+  "expected": {
+    "original": {"totalCents": 111000, "overBudgetCents": 11000, "hotel": "201"},
+    "legacy": {"totalCents": 99000, "overBudgetCents": 0, "hotel": "202"},
+    "lodging": {"totalCents": 99000, "hotel": "202", "firstStop": "101"},
+    "tickets": {"totalCents": 97000, "hotel": "201", "firstStop": "103"},
+    "twoRounds": {"budgetCents": 80000, "totalCents": 85000, "overBudgetCents": 5000}
+  }
+}

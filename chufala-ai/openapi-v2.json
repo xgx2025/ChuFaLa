@@ -1,0 +1,2339 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Internal budget graph",
+    "version": "2.1.0",
+    "description": "Private budget-pilot-2. Disabled unless AI_BUDGET_GRAPH_ENABLED=true. A refresh invalidates the interaction and cannot return READY_TO_SAVE."
+  },
+  "security": [
+    {
+      "Bearer": []
+    }
+  ],
+  "paths": {
+    "/internal/v2/capabilities": {
+      "get": {
+        "operationId": "graphCapabilities",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphCapabilities"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "wrong_owner, in_flight, stale_parent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "deadline",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v2/plans/step": {
+      "post": {
+        "operationId": "step",
+        "parameters": [
+          {
+            "name": "X-AI-Owner",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-f0-9]{32}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "wrong_owner, in_flight, stale_parent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "deadline",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v2/plans/start": {
+      "post": {
+        "operationId": "start",
+        "parameters": [
+          {
+            "name": "X-AI-Owner",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-f0-9]{32}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "wrong_owner, in_flight, stale_parent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "deadline",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v2/plans/resume": {
+      "post": {
+        "operationId": "resume",
+        "parameters": [
+          {
+            "name": "X-AI-Owner",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-f0-9]{32}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "wrong_owner, in_flight, stale_parent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "deadline",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResumeRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v2/plans/inspect": {
+      "post": {
+        "operationId": "inspect",
+        "parameters": [
+          {
+            "name": "X-AI-Owner",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-f0-9]{32}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Inspection"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "wrong_owner, in_flight, stale_parent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "deadline",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InspectRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v2/plans/stop": {
+      "post": {
+        "operationId": "stop",
+        "parameters": [
+          {
+            "name": "X-AI-Owner",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-f0-9]{32}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StopReceipt"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "wrong_owner, in_flight, stale_parent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "deadline",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopRequest"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "Bearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {
+      "Attraction": {
+        "additionalProperties": false,
+        "properties": {
+          "rating": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Rating"
+          },
+          "duration": {
+            "default": 60,
+            "maximum": 720,
+            "minimum": 1,
+            "title": "Duration",
+            "type": "integer"
+          },
+          "setting": {
+            "default": "unknown",
+            "enum": [
+              "indoor",
+              "outdoor",
+              "unknown"
+            ],
+            "title": "Setting",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^[0-9]{1,19}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "openTime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opentime"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
+          },
+          "priceCents": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pricecents"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "address",
+          "openTime",
+          "tags",
+          "priceCents",
+          "position"
+        ],
+        "title": "Attraction",
+        "type": "object"
+      },
+      "BudgetInput": {
+        "additionalProperties": false,
+        "properties": {
+          "plan": {
+            "$ref": "#/components/schemas/BudgetPlan"
+          },
+          "state": {
+            "$ref": "#/components/schemas/BudgetState"
+          },
+          "starts": {
+            "items": {
+              "items": {
+                "exclusiveMaximum": 1440,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": "Starts",
+            "type": "array"
+          },
+          "lockedStops": {
+            "items": {
+              "pattern": "^[0-9]{1,19}$",
+              "type": "string"
+            },
+            "title": "Lockedstops",
+            "type": "array"
+          },
+          "lockedNights": {
+            "items": {
+              "maximum": 14,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "title": "Lockednights",
+            "type": "array"
+          },
+          "roomPrices": {
+            "items": {
+              "$ref": "#/components/schemas/RoomPrice"
+            },
+            "title": "Roomprices",
+            "type": "array"
+          }
+        },
+        "required": [
+          "plan",
+          "state",
+          "starts",
+          "lockedStops",
+          "lockedNights",
+          "roomPrices"
+        ],
+        "title": "BudgetInput",
+        "type": "object"
+      },
+      "BudgetPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "destination": {
+            "maxLength": 50,
+            "pattern": "\\S",
+            "title": "Destination",
+            "type": "string"
+          },
+          "startDate": {
+            "format": "date",
+            "title": "Startdate",
+            "type": "string"
+          },
+          "dayNum": {
+            "maximum": 14,
+            "minimum": 1,
+            "title": "Daynum",
+            "type": "integer"
+          },
+          "people": {
+            "maximum": 30,
+            "minimum": 1,
+            "title": "People",
+            "type": "integer"
+          },
+          "roomCount": {
+            "maximum": 30,
+            "minimum": 1,
+            "title": "Roomcount",
+            "type": "integer"
+          },
+          "preferences": {
+            "items": {
+              "maxLength": 32,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "maxItems": 12,
+            "title": "Preferences",
+            "type": "array"
+          },
+          "constraints": {
+            "$ref": "#/components/schemas/Rules"
+          },
+          "checkIn": {
+            "format": "date",
+            "title": "Checkin",
+            "type": "string"
+          },
+          "checkOut": {
+            "format": "date",
+            "title": "Checkout",
+            "type": "string"
+          },
+          "budgetCents": {
+            "maximum": 9999999900,
+            "minimum": 0,
+            "title": "Budgetcents",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "destination",
+          "startDate",
+          "dayNum",
+          "people",
+          "roomCount",
+          "preferences",
+          "checkIn",
+          "checkOut",
+          "budgetCents"
+        ],
+        "title": "BudgetPlan",
+        "type": "object"
+      },
+      "BudgetState": {
+        "additionalProperties": false,
+        "properties": {
+          "attractions": {
+            "items": {
+              "$ref": "#/components/schemas/Attraction"
+            },
+            "title": "Attractions",
+            "type": "array"
+          },
+          "hotels": {
+            "items": {
+              "$ref": "#/components/schemas/Hotel"
+            },
+            "title": "Hotels",
+            "type": "array"
+          },
+          "routes": {
+            "items": {
+              "items": {
+                "pattern": "^[0-9]{1,19}$",
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Routes",
+            "type": "array"
+          },
+          "stays": {
+            "items": {
+              "items": {
+                "pattern": "^[0-9]{1,19}$",
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Stays",
+            "type": "array"
+          },
+          "forecasts": {
+            "items": {
+              "$ref": "#/components/schemas/Forecast"
+            },
+            "title": "Forecasts",
+            "type": "array"
+          },
+          "queriedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queriedat"
+          },
+          "weatherSource": {
+            "enum": [
+              "和风天气",
+              "高德地图 MCP"
+            ],
+            "title": "Weathersource",
+            "type": "string"
+          },
+          "estimates": {
+            "additionalProperties": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "交通费用",
+                "餐饮费用"
+              ]
+            },
+            "title": "Estimates",
+            "type": "object"
+          }
+        },
+        "required": [
+          "attractions",
+          "hotels",
+          "routes",
+          "stays",
+          "forecasts",
+          "queriedAt",
+          "weatherSource"
+        ],
+        "title": "BudgetState",
+        "type": "object"
+      },
+      "Candidates": {
+        "additionalProperties": false,
+        "properties": {
+          "attractionIds": {
+            "items": {
+              "pattern": "^[0-9]{1,19}$",
+              "type": "string"
+            },
+            "title": "Attractionids",
+            "type": "array"
+          },
+          "hotelIds": {
+            "items": {
+              "pattern": "^[0-9]{1,19}$",
+              "type": "string"
+            },
+            "title": "Hotelids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "attractionIds",
+          "hotelIds"
+        ],
+        "title": "Candidates",
+        "type": "object"
+      },
+      "Choose": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "choose",
+            "title": "Kind",
+            "type": "string"
+          },
+          "interruptId": {
+            "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+            "title": "Interruptid",
+            "type": "string"
+          },
+          "interactionId": {
+            "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$",
+            "title": "Interactionid",
+            "type": "string"
+          },
+          "previewDigest": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Previewdigest",
+            "type": "string"
+          },
+          "checkedAt": {
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?Z$",
+            "title": "Checkedat",
+            "type": "string"
+          },
+          "evidenceDigest": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Evidencedigest",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "interruptId",
+          "interactionId",
+          "previewDigest",
+          "checkedAt",
+          "evidenceDigest"
+        ],
+        "title": "Choose",
+        "type": "object"
+      },
+      "Draft": {
+        "additionalProperties": false,
+        "properties": {
+          "draftVersion": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "title": "Draftversion",
+            "type": "integer"
+          },
+          "revisionCount": {
+            "maximum": 2,
+            "minimum": 0,
+            "title": "Revisioncount",
+            "type": "integer"
+          },
+          "draftDigest": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Draftdigest",
+            "type": "string"
+          },
+          "delta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SingleChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "estimate": {
+            "$ref": "#/components/schemas/Estimate"
+          }
+        },
+        "required": [
+          "draftVersion",
+          "revisionCount",
+          "draftDigest",
+          "delta",
+          "estimate"
+        ],
+        "title": "Draft",
+        "type": "object"
+      },
+      "Estimate": {
+        "additionalProperties": false,
+        "properties": {
+          "currency": {
+            "const": "CNY",
+            "title": "Currency",
+            "type": "string"
+          },
+          "scope": {
+            "const": "GROUP_TOTAL",
+            "title": "Scope",
+            "type": "string"
+          },
+          "limitCents": {
+            "maximum": 9999999900,
+            "minimum": 0,
+            "title": "Limitcents",
+            "type": "integer"
+          },
+          "totalCents": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Totalcents",
+            "type": "integer"
+          },
+          "overBudgetCents": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Overbudgetcents",
+            "type": "integer"
+          },
+          "ticketsCents": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Ticketscents",
+            "type": "integer"
+          },
+          "lodgingCents": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Lodgingcents",
+            "type": "integer"
+          },
+          "transportCents": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Transportcents",
+            "type": "integer"
+          },
+          "mealsCents": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Mealscents",
+            "type": "integer"
+          },
+          "roomNights": {
+            "maximum": 390,
+            "minimum": 0,
+            "title": "Roomnights",
+            "type": "integer"
+          },
+          "missing": {
+            "items": {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "excluded": {
+            "items": {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Excluded",
+            "type": "array"
+          },
+          "estimatedAt": {
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?Z$",
+            "title": "Estimatedat",
+            "type": "string"
+          },
+          "basis": {
+            "pattern": "\\S",
+            "title": "Basis",
+            "type": "string"
+          }
+        },
+        "required": [
+          "currency",
+          "scope",
+          "limitCents",
+          "totalCents",
+          "overBudgetCents",
+          "ticketsCents",
+          "lodgingCents",
+          "transportCents",
+          "mealsCents",
+          "roomNights",
+          "missing",
+          "excluded",
+          "estimatedAt",
+          "basis"
+        ],
+        "title": "Estimate",
+        "type": "object"
+      },
+      "Forecast": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "dayweather": {
+            "title": "Dayweather",
+            "type": "string"
+          },
+          "daytemp": {
+            "title": "Daytemp",
+            "type": "string"
+          },
+          "nighttemp": {
+            "title": "Nighttemp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "dayweather",
+          "daytemp",
+          "nighttemp"
+        ],
+        "title": "Forecast",
+        "type": "object"
+      },
+      "GraphCapabilities": {
+        "additionalProperties": false,
+        "properties": {
+          "workflowVersion": {
+            "const": "budget-lg-v1",
+            "title": "Workflowversion",
+            "type": "string"
+          },
+          "schemaVersion": {
+            "const": 2,
+            "title": "Schemaversion",
+            "type": "integer"
+          },
+          "graphRevision": {
+            "const": "budget-pilot-2",
+            "title": "Graphrevision",
+            "type": "string"
+          },
+          "boot": {
+            "pattern": "^[a-f0-9]{32}$",
+            "title": "Boot",
+            "type": "string"
+          },
+          "storageReady": {
+            "title": "Storageready",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workflowVersion",
+          "schemaVersion",
+          "graphRevision",
+          "boot",
+          "storageReady"
+        ],
+        "title": "GraphCapabilities",
+        "type": "object"
+      },
+      "GraphRef": {
+        "additionalProperties": false,
+        "properties": {
+          "graphGeneration": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "title": "Graphgeneration",
+            "type": "integer"
+          },
+          "threadId": {
+            "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$",
+            "title": "Threadid",
+            "type": "string"
+          },
+          "expectedCheckpointId": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expectedcheckpointid"
+          },
+          "baseDraftVersion": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Basedraftversion",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "graphGeneration",
+          "threadId",
+          "expectedCheckpointId",
+          "baseDraftVersion"
+        ],
+        "title": "GraphRef",
+        "type": "object"
+      },
+      "Hotel": {
+        "additionalProperties": false,
+        "properties": {
+          "position": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Position"
+          },
+          "id": {
+            "pattern": "^[0-9]{1,19}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "priceCents": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pricecents"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "priceCents",
+          "rating"
+        ],
+        "title": "Hotel",
+        "type": "object"
+      },
+      "InspectRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "$ref": "#/components/schemas/Operation"
+          },
+          "deadlineEpochMs": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "title": "Deadlineepochms",
+            "type": "integer"
+          },
+          "graph": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GraphRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "operation",
+          "deadlineEpochMs",
+          "graph"
+        ],
+        "title": "InspectRequest",
+        "type": "object"
+      },
+      "Inspection": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "enum": [
+              "NOT_FOUND",
+              "IN_FLIGHT",
+              "FOUND",
+              "UNKNOWN"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "operation": {
+            "$ref": "#/components/schemas/Operation"
+          },
+          "graph": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GraphRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OperationResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "operation",
+          "graph",
+          "result"
+        ],
+        "title": "Inspection",
+        "type": "object"
+      },
+      "InternalError": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "enum": [
+              "unauthorized",
+              "wrong_owner",
+              "in_flight",
+              "stale_parent",
+              "invalid_request",
+              "unavailable",
+              "deadline"
+            ],
+            "title": "Error",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "title": "InternalError",
+        "type": "object"
+      },
+      "Interrupted": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "INTERRUPTED",
+            "title": "Type",
+            "type": "string"
+          },
+          "draft": {
+            "$ref": "#/components/schemas/Draft"
+          },
+          "interruptId": {
+            "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+            "title": "Interruptid",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "over_budget",
+              "limit",
+              "no_savings",
+              "missing",
+              "price_changed"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "refresh": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RefreshDiff"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/Preview"
+            },
+            "maxItems": 2,
+            "minItems": 1,
+            "title": "Options",
+            "type": "array"
+          }
+        },
+        "required": [
+          "type",
+          "draft",
+          "interruptId",
+          "reason",
+          "refresh",
+          "options"
+        ],
+        "title": "Interrupted",
+        "type": "object"
+      },
+      "NoSolution": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "NO_SOLUTION",
+            "title": "Type",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "no_legal_route",
+              "insufficient_candidates"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "reason"
+        ],
+        "title": "NoSolution",
+        "type": "object"
+      },
+      "Operation": {
+        "additionalProperties": false,
+        "properties": {
+          "workflowVersion": {
+            "const": "budget-lg-v1",
+            "title": "Workflowversion",
+            "type": "string"
+          },
+          "schemaVersion": {
+            "const": 2,
+            "title": "Schemaversion",
+            "type": "integer"
+          },
+          "graphRevision": {
+            "const": "budget-pilot-2",
+            "title": "Graphrevision",
+            "type": "string"
+          },
+          "taskId": {
+            "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$",
+            "title": "Taskid",
+            "type": "string"
+          },
+          "epoch": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "operationId": {
+            "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$",
+            "title": "Operationid",
+            "type": "string"
+          },
+          "stepId": {
+            "anyOf": [
+              {
+                "enum": [
+                  "FetchCandidates",
+                  "PlanItinerary",
+                  "WeatherInquiry",
+                  "DistanceCalculation",
+                  "RecommendHotel"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "Budget",
+                "type": "string"
+              }
+            ],
+            "title": "Stepid"
+          },
+          "inputDigest": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Inputdigest",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflowVersion",
+          "schemaVersion",
+          "graphRevision",
+          "taskId",
+          "epoch",
+          "operationId",
+          "stepId",
+          "inputDigest"
+        ],
+        "title": "Operation",
+        "type": "object"
+      },
+      "OperationResult": {
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "$ref": "#/components/schemas/Operation"
+          },
+          "graph": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GraphRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "checkpointId": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkpointid"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Usage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outcome": {
+            "discriminator": {
+              "mapping": {
+                "INTERRUPTED": "#/components/schemas/Interrupted",
+                "NO_SOLUTION": "#/components/schemas/NoSolution",
+                "READY_TO_SAVE": "#/components/schemas/Ready",
+                "STEP_DONE": "#/components/schemas/StepDone"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StepDone"
+              },
+              {
+                "$ref": "#/components/schemas/Interrupted"
+              },
+              {
+                "$ref": "#/components/schemas/Ready"
+              },
+              {
+                "$ref": "#/components/schemas/NoSolution"
+              }
+            ],
+            "title": "Outcome"
+          }
+        },
+        "required": [
+          "operation",
+          "graph",
+          "checkpointId",
+          "usage",
+          "outcome"
+        ],
+        "title": "OperationResult",
+        "type": "object"
+      },
+      "Preview": {
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SingleChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "previewDigest": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Previewdigest",
+            "type": "string"
+          }
+        },
+        "required": [
+          "change",
+          "previewDigest"
+        ],
+        "title": "Preview",
+        "type": "object"
+      },
+      "Ready": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "READY_TO_SAVE",
+            "title": "Type",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "within_estimate",
+              "accepted",
+              "price_confirmed"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "draft": {
+            "$ref": "#/components/schemas/Draft"
+          }
+        },
+        "required": [
+          "type",
+          "reason",
+          "draft"
+        ],
+        "title": "Ready",
+        "type": "object"
+      },
+      "Refresh": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "refresh",
+            "title": "Kind",
+            "type": "string"
+          },
+          "invalidatedInteractionId": {
+            "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$",
+            "title": "Invalidatedinteractionid",
+            "type": "string"
+          },
+          "interruptId": {
+            "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+            "title": "Interruptid",
+            "type": "string"
+          },
+          "snapshot": {
+            "$ref": "#/components/schemas/BudgetInput"
+          }
+        },
+        "required": [
+          "kind",
+          "invalidatedInteractionId",
+          "interruptId",
+          "snapshot"
+        ],
+        "title": "Refresh",
+        "type": "object"
+      },
+      "RefreshDiff": {
+        "additionalProperties": false,
+        "description": "Changed evidence, independent of any user-requested itinerary change.",
+        "properties": {
+          "previousDraftVersion": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "title": "Previousdraftversion",
+            "type": "integer"
+          },
+          "previousTotalCents": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Previoustotalcents",
+            "type": "integer"
+          },
+          "sources": {
+            "items": {
+              "enum": [
+                "nightly_room",
+                "attractions",
+                "hotels",
+                "estimates",
+                "weather"
+              ],
+              "type": "string"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "previousDraftVersion",
+          "previousTotalCents",
+          "sources"
+        ],
+        "title": "RefreshDiff",
+        "type": "object"
+      },
+      "ResumeRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "$ref": "#/components/schemas/Operation"
+          },
+          "deadlineEpochMs": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "title": "Deadlineepochms",
+            "type": "integer"
+          },
+          "graph": {
+            "$ref": "#/components/schemas/GraphRef"
+          },
+          "command": {
+            "discriminator": {
+              "mapping": {
+                "choose": "#/components/schemas/Choose",
+                "refresh": "#/components/schemas/Refresh"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Choose"
+              },
+              {
+                "$ref": "#/components/schemas/Refresh"
+              }
+            ],
+            "title": "Command"
+          }
+        },
+        "required": [
+          "operation",
+          "deadlineEpochMs",
+          "graph",
+          "command"
+        ],
+        "title": "ResumeRequest",
+        "type": "object"
+      },
+      "RoomPrice": {
+        "additionalProperties": false,
+        "properties": {
+          "hotelId": {
+            "pattern": "^[0-9]{1,19}$",
+            "title": "Hotelid",
+            "type": "string"
+          },
+          "roomId": {
+            "pattern": "^[0-9]{1,19}$",
+            "title": "Roomid",
+            "type": "string"
+          },
+          "date": {
+            "pattern": "^\\d{4}-\\d\\d-\\d\\d$",
+            "title": "Date",
+            "type": "string"
+          },
+          "priceCents": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pricecents"
+          },
+          "sampledAt": {
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?Z$",
+            "title": "Sampledat",
+            "type": "string"
+          },
+          "source": {
+            "pattern": "\\S",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "hotelId",
+          "roomId",
+          "date",
+          "priceCents",
+          "sampledAt",
+          "source"
+        ],
+        "title": "RoomPrice",
+        "type": "object"
+      },
+      "Rules": {
+        "additionalProperties": false,
+        "properties": {
+          "pace": {
+            "default": "标准",
+            "enum": [
+              "标准",
+              "轻松",
+              "紧凑"
+            ],
+            "title": "Pace",
+            "type": "string"
+          },
+          "group": {
+            "default": "普通",
+            "enum": [
+              "普通",
+              "亲子",
+              "长者"
+            ],
+            "title": "Group",
+            "type": "string"
+          },
+          "transport": {
+            "default": "公交",
+            "enum": [
+              "公交",
+              "步行",
+              "驾车"
+            ],
+            "title": "Transport",
+            "type": "string"
+          },
+          "maxWalkKm": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "maximum": 100,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Maxwalkkm"
+          },
+          "mustVisit": {
+            "items": {
+              "maxLength": 50,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "maxItems": 12,
+            "title": "Mustvisit",
+            "type": "array"
+          },
+          "avoid": {
+            "items": {
+              "maxLength": 50,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "maxItems": 12,
+            "title": "Avoid",
+            "type": "array"
+          },
+          "continuousStay": {
+            "default": false,
+            "title": "Continuousstay",
+            "type": "boolean"
+          }
+        },
+        "title": "Rules",
+        "type": "object"
+      },
+      "Schedule": {
+        "additionalProperties": false,
+        "properties": {
+          "attractionIds": {
+            "items": {
+              "pattern": "^[0-9]{1,19}$",
+              "type": "string"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Attractionids",
+            "type": "array"
+          },
+          "tips": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Tips"
+          }
+        },
+        "required": [
+          "attractionIds"
+        ],
+        "title": "Schedule",
+        "type": "object"
+      },
+      "SingleChange": {
+        "additionalProperties": false,
+        "properties": {
+          "direction": {
+            "enum": [
+              "lodging",
+              "tickets"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "day": {
+            "maximum": 14,
+            "minimum": 1,
+            "title": "Day",
+            "type": "integer"
+          },
+          "before": {
+            "pattern": "^[0-9]{1,19}$",
+            "title": "Before",
+            "type": "string"
+          },
+          "after": {
+            "pattern": "^[0-9]{1,19}$",
+            "title": "After",
+            "type": "string"
+          },
+          "savingsCents": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Savingscents",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "direction",
+          "day",
+          "before",
+          "after",
+          "savingsCents"
+        ],
+        "title": "SingleChange",
+        "type": "object"
+      },
+      "StartRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "$ref": "#/components/schemas/Operation"
+          },
+          "deadlineEpochMs": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "title": "Deadlineepochms",
+            "type": "integer"
+          },
+          "graph": {
+            "$ref": "#/components/schemas/GraphRef"
+          },
+          "snapshot": {
+            "$ref": "#/components/schemas/BudgetInput"
+          }
+        },
+        "required": [
+          "operation",
+          "deadlineEpochMs",
+          "graph",
+          "snapshot"
+        ],
+        "title": "StartRequest",
+        "type": "object"
+      },
+      "Stays": {
+        "additionalProperties": false,
+        "properties": {
+          "stays": {
+            "items": {
+              "items": {
+                "pattern": "^[0-9]{1,19}$",
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Stays",
+            "type": "array"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "stays",
+          "missing"
+        ],
+        "title": "Stays",
+        "type": "object"
+      },
+      "StepDone": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "STEP_DONE",
+            "title": "Type",
+            "type": "string"
+          },
+          "delta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Candidates"
+              },
+              {
+                "$ref": "#/components/schemas/TimedRoutes"
+              },
+              {
+                "$ref": "#/components/schemas/Weather"
+              },
+              {
+                "$ref": "#/components/schemas/Times"
+              },
+              {
+                "$ref": "#/components/schemas/Stays"
+              }
+            ],
+            "title": "Delta"
+          }
+        },
+        "required": [
+          "type",
+          "delta"
+        ],
+        "title": "StepDone",
+        "type": "object"
+      },
+      "StepRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "$ref": "#/components/schemas/Operation"
+          },
+          "deadlineEpochMs": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "title": "Deadlineepochms",
+            "type": "integer"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/BudgetPlan"
+          },
+          "state": {
+            "$ref": "#/components/schemas/BudgetState"
+          }
+        },
+        "required": [
+          "operation",
+          "deadlineEpochMs",
+          "plan",
+          "state"
+        ],
+        "title": "StepRequest",
+        "type": "object"
+      },
+      "StopReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "$ref": "#/components/schemas/Operation"
+          },
+          "graph": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GraphRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "delivery": {
+            "enum": [
+              "signalled",
+              "not_running"
+            ],
+            "title": "Delivery",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "graph",
+          "delivery"
+        ],
+        "title": "StopReceipt",
+        "type": "object"
+      },
+      "StopRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "$ref": "#/components/schemas/Operation"
+          },
+          "deadlineEpochMs": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "title": "Deadlineepochms",
+            "type": "integer"
+          },
+          "graph": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GraphRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "operation",
+          "deadlineEpochMs",
+          "graph"
+        ],
+        "title": "StopRequest",
+        "type": "object"
+      },
+      "TimedRoutes": {
+        "additionalProperties": false,
+        "properties": {
+          "schedules": {
+            "items": {
+              "$ref": "#/components/schemas/Schedule"
+            },
+            "title": "Schedules",
+            "type": "array"
+          },
+          "repairs": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Repairs",
+            "type": "array"
+          },
+          "conflictDay": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Conflictday"
+          }
+        },
+        "required": [
+          "schedules",
+          "repairs"
+        ],
+        "title": "TimedRoutes",
+        "type": "object"
+      },
+      "Times": {
+        "additionalProperties": false,
+        "properties": {
+          "starts": {
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": "Starts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "starts"
+        ],
+        "title": "Times",
+        "type": "object"
+      },
+      "Usage": {
+        "additionalProperties": false,
+        "properties": {
+          "inputTokens": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inputtokens"
+          },
+          "outputTokens": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outputtokens"
+          }
+        },
+        "required": [
+          "inputTokens",
+          "outputTokens"
+        ],
+        "title": "Usage",
+        "type": "object"
+      },
+      "Weather": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "enum": [
+              "和风天气",
+              "高德地图 MCP"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "queriedAt": {
+            "title": "Queriedat",
+            "type": "string"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/WeatherDay"
+            },
+            "title": "Days",
+            "type": "array"
+          }
+        },
+        "required": [
+          "source",
+          "queriedAt",
+          "days"
+        ],
+        "title": "Weather",
+        "type": "object"
+      },
+      "WeatherDay": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "weather": {
+            "title": "Weather",
+            "type": "string"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature"
+          }
+        },
+        "required": [
+          "date",
+          "weather",
+          "temperature"
+        ],
+        "title": "WeatherDay",
+        "type": "object"
+      }
+    }
+  }
+}

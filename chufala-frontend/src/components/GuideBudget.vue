@@ -1,5 +1,6 @@
 <template>
   <BudgetDetails :summary="summary" :limit="limit" :people="people" :days="days" :capture="capture">
+    <p v-if="planning?.workflow === 'budget-lg-v1'" class="incomplete">已保存行程的同行估算，实际价格和余量以预订时为准。</p>
     <section v-if="rows.length" class="breakdown">
       <header>
         <h3>费用构成</h3>
@@ -55,7 +56,7 @@ const props = withDefaults(defineProps<{
   limit?: number
   people?: number
   days?: number
-  planning?: InstanceType<typeof PlanningNotes>['$props']['planning']
+  planning?: (NonNullable<InstanceType<typeof PlanningNotes>['$props']['planning']> & { workflow?: string }) | null
   capture?: boolean
 }>(), { people: 1 })
 

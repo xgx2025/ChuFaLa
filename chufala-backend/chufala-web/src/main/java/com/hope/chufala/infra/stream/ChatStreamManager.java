@@ -3,8 +3,11 @@ package com.hope.chufala.infra.stream;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hope.chufala.agent.AiEvents;
+import com.hope.chufala.model.vo.ChatProgress;
+import com.hope.chufala.model.vo.AttractionPhotoVO;
 import java.io.IOException;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,9 +29,20 @@ public class ChatStreamManager {
     private static final DefaultRedisScript<Long> APPEND = new DefaultRedisScript<>("""
             if redis.call('EXISTS', KEYS[1], KEYS[2]) ~= 2 then return 0 end
             if redis.call('HEXISTS', KEYS[1], 'terminal') == 1 then return -1 end
+            if ARGV[3] then redis.call('HSET', KEYS[1], 'progress', ARGV[3]) end
             if ARGV[2] == '1' then redis.call('HSET', KEYS[1], 'terminal', '1') end
             return redis.call('RPUSH', KEYS[2], ARGV[1])
             """, Long.class);
+    private static final DefaultRedisScript<List> READ_PROGRESS = new DefaultRedisScript<>("""
+            local result = {}
+            for _, key in ipairs(KEYS) do
+                local meta = redis.call('HMGET', key, 'userId', 'conversationId', 'progress')
+                if meta[1] == ARGV[1] and meta[2] == ARGV[2] and meta[3] then
+                    table.insert(result, meta[3])
+                end
+            end
+            return result
+            """, List.class);
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
     private final Map<String, Set<Connection>> connections = new ConcurrentHashMap<>();
@@ -88,8 +102,9 @@ public class ChatStreamManager {
             String event = objectMapper.writeValueAsString(Map.of("type", type, "data", data));
             if ("ready".equals(type)) redis.opsForList().rightPush(eventsKey(messageId), event);
             else {
-                Long index = redis.execute(APPEND, List.of(metaKey(messageId), eventsKey(messageId)),
-                        event, terminal(type) ? "1" : "0");
+                var keys = List.of(metaKey(messageId), eventsKey(messageId));
+                Long index = "progress".equals(type) ? redis.execute(APPEND, keys, event, "0", data)
+                        : redis.execute(APPEND, keys, event, terminal(type) ? "1" : "0");
                 if (terminal(type) || index == null || index <= 0) {
                     AiEvents.record("publish", "chat", messageId, 0, "type", type,
                             "status", index == null ? "unknown" : index > 0 ? "sent" : index == 0 ? "missing" : "closed");
@@ -101,6 +116,47 @@ public class ChatStreamManager {
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("无法保存聊天事件", e);
         }
+    }
+
+    /** 终态和配图共用一个游标，重连不会出现只收到其一的情况。 */
+    public void completeWithPhotos(String conversationId, String messageId, List<AttractionPhotoVO> photos) {
+        try {
+            publish(messageId, "complete", objectMapper.writeValueAsString(
+                    Map.of("conversationId", conversationId, "messageId", messageId, "photos", photos)));
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("配图序列化失败", e);
+        }
+    }
+
+    /** 进度复用流的两小时有效期，丢失时不影响回答、报价和历史读取。 */
+    public void progress(ChatProgress snapshot) {
+        try {
+            publish(snapshot.messageId(), "progress", objectMapper.writeValueAsString(snapshot));
+        } catch (JsonProcessingException | RuntimeException ignored) {
+            log.warn("未能发布聊天进度 messageId={}", snapshot.messageId());
+        }
+    }
+
+    public Map<String, ChatProgress> recentProgress(Long userId, Long conversationId, List<String> messages) {
+        var result = new HashMap<String, ChatProgress>();
+        var keys = messages.stream().map(ChatStreamManager::metaKey).toList();
+        try {
+            for (int i = 0; i < keys.size(); i += BATCH_SIZE) {
+                var batch = keys.subList(i, Math.min(i + BATCH_SIZE, keys.size()));
+                var snapshots = redis.execute(READ_PROGRESS, batch, userId.toString(), conversationId.toString());
+                if (snapshots == null) continue;
+                for (Object raw : snapshots) {
+                    var snapshot = objectMapper.readValue((String) raw, ChatProgress.class);
+                    if (conversationId.toString().equals(snapshot.conversationId())
+                            && batch.contains(metaKey(snapshot.messageId()))) {
+                        result.put(snapshot.messageId(), snapshot);
+                    }
+                }
+            }
+        } catch (JsonProcessingException | RuntimeException ignored) {
+            log.warn("未能读取聊天进度 conversationId={}", conversationId);
+        }
+        return result;
     }
 
     public SseEmitter subscribe(String messageId, String lastEventId) {

@@ -68,7 +68,7 @@
     }
   },
   "findAttractionById" : {
-    "description" : "根据景点ID查询景点详细信息",
+    "description" : "根据已知景点ID查询景点详情，按完整景点名作答",
     "parameters" : {
       "$schema" : "https://json-schema.org/draft/2020-12/schema",
       "type" : "object",
@@ -82,7 +82,7 @@
     }
   },
   "searchAttractionsByKeyword" : {
-    "description" : "按关键词查询景点",
+    "description" : "按景点名或关键词查询景点，介绍或看图时使用。按完整景点名作答",
     "parameters" : {
       "$schema" : "https://json-schema.org/draft/2020-12/schema",
       "type" : "object",
@@ -110,7 +110,7 @@
     }
   },
   "findAttractionByCity" : {
-    "description" : "按城市查询景点，票价单位分",
+    "description" : "按城市查询景点，推荐、路线亮点或看图时使用。票价单位分，按完整景点名作答",
     "parameters" : {
       "$schema" : "https://json-schema.org/draft/2020-12/schema",
       "type" : "object",

@@ -5,6 +5,7 @@ import com.hope.chufala.agent.TravelPlanState;
 import com.hope.chufala.agent.tool.QWeatherClient;
 import com.hope.chufala.model.dto.UserPlanDTO;
 import com.hope.chufala.model.vo.*;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -13,6 +14,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -40,6 +42,75 @@ class PlanEvaluationTest {
         }
         return new TravelPlanState(Map.of(TravelPlanState.USER_PLAN, plan, TravelPlanState.TASK_ID, "mock-v2",
                 TravelPlanState.ITINERARY_SKELETON, new TravelItineraryVO(days, null)));
+    }
+
+    @Test
+    void legacyBudgetReplacesFirstHotelBeforeSave() throws Exception {
+        var fixture = new BudgetFixture();
+        var state = fixture.state();
+        var first = state.itinerarySkeleton().getDailySchedules().get(0);
+        assertEquals(201L, first.getRecommendHotels().get(0).getId());
+        var result = TripBudget.calculate(state, fixture.estimates());
+        assertTrue(result.isHotelAdjusted());
+        assertEquals(990d, result.getTotal());
+        assertEquals(202L, first.getRecommendHotels().get(0).getId());
+    }
+
+    @Test
+    void estimateAndRevisionsAreIsolatedFromTheOriginalAndEachOther() throws Exception {
+        var fixture = new BudgetFixture();
+        var state = fixture.state();
+        var mapper = new ObjectMapper();
+        var original = mapper.valueToTree(state.itinerarySkeleton());
+        var quote = TripBudget.estimate(state, fixture.estimates());
+        assertEquals(fixture.sample.at("/expected/original/totalCents").longValue(), Math.round(quote.getTotal() * 100));
+        assertEquals(11000L, quote.getOverBudget().movePointRight(2).longValueExact());
+        assertFalse(quote.isHotelAdjusted());
+        assertTrue(quote.getMissing().isEmpty());
+        for (String direction : List.of("lodging", "tickets")) {
+            var expected = fixture.sample.at("/expected/" + direction);
+            var change = direction.equals("lodging")
+                    ? new BudgetRevision.Change(direction, 1, "201", "202", 12000)
+                    : new BudgetRevision.Change(direction, 1, "101", "103", 14000);
+            var updated = BudgetRevision.preview(state, change, Set.of(), Set.of(), mapper);
+            var first = updated.getDailySchedules().get(0);
+            assertEquals(expected.path("totalCents").longValue(), Math.round(updated.getBudgetSummary().getTotal() * 100));
+            assertEquals(expected.path("firstStop").asText(), first.getActivities().get(0).getId());
+            assertEquals(expected.path("hotel").asText(), first.getRecommendHotels().get(0).getId().toString());
+            assertEquals(state.itinerarySkeleton().getDailySchedules().get(1), updated.getDailySchedules().get(1));
+            if (direction.equals("tickets")) assertEquals("10:00", first.getActivities().get(0).getVisit().start());
+            first.getActivities().get(0).setPrice(0d);
+            first.getRecommendHotels().get(0).setPrice(0d);
+            assertEquals(original, mapper.valueToTree(state.itinerarySkeleton()));
+        }
+    }
+
+    @Test
+    void rejectInvalidBudgetChanges() throws Exception {
+        var fixture = new BudgetFixture();
+        var state = fixture.state();
+        var mapper = new ObjectMapper();
+        var move = new BudgetRevision.Change("tickets", 1, "101", "103", 14000);
+        for (var change : List.of(
+                new BudgetRevision.Change("tickets", 1, "101", "103", 14001),
+                new BudgetRevision.Change("tickets", 1, "101", "102", 16000),
+                new BudgetRevision.Change("tickets", 1, "101", "999", 10000),
+                new BudgetRevision.Change("lodging", 2, "201", "202", 12000),
+                new BudgetRevision.Change("tickets", 2, "102", "103", 1000))) {
+            assertThrows(PlanConstraintException.class,
+                    () -> BudgetRevision.preview(state, change, Set.of(), Set.of(), mapper));
+        }
+        assertThrows(PlanConstraintException.class,
+                () -> BudgetRevision.preview(state, move, Set.of("101"), Set.of(), mapper));
+        assertThrows(PlanConstraintException.class, () -> BudgetRevision.preview(state,
+                new BudgetRevision.Change("lodging", 1, "201", "202", 12000), Set.of(), Set.of(1), mapper));
+        fixture.places.get(2).setPrice(null);
+        assertThrows(PlanConstraintException.class,
+                () -> BudgetRevision.preview(state, move, Set.of(), Set.of(), mapper));
+        fixture.places.get(2).setPrice(30d);
+        fixture.places.get(2).setOpenTime("10:00-10:10");
+        assertThrows(PlanConstraintException.class,
+                () -> BudgetRevision.preview(state, move, Set.of(), Set.of(), mapper));
     }
 
     @ParameterizedTest

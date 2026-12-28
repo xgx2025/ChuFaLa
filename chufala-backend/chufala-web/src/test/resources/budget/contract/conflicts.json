@@ -1,0 +1,122 @@
+[
+  {
+    "sample": "decide",
+    "context": {
+      "principal": "guest",
+      "owner": "traveller"
+    },
+    "expected": {
+      "code": 404,
+      "message": "任务不存在",
+      "data": {
+        "reason": "not_found",
+        "status": null
+      }
+    }
+  },
+  {
+    "sample": "decide",
+    "context": {
+      "now": "2030-03-31T13:00:00Z"
+    },
+    "expected": {
+      "code": 410,
+      "message": "本次选择已过期",
+      "data": {
+        "reason": "expired",
+        "status": null
+      }
+    }
+  },
+  {
+    "sample": "decide",
+    "context": {
+      "previous": {
+        "requestId": "a0000000-0000-4000-8000-000000000009",
+        "interactionId": "a0000000-0000-4000-8000-000000000003",
+        "baseDraftVersion": 1,
+        "optionId": "a0000000-0000-4000-8000-000000000004",
+        "confirmed": true
+      }
+    },
+    "expected": {
+      "code": 409,
+      "message": "同一请求号对应不同的选择",
+      "data": {
+        "reason": "request_conflict",
+        "status": null
+      }
+    }
+  },
+  {
+    "sample": "decide",
+    "context": {
+      "currentDraft": 2
+    },
+    "expected": {
+      "code": 409,
+      "message": "草稿已更新",
+      "data": {
+        "reason": "stale_draft",
+        "status": null
+      }
+    }
+  },
+  {
+    "sample": "decide",
+    "context": {
+      "currentInteraction": "a0000000-0000-4000-8000-000000000006"
+    },
+    "expected": {
+      "code": 409,
+      "message": "选择已失效",
+      "data": {
+        "reason": "stale_interaction",
+        "status": null
+      }
+    }
+  },
+  {
+    "sample": "decide",
+    "context": {
+      "allowed": [
+        "a0000000-0000-4000-8000-000000000004"
+      ]
+    },
+    "expected": {
+      "code": 409,
+      "message": "请使用本轮签发的选项",
+      "data": {
+        "reason": "invalid_option",
+        "status": null
+      }
+    }
+  },
+  {
+    "sample": "resume",
+    "context": {
+      "checkpointId": "checkpoint-new"
+    },
+    "expected": {
+      "error": "stale_parent"
+    }
+  },
+  {
+    "sample": "stop",
+    "context": {
+      "boot": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+    },
+    "expected": {
+      "error": "wrong_owner"
+    }
+  },
+  {
+    "sample": "resume",
+    "context": {
+      "inFlight": true
+    },
+    "expected": {
+      "error": "in_flight"
+    }
+  }
+]

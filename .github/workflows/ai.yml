@@ -1,15 +1,15 @@
 name: AI planning and chat
 on:
   pull_request:
-    paths: ['chufala-ai/**', 'chufala-backend/**', '.github/workflows/ai.yml']
+    paths: ['chufala-ai/**', 'chufala-backend/**', 'chufala-frontend/**', '.github/workflows/ai.yml']
   push:
-    paths: ['chufala-ai/**', 'chufala-backend/**', '.github/workflows/ai.yml']
+    paths: ['chufala-ai/**', 'chufala-backend/**', 'chufala-frontend/**', '.github/workflows/ai.yml']
 permissions:
   contents: read
 jobs:
   replay:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 40
     services:
       mysql:
         image: mysql:8.0
@@ -41,12 +41,45 @@ jobs:
       - run: uv run ruff check .
       - run: uv run pyright
       - run: uv run pytest
-      - run: uv run python -m chufala_ai.api.export && git diff --exit-code -- openapi-v1.json
+      - name: Verify legacy, internal graph and browser OpenAPI documents
+        run: uv run --frozen python -m chufala_ai.api.export --check
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - name: Round-trip budget contracts through Jackson and Pydantic
+        run: |
+          mvn -f ../chufala-backend/pom.xml -B --no-transfer-progress -Dtest=BudgetContractTest -Dsurefire.failIfNoSpecifiedTests=false test
+          uv run --frozen python tests/verify_budget_wire.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: chufala-frontend/package-lock.json
+      - name: Build login and planning pages for process replay
+        working-directory: chufala-frontend
+        run: |
+          npm ci --replace-registry-host=always
+          npm run build
+          uv venv --python 3.12 "$RUNNER_TEMP/browser"
+          uv pip install --python "$RUNNER_TEMP/browser/bin/python" playwright
+          google-chrome --version
+      - name: Budget failure and rollback gate on fresh job services
+        env:
+          CHUFALA_TEST_MYSQL_PORT: ${{ job.services.mysql.ports['3306'] }}
+          CHUFALA_TEST_MYSQL_PASSWORD: isolated-ci
+          CHUFALA_TEST_REDIS_PORT: ${{ job.services.redis.ports['6379'] }}
+        run: |
+          export CHUFALA_TEST_BROWSER_PYTHON="$RUNNER_TEMP/browser/bin/python"
+          mysql --version
+          mysqldump --version
+          git cat-file -e 60e26ca851300710cd068875fbc66472034f771d^{commit}
+          mvn -f ../chufala-backend/pom.xml -B --no-transfer-progress -DskipTests package
+          uv run --frozen --group graph-test python tests/budget_replay.py --dual --browser
+          uv run --frozen --group graph-test python -m pytest tests/budget_http.py tests/budget_java_http.py -q
+          uv run --frozen --group graph-test python tests/budget_replay.py --workflow
+          (cd ../chufala-frontend && "$CHUFALA_TEST_BROWSER_PYTHON" tests/budget_browser.py --mock)
       - name: Replay Python workflows, recovery and schema compatibility
         env:
           CHUFALA_TEST_MYSQL_PORT: ${{ job.services.mysql.ports['3306'] }}

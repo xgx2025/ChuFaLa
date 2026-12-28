@@ -14,6 +14,10 @@ def sample(name: str):
     return json.loads((ROOT / "evaluations/v1" / f"{name}.json").read_text(encoding="utf-8"))
 
 
+def budget_sample():
+    return json.loads((M0.parent / "budget/hangzhou.json").read_text(encoding="utf-8"))
+
+
 async def completion(
     request: httpx.Request, case: str, budget_cents: int | None = None
 ) -> httpx.Response:
@@ -22,7 +26,7 @@ async def completion(
     assert body["model"] == SETTINGS.model
     expected = sample("request")
     del expected["taskId"]
-    if case not in ("timed", "one-day"):
+    if case not in ("timed", "one-day", "budget"):
         if budget_cents is not None:
             expected["budgetCents"] = budget_cents
         assert json.loads(body["messages"][1]["content"]) == expected
@@ -30,6 +34,14 @@ async def completion(
     itinerary = json.loads((M0 / "model.json").read_text(encoding="utf-8"))["itinerary"]
     days = itinerary["schedules"]
     match case:
+        case "budget":
+            fixture = budget_sample()
+            prompt = json.loads(body["messages"][1]["content"])
+            assert prompt["budgetCents"] == fixture["plan"]["budgetCents"]
+            assert [p["id"] for p in prompt["candidates"]] == ["102", "101", "103"]
+            itinerary["schedules"] = [
+                {"attractionIds": row} for row in fixture["state"]["routes"]
+            ]
         case "one-day":
             del days[1:]
         case "timed":

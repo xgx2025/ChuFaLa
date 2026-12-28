@@ -49,7 +49,8 @@ Java 使用 `AI_INTERNAL_URL` 和 `AI_INTERNAL_TOKEN`。Python 聊天与规划�
 
 三个内部 POST 路径均要求 Bearer 服务凭证和本次执行身份。保持单进程运行，或确保同一执行的全部请求到达同一进程。执行身份包含字符串 `messageId`、批次 `attempt` 和 Java 生成的随机短期凭证 `grant`。凭证不进入模型上下文。
 
-- `/internal/v1/chat/stream` 按行发送 NDJSON。每行带执行身份、从 1 递增的 `sequence`、`type` 及 `payload`。类型限 delta、toolCall、complete、failed。收到 toolCall 后由调用方 Java 执行受限回调。模型不能发布报价卡。
+- `/internal/v1/chat/stream` 按行发送 NDJSON。每行带执行身份、从 1 递增的 `sequence`、`type` 及 `payload`。默认类型为 delta、toolCall、complete、failed。收到 toolCall 后由调用方 Java 执行受限回调。模型不能发布报价卡。
+- Java 可在此请求中带 `X-Chat-Progress: 1`。只有真正开始资料检索才会返回 `knowledge`，依次发送 `running` 和 `done`、`empty`、`unavailable` 三者之一。检索关闭、跳过或未匹配到唯一景点时不发。旧 Java 不传此头，旧 Python 会忽略此头。
 - `/internal/v1/chat/result` 按同一身份和 `toolCallId` 交还一次工具结果。已停止、重复或无等待者返回 409。工具结构化金额以分计。旧行程摘要中的元有显式单位。
 - `/internal/v1/chat/stop` 通知停止在途处理，已关闭的执行标记保留 310 秒。上游接收后的请求可能仍会产生费用。流中断时以 Java 的生成状态为准，Python 不重做模型或工具请求。
 
@@ -77,9 +78,32 @@ uv run --frozen --env-file .env python tests/verify_knowledge.py
 
 还可在[独占 MySQL 和 Redis](../chufala-backend/REGRESSION.md#复现)上运行 `uv run --frozen --env-file .env python tests/replay.py --knowledge`。Java 使用临时测试账号，从对话入口核对引用、落库、历史排除和 SSE 续传。测试会在临时目录生成所需的预期答复，结束后自动清理。该命令不对线上业务库执行。
 
+## 可选预算图（P4 至 P5b 隔离验证）
+
+默认 `AI_BUDGET_GRAPH_ENABLED=false`，`AI_BUDGET_GRAPH_DSN` 留空。应用不注册 `/internal/v2`，启动、普通规划和聊天不连接 PostgreSQL。Java 继续使用 `python-v2`。浏览器没有预算试点入口。
+
+正式依赖已锁定在主项目。只验证合成数据时，在本目录使用普通非 root 账号运行以下命令。回放自建专用临时 PostgreSQL，启动独立 Uvicorn 进程，使用模拟模型，不读取业务库地址。Windows 的临时数据库在回环端口使用信任认证，请在独占测试机执行。PowerShell 环境设置见 [P4 验收](../LANGGRAPH_P4_ACCEPTANCE.md)。
+
+```sh
+uv run --frozen --group graph-test python -m pytest tests/budget_http.py -q
+uv run --frozen --group graph-test python -m pytest tests/budget_java_http.py -q
+```
+
+第二条是 [P5a 跨端契约回放](../LANGGRAPH_P5A_ACCEPTANCE.md)，还需 JDK 21、Maven 和已缓存的后端测试依赖。它通过测试类发送 Java 报文，进程退出后查回新中断。内部图修订号为 `budget-pilot-2`。等待期间价格依据改变时，原交互失效，达标也必须重新确认。旧修订不能直接恢复到新图，保留原制品和已写凭据供核对。
+
+[P5b 业务回放](../LANGGRAPH_P5B_ACCEPTANCE.md)使用 `uv run --frozen --group graph-test python tests/budget_replay.py --workflow`。除上述环境外，必须先准备[独占回环 MySQL 和 Redis](../chufala-backend/REGRESSION.md#复现)，显式设置 `CHUFALA_TEST_MYSQL_PORT`、`CHUFALA_TEST_MYSQL_PASSWORD`、`CHUFALA_TEST_REDIS_PORT`。回放会建删随机库，自建临时 PostgreSQL，以合成登录凭据经 Spring MVC 和事务代理执行。不要接入任何日常开发库或共享实例。
+
+[P7 双实例回放](../LANGGRAPH_P7_ACCEPTANCE.md)用 `uv run --frozen --group graph-test python tests/budget_replay.py --dual --browser`。先准备[独占空实例、前端构建和旧制品依赖](../chufala-backend/REGRESSION.md#p7-双实例故障回放)。脚本只向自建进程传临时连接串，不读取业务配置。两个图进程共享一个临时 PostgreSQL，每个 Java 实例的 `ai.internal.url` 分别接到一个固定上游代理。回放会终止自建进程、停用临时库的新连接、在隔离样例移除并还原检查点、备份和恢复副本。测试退出时清理自建进程和随机库，独占 Redis 与 MySQL 实例由启动者销毁。缺任一条件应停止。
+
+如需手动检查内部服务，先给初始化进程单独注入新建、空的专用 PostgreSQL 连接串 `AI_BUDGET_GRAPH_DSN`，运行 `uv run --frozen python -m chufala_ai.budget.store`。此命令创建 saver 表和预算凭据，可重复运行。应用启动与请求不会自动建表。运行账号需对专库中的这些表有读写权限。使用直连或保持会话的连接，事务级连接池无法保证锁与写入同属一条后端会话。
+
+仅在内部测试进程显式设置 `AI_BUDGET_GRAPH_ENABLED=true` 和专库连接串，每个地址一个 worker。Windows 使用 `uv run --frozen uvicorn chufala_ai.main:app --loop asyncio:SelectorEventLoop --host 127.0.0.1 --port 8010 --no-access-log`。带内部 Bearer 访问 `GET /internal/v2/capabilities`，核对版本、`boot` 和 `storageReady`。五个 POST 都要另带该进程的 `X-AI-Owner`。缺专库时图不可用，`/ready` 仍只检查原规划配置。关闭开关并重启可撤回内部路由，保留已写凭据供核对。不要向浏览器转发内部协议。
+
 ## 离线验证
 
-保留同一仓库的 [M0 合成数据](../chufala-backend/chufala-web/src/test/resources/m0/)。测试使用 HTTPX 模拟模型提供方，执行实际 SDK 和结构化校验，不需真实凭据。变更协议后执行 `uv run python -m chufala_ai.api.export` 并核对变更。
+保留同一仓库的 [M0 合成数据](../chufala-backend/chufala-web/src/test/resources/m0/)和[预算契约样例](../chufala-backend/chufala-web/src/test/resources/budget/contract/)。测试使用 HTTPX 模拟模型提供方，执行实际 SDK 和结构化校验，不需真实凭据。
+
+`uv run --frozen python -m chufala_ai.api.export --check` 只读核对三份 OpenAPI，变更契约后去掉 `--check` 重新导出。[现有 v1](openapi-v1.json) 对应默认 FastAPI 应用。[预算图内部协议](openapi-v2.json)单独导出，需显式启用。[浏览器协议](openapi-interactive.json)包含 P5b 的 Java 接口及 [P6 的 SSE 契约](../LANGGRAPH_P6_ACCEPTANCE.md)。Java 序列化回读步骤见 [P2 验收](../LANGGRAPH_P2_ACCEPTANCE.md)。
 
 ```sh
 uv sync --frozen

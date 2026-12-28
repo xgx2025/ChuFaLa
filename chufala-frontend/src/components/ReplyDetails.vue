@@ -17,23 +17,24 @@
         </button>
       </template>
     </section>
-    <span v-if="reply.generationStatus" role="status">{{ statuses[reply.generationStatus] }}</span>
-    <span v-if="reply.notice"> · {{ reply.notice }}</span>
+    <span v-if="showStatus && reply.generationStatus" role="status">{{ statuses[reply.generationStatus] }}</span>
+    <span v-if="reply.notice">{{ showStatus ? ' · ' : '' }}{{ reply.notice }}</span>
     <button v-if="active && reply.generationStatus === 'GENERATING'" type="button"
-      :disabled="stopping" @click="stop">{{ stopping ? '正在停止' : '停止生成' }}</button>
+      :disabled="reply.stopping" @click="stop">{{ reply.stopping ? '正在停止' : '停止生成' }}</button>
   </div>
 </template>
 
 <script setup lang="ts">
 import ProposalCard from './ProposalCard.vue'
-import { onUnmounted, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { cancelChat, confirmBookingDraft } from '@/api/agent'
 import type { AssistantReply, BookingDraft } from '@/utils/chatStream'
 
 const props = defineProps<{ reply: AssistantReply, active?: string }>()
 const statuses = { GENERATING: '生成中', CANCELLED: '已取消', FAILED: '生成失败', COMPLETED: '已完成' }
-const stopping = ref(false)
+const showStatus = computed(() => !props.reply.progress?.length && props.reply.generationStatus &&
+  (props.reply.generationStatus !== 'GENERATING' || (!props.active && !props.reply.connection)))
 const now = ref(Date.now())
 let timer: ReturnType<typeof setTimeout> | undefined
 function updateExpiry() {
@@ -46,12 +47,12 @@ watch(() => props.reply.drafts?.length, updateExpiry, { immediate: true })
 onUnmounted(() => clearTimeout(timer))
 
 async function stop() {
-  if (!props.active || stopping.value) return
-  stopping.value = true
+  if (!props.active || props.reply.stopping) return
+  props.reply.stopping = true
   try {
     await cancelChat(props.active)
   } catch {
-    stopping.value = false
+    props.reply.stopping = false
     ElMessage.warning('未能停止生成，请重试')
   }
 }
@@ -81,6 +82,8 @@ async function confirm(draft: BookingDraft) {
 
 <style scoped>
 .reply-details { margin-top: 6px; color: #526579; font-size: 12px; overflow-wrap: anywhere; }
+.reply-details:empty { display: none; }
+.reply-details > button:first-child { margin-inline-start: 0; }
 .booking-draft { padding: 12px; margin-bottom: 8px; background: #f3faf9; border: 1px solid #bddcd8; border-radius: 10px; color: #1e4951; line-height: 1.7; font-size: 14px; }
 .stay { display: flex; flex-wrap: wrap; column-gap: 12px; }
 .stay span { white-space: nowrap; }

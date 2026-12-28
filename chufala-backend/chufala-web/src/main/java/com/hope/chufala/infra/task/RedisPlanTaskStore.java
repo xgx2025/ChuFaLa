@@ -189,14 +189,27 @@ public class RedisPlanTaskStore {
     }
 
     public String submitTask(Long userId, UserPlanDTO userPlan) {
+        return submitReserved(userId, userPlan, UUID.randomUUID().toString());
+    }
+
+    public boolean hasActivePlan(long userId) {
+        Boolean present = redisTemplate.hasKey("plan:user:" + userId);
+        if (present == null) throw new IllegalStateException("无法确认普通规划占用");
+        return present;
+    }
+
+    public static final class AlreadyActive extends IllegalArgumentException {
+        public AlreadyActive() { super("已有正在执行的行程，请等待完成或取消"); }
+    }
+
+    public String submitReserved(Long userId, UserPlanDTO userPlan, String taskId) {
         String engine = "python";
         String workflow = "python-v2";
         heartbeat();
-        String taskId = UUID.randomUUID().toString();
         Long created = redisTemplate.execute(CREATE_SCRIPT, List.of(key(taskId)), taskId,
                 userId.toString(), toJson(userPlan), Long.toString(System.currentTimeMillis()),
                 workerId, Long.toString(ACTIVE_TTL.toMillis()), engine, workflow);
-        if (Long.valueOf(0).equals(created)) throw new IllegalArgumentException("已有正在执行的行程，请等待完成或取消");
+        if (Long.valueOf(0).equals(created)) throw new AlreadyActive();
         if (!Long.valueOf(1).equals(created)) {
             throw new IllegalStateException("创建行程规划任务失败");
         }

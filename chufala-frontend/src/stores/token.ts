@@ -7,20 +7,23 @@ export const useTokenStore = defineStore(
     ()=>{
         const accessToken = ref('')
         const refreshToken = ref('')
+        const session = ref(0)
 
-        const setToken = (newAccessToken:string,newRefreshToken:string)=>{
+        const setToken = (newAccessToken:string,newRefreshToken:string, renewal = false)=>{
+            if (!renewal) session.value++
             accessToken.value = newAccessToken;
             refreshToken.value = newRefreshToken
         }
         const removeToken = ()=>{
+            session.value++
             accessToken.value = ''
             refreshToken.value = ''
         }
         return {
-            accessToken,refreshToken,setToken,removeToken
+            accessToken,refreshToken,session,setToken,removeToken
         }
     },
     {
-        persist:true
+        persist:{ pick: ['accessToken', 'refreshToken'] }
     }
 )

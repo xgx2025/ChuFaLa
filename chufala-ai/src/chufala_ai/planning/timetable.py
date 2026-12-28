@@ -7,6 +7,7 @@ from collections import defaultdict
 from datetime import timedelta
 
 from chufala_ai.api.advance import Advance, Attraction, Constraints, Hotel, Stays, TimedRoutes
+from chufala_ai.api.budget_protocol import StepRequest
 from chufala_ai.api.contracts import Schedule
 from chufala_ai.models.deepseek import SelectionFailure
 
@@ -77,7 +78,9 @@ def area(place: Attraction):
     return (place.address or "")[:6]
 
 
-def rank(req: Advance, stop: Attraction, prefix: list[Attraction], rain: bool) -> float:
+def rank(
+    req: Advance | StepRequest, stop: Attraction, prefix: list[Attraction], rain: bool
+) -> float:
     score = sum(4 for p in req.plan.preferences if p[:2] in (stop.name or "") + (stop.tags or ""))
     if rain:
         score += {"indoor": 12, "unknown": 0, "outdoor": -12}[stop.setting]
@@ -94,7 +97,9 @@ def rank(req: Advance, stop: Attraction, prefix: list[Attraction], rain: bool) -
     )
 
 
-def grouped_order(req: Advance, row: list[Attraction], rain: bool) -> list[Attraction]:
+def grouped_order(
+    req: Advance | StepRequest, row: list[Attraction], rain: bool
+) -> list[Attraction]:
     # Form neighbourhoods before evaluating any legs. Never build a city-wide matrix.
     groups: dict[object, list[Attraction]] = defaultdict(list)
     for stop in row:
@@ -113,7 +118,7 @@ def grouped_order(req: Advance, row: list[Attraction], rain: bool) -> list[Attra
     return ordered
 
 
-def arrange(req: Advance, seeds: list[Schedule]) -> TimedRoutes:
+def arrange(req: Advance | StepRequest, seeds: list[Schedule]) -> TimedRoutes:
     rules = req.plan.constraints
     places = {a.id: a for a in req.state.attractions if a.name not in rules.avoid}
     required = [a for a in places.values() if a.name in rules.mustVisit]
@@ -205,7 +210,7 @@ def arrange(req: Advance, seeds: list[Schedule]) -> TimedRoutes:
     return TimedRoutes(schedules=output, repairs=repairs)
 
 
-def nearby_stays(req: Advance) -> Stays:
+def nearby_stays(req: Advance | StepRequest) -> Stays:
     places = {a.id: a.position for a in req.state.attractions}
     choices: list[list[str]] = []
     for day in req.plan.nights():

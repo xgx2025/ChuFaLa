@@ -1,9 +1,9 @@
 name: Vue frontend
 on:
   pull_request:
-    paths: ['chufala-frontend/**', 'chufala-backend/chufala-web/src/test/resources/m0/**', '.github/workflows/frontend.yml']
+    paths: ['chufala-frontend/**', 'chufala-backend/chufala-web/src/test/resources/m0/**', 'chufala-backend/chufala-web/src/test/resources/budget/contract/**', 'chufala-ai/openapi-interactive.json', '.github/workflows/frontend.yml']
   push:
-    paths: ['chufala-frontend/**', 'chufala-backend/chufala-web/src/test/resources/m0/**', '.github/workflows/frontend.yml']
+    paths: ['chufala-frontend/**', 'chufala-backend/chufala-web/src/test/resources/m0/**', 'chufala-backend/chufala-web/src/test/resources/budget/contract/**', 'chufala-ai/openapi-interactive.json', '.github/workflows/frontend.yml']
 permissions:
   contents: read
 jobs:

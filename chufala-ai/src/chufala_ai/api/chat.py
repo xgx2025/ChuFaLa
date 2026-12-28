@@ -64,5 +64,5 @@ class ToolResult(ChatExecution):
 
 class Event(ChatExecution):
     sequence: int = Field(ge=1)
-    type: Literal["delta", "toolCall", "complete", "failed"]
+    type: Literal["delta", "toolCall", "knowledge", "complete", "failed"]
     payload: str | ToolCall

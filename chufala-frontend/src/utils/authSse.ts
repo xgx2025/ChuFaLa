@@ -7,6 +7,7 @@ interface SseOptions {
   onOpen?: () => void
   onClose?: () => void
   lastEventId?: string
+  stopWhen?: (event: string) => boolean
 }
 
 export class SseHttpError extends Error {
@@ -52,8 +53,8 @@ export function authSse(url: string, options: SseOptions) {
 
       await readSse(response.body, (data, event, id) => {
         if (!signal.aborted) onMessage(data, event, id)
-        return signal.aborted || event === 'complete' || event === 'failed'
-      })
+        return signal.aborted || (options.stopWhen?.(event) ?? (event === 'complete' || event === 'failed'))
+      }, signal)
       if (!signal.aborted) onClose?.()
     })
     .catch((err) => {

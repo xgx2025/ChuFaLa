@@ -10,6 +10,8 @@ import java.time.LocalDateTime;
 import java.util.List;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.hope.chufala.model.vo.HotelBookingDraftVO;
+import com.hope.chufala.model.vo.ChatProgress;
+import com.hope.chufala.model.vo.AttractionPhotoVO;
 
 /**
  * AI 对话消息实体，对应 ai_message 表。
@@ -33,6 +35,10 @@ public class AiMessage {
     /** 消息内容 */
     private String content;
     private String generationStatus;
+    @TableField(exist = false)
+    private ChatProgress progress;
+    @TableField(exist = false)
+    private List<AttractionPhotoVO> photos;
     @TableField(exist = false)
     private List<Card> drafts;
     @TableField(exist = false)

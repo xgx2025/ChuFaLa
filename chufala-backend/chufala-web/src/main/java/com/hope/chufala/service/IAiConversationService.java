@@ -2,6 +2,7 @@ package com.hope.chufala.service;
 
 import com.hope.chufala.model.entity.AiConversation;
 import com.hope.chufala.model.entity.AiMessage;
+import com.hope.chufala.model.vo.AttractionPhotoVO;
 
 import java.util.List;
 import java.util.Map;
@@ -50,6 +51,8 @@ public interface IAiConversationService {
      * @param isComplete 是否已生成完毕
      */
     void updateAssistantMessageContent(String messageId, String content, boolean isComplete);
+
+    void completeWithPhotos(String messageId, String content, List<AttractionPhotoVO> photos);
 
     void savePartial(String messageId, String content);
 

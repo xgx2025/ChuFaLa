@@ -9,7 +9,13 @@ import reactor.core.publisher.Flux;
 public interface ChatEngine {
     record Request(Long userId, String conversationId, String messageId, String model,
                    String question, List<UploadedFile> files, ChatContext context, long deadlineMs,
-                   TripAdjustments.Selection selection) {}
+                   TripAdjustments.Selection selection, AttractionPhotos photos) {
+        public Request(Long userId, String conversationId, String messageId, String model, String question,
+                       List<UploadedFile> files, ChatContext context, long deadlineMs, TripAdjustments.Selection selection) {
+            this(userId, conversationId, messageId, model, question, files, context, deadlineMs, selection,
+                    new AttractionPhotos(question, context.history()));
+        }
+    }
 
     Flux<String> stream(Request request);
 }

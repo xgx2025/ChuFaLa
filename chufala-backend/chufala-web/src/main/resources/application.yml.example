@@ -116,6 +116,16 @@ rag:
     port: 19530
 
 ai:
+  budget:
+    # 增量表和全部 Java 实例就绪后统一启用准入、交互路由和扫描。新建还需放行名单或比例及恢复开关。
+    admission-enabled: ${AI_BUDGET_ADMISSION_ENABLED:false}
+    # 仅交互式新建。所有实例统一停新建，保留准入与原任务恢复，核对在途和保存后才撤守卫。
+    # 每个 Java 的图地址 ai.internal.url 须能稳定直达一个进程，不能在绑定后随机转发。
+    graph-rollout: ${AI_BUDGET_GRAPH_ROLLOUT:off}
+    graph-users: ${AI_BUDGET_GRAPH_USERS:}
+    graph-percent: ${AI_BUDGET_GRAPH_PERCENT:0}
+    # 关闭后停止新的认领与决定。已派发工作不会自动撤销，等待到期和封存保存仍按原规则处理。
+    graph-resume-enabled: ${AI_BUDGET_GRAPH_RESUME_ENABLED:false}
   chat:
     order-tools-enabled: ${AI_CHAT_ORDER_TOOLS_ENABLED:true}
   internal:

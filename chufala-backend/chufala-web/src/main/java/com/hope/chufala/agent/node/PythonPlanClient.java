@@ -194,7 +194,7 @@ public class PythonPlanClient {
                 cents(a.getPrice()), position(a), a.getRating(), TripTiming.duration(a), TripTiming.setting(a));
     }
 
-    private static List<AttractionInfoVO> eligible(List<AttractionInfoVO> all, UserPlanDTO plan) {
+    static List<AttractionInfoVO> eligible(List<AttractionInfoVO> all, UserPlanDTO plan) {
         var rules = plan.rules();
         var result = all.stream().filter(a -> a.getName() != null && !rules.avoid().contains(a.getName()))
                 .toList();

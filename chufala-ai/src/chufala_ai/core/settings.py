@@ -16,6 +16,8 @@ class Settings:
     knowledge_catalog: str = ""
     knowledge_token: str = field(default="", repr=False)
     require_owner: bool = False
+    budget_graph_enabled: bool = False
+    budget_graph_dsn: str = field(default="", repr=False)
 
     def chat_provider(self, model: str) -> tuple[str, str, str]:
         if model == "qwen":
@@ -42,6 +44,8 @@ class Settings:
             doubao_key=os.getenv("DOUBAO_API_KEY", "").strip(),
             qwen_url=os.getenv("AI_QWEN_CHAT_URL", cls.qwen_url).strip(),
             require_owner=os.getenv("AI_REQUIRE_OWNER", "false").strip().lower() == "true",
+            budget_graph_enabled=os.getenv("AI_BUDGET_GRAPH_ENABLED", "").strip().lower() == "true",
+            budget_graph_dsn=os.getenv("AI_BUDGET_GRAPH_DSN", "").strip(),
         )
 
     @property

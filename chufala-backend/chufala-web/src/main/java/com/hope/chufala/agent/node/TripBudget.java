@@ -16,6 +16,15 @@ final class TripBudget {
     private TripBudget() {}
 
     static BudgetSummaryVO calculate(TravelPlanState state, TravelBudget response) {
+        return calculate(state, response, true);
+    }
+
+    /** 按当前首选住宿核价，不改变传入的行程和候选。 */
+    static BudgetSummaryVO estimate(TravelPlanState state, TravelBudget response) {
+        return calculate(state, response, false);
+    }
+
+    private static BudgetSummaryVO calculate(TravelPlanState state, TravelBudget response, boolean adjustHotels) {
         var plan = state.userPlan();
         var days = state.itinerarySkeleton().getDailySchedules();
         var missing = new ArrayList<String>();
@@ -58,7 +67,7 @@ final class TripBudget {
         BigDecimal limit = money(plan.getBudget());
         var summary = new BudgetSummaryVO();
         // 超预算时仅重选一次住宿，保留全部景点，不重复调用模型。
-        if (total.compareTo(limit) > 0) {
+        if (adjustHotels && total.compareTo(limit) > 0) {
             var cheapest = state.candidateHotels().stream().filter(h -> known(h.getPrice()))
                     .min(Comparator.comparing(HotelInfoVO::getPrice));
             if (cheapest.isPresent()) {
@@ -93,7 +102,8 @@ final class TripBudget {
         summary.setEstimateNote("已知费用估算 ¥" + total + "，含" + summary.getRoomNights() + "间夜，预订以实时报价为准"
                 + (summary.isHotelAdjusted() ? "，已优先改选低价住宿" : "")
                 + (missing.isEmpty() ? "" : "，未计入 " + String.join("、", missing))
-                + (difference.signum() > 0 ? "，超出 ¥" + difference + "，可提高预算或缩短住宿" : ""));
+                + (difference.signum() > 0 ? "，超出 ¥" + difference
+                        + (adjustHotels ? "，可提高预算或缩短住宿" : "") : ""));
         return summary;
     }
 

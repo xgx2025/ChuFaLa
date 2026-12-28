@@ -1,0 +1,1953 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Interactive plans",
+    "version": "2.1.0",
+    "description": "Offline only. An affordable refresh requires WAITING_FINAL / price_changed and a new confirmed decision."
+  },
+  "security": [
+    {
+      "Bearer": []
+    }
+  ],
+  "paths": {
+    "/agent/interactive-plans/capabilities": {
+      "get": {
+        "operationId": "capabilities",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapabilitiesResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "not_allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "request_conflict, stale_draft, stale_interaction, invalid_option, saving, active_task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agent/interactive-plans": {
+      "post": {
+        "operationId": "createPlan",
+        "parameters": [
+          {
+            "name": "X-Preference-Revision",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "not_allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "request_conflict, stale_draft, stale_interaction, invalid_option, saving, active_task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePlan"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "listPlans",
+        "parameters": [
+          {
+            "name": "createRequestId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "not_allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "request_conflict, stale_draft, stale_interaction, invalid_option, saving, active_task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agent/interactive-plans/{taskId}": {
+      "get": {
+        "operationId": "snapshot",
+        "parameters": [
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapshotResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "not_allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "request_conflict, stale_draft, stale_interaction, invalid_option, saving, active_task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "cancel",
+        "parameters": [
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelledResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "not_allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "request_conflict, stale_draft, stale_interaction, invalid_option, saving, active_task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agent/interactive-plans/{taskId}/decisions": {
+      "post": {
+        "operationId": "decide",
+        "parameters": [
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "not_allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "request_conflict, stale_draft, stale_interaction, invalid_option, saving, active_task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Decision"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agent/interactive-plans/{taskId}/events": {
+      "get": {
+        "operationId": "events",
+        "parameters": [
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$"
+            }
+          },
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^(0|[1-9][0-9]{0,18})$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SSE frames. id = data.eventSeq, event = event, data = JSON snapshot.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanEvent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "not_allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "request_conflict, stale_draft, stale_interaction, invalid_option, saving, active_task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "Bearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {
+      "Accepted": {
+        "additionalProperties": false,
+        "properties": {
+          "taskId": {
+            "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$",
+            "title": "Taskid",
+            "type": "string"
+          },
+          "operationId": {
+            "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$",
+            "title": "Operationid",
+            "type": "string"
+          },
+          "baseDraftVersion": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "title": "Basedraftversion",
+            "type": "integer"
+          },
+          "status": {
+            "const": "QUEUED",
+            "title": "Status",
+            "type": "string"
+          },
+          "eventSeq": {
+            "pattern": "^(0|[1-9][0-9]{0,18})$",
+            "title": "Eventseq",
+            "type": "string"
+          }
+        },
+        "required": [
+          "taskId",
+          "operationId",
+          "baseDraftVersion",
+          "status",
+          "eventSeq"
+        ],
+        "title": "Accepted",
+        "type": "object"
+      },
+      "AcceptedResult": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "const": 0,
+            "maximum": 0,
+            "minimum": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Accepted"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data"
+        ],
+        "title": "AcceptedResult",
+        "type": "object"
+      },
+      "Cancelled": {
+        "additionalProperties": false,
+        "properties": {
+          "taskId": {
+            "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$",
+            "title": "Taskid",
+            "type": "string"
+          },
+          "status": {
+            "const": "CANCELLED",
+            "title": "Status",
+            "type": "string"
+          },
+          "eventSeq": {
+            "pattern": "^(0|[1-9][0-9]{0,18})$",
+            "title": "Eventseq",
+            "type": "string"
+          }
+        },
+        "required": [
+          "taskId",
+          "status",
+          "eventSeq"
+        ],
+        "title": "Cancelled",
+        "type": "object"
+      },
+      "CancelledResult": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "const": 0,
+            "maximum": 0,
+            "minimum": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Cancelled"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data"
+        ],
+        "title": "CancelledResult",
+        "type": "object"
+      },
+      "Capabilities": {
+        "additionalProperties": false,
+        "properties": {
+          "canCreate": {
+            "title": "Cancreate",
+            "type": "boolean"
+          },
+          "canResume": {
+            "title": "Canresume",
+            "type": "boolean"
+          },
+          "currency": {
+            "const": "CNY",
+            "title": "Currency",
+            "type": "string"
+          },
+          "scope": {
+            "const": "GROUP_TOTAL",
+            "title": "Scope",
+            "type": "string"
+          },
+          "maxBudgetCents": {
+            "maximum": 9999999900,
+            "minimum": 0,
+            "title": "Maxbudgetcents",
+            "type": "integer"
+          },
+          "maxRevisions": {
+            "const": 2,
+            "title": "Maxrevisions",
+            "type": "integer"
+          },
+          "savePolicy": {
+            "const": "AUTO_IF_COMPLETE_WITHIN_LIMIT_EXCEPT_REFRESH",
+            "title": "Savepolicy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "canCreate",
+          "canResume",
+          "currency",
+          "scope",
+          "maxBudgetCents",
+          "maxRevisions",
+          "savePolicy"
+        ],
+        "title": "Capabilities",
+        "type": "object"
+      },
+      "CapabilitiesResult": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "const": 0,
+            "maximum": 0,
+            "minimum": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Capabilities"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data"
+        ],
+        "title": "CapabilitiesResult",
+        "type": "object"
+      },
+      "CreatePlan": {
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/Form"
+          },
+          "budgetConfirmed": {
+            "const": true,
+            "title": "Budgetconfirmed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "requestId",
+          "plan",
+          "budgetConfirmed"
+        ],
+        "title": "CreatePlan",
+        "type": "object"
+      },
+      "Created": {
+        "additionalProperties": false,
+        "properties": {
+          "taskId": {
+            "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$",
+            "title": "Taskid",
+            "type": "string"
+          },
+          "workflowVersion": {
+            "const": "budget-lg-v1",
+            "title": "Workflowversion",
+            "type": "string"
+          },
+          "status": {
+            "const": "QUEUED",
+            "title": "Status",
+            "type": "string"
+          },
+          "eventSeq": {
+            "pattern": "^(0|[1-9][0-9]{0,18})$",
+            "title": "Eventseq",
+            "type": "string"
+          }
+        },
+        "required": [
+          "taskId",
+          "workflowVersion",
+          "status",
+          "eventSeq"
+        ],
+        "title": "Created",
+        "type": "object"
+      },
+      "CreatedResult": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "const": 0,
+            "maximum": 0,
+            "minimum": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Created"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data"
+        ],
+        "title": "CreatedResult",
+        "type": "object"
+      },
+      "Decision": {
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "interactionId": {
+            "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$",
+            "title": "Interactionid",
+            "type": "string"
+          },
+          "baseDraftVersion": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "title": "Basedraftversion",
+            "type": "integer"
+          },
+          "optionId": {
+            "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$",
+            "title": "Optionid",
+            "type": "string"
+          },
+          "confirmed": {
+            "const": true,
+            "title": "Confirmed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "requestId",
+          "interactionId",
+          "baseDraftVersion",
+          "optionId",
+          "confirmed"
+        ],
+        "title": "Decision",
+        "type": "object"
+      },
+      "Estimate": {
+        "additionalProperties": false,
+        "properties": {
+          "currency": {
+            "const": "CNY",
+            "title": "Currency",
+            "type": "string"
+          },
+          "scope": {
+            "const": "GROUP_TOTAL",
+            "title": "Scope",
+            "type": "string"
+          },
+          "limitCents": {
+            "maximum": 9999999900,
+            "minimum": 0,
+            "title": "Limitcents",
+            "type": "integer"
+          },
+          "totalCents": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Totalcents",
+            "type": "integer"
+          },
+          "overBudgetCents": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Overbudgetcents",
+            "type": "integer"
+          },
+          "ticketsCents": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Ticketscents",
+            "type": "integer"
+          },
+          "lodgingCents": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Lodgingcents",
+            "type": "integer"
+          },
+          "transportCents": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Transportcents",
+            "type": "integer"
+          },
+          "mealsCents": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Mealscents",
+            "type": "integer"
+          },
+          "roomNights": {
+            "maximum": 390,
+            "minimum": 0,
+            "title": "Roomnights",
+            "type": "integer"
+          },
+          "missing": {
+            "items": {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "excluded": {
+            "items": {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Excluded",
+            "type": "array"
+          },
+          "estimatedAt": {
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?Z$",
+            "title": "Estimatedat",
+            "type": "string"
+          },
+          "basis": {
+            "pattern": "\\S",
+            "title": "Basis",
+            "type": "string"
+          }
+        },
+        "required": [
+          "currency",
+          "scope",
+          "limitCents",
+          "totalCents",
+          "overBudgetCents",
+          "ticketsCents",
+          "lodgingCents",
+          "transportCents",
+          "mealsCents",
+          "roomNights",
+          "missing",
+          "excluded",
+          "estimatedAt",
+          "basis"
+        ],
+        "title": "Estimate",
+        "type": "object"
+      },
+      "Failure": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "enum": [
+              "unauthorized",
+              "not_allowed",
+              "not_found",
+              "request_conflict",
+              "stale_draft",
+              "stale_interaction",
+              "invalid_option",
+              "saving",
+              "active_task",
+              "expired",
+              "invalid_request",
+              "unavailable"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "QUEUED",
+                  "RUNNING",
+                  "WAITING_CHOICE",
+                  "WAITING_FINAL",
+                  "SAVING",
+                  "RECONCILING",
+                  "COMPLETED",
+                  "FAILED",
+                  "CANCELLED",
+                  "EXPIRED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "required": [
+          "reason",
+          "status"
+        ],
+        "title": "Failure",
+        "type": "object"
+      },
+      "Form": {
+        "additionalProperties": false,
+        "properties": {
+          "destination": {
+            "maxLength": 50,
+            "pattern": "\\S",
+            "title": "Destination",
+            "type": "string"
+          },
+          "startDate": {
+            "format": "date",
+            "title": "Startdate",
+            "type": "string"
+          },
+          "dayNum": {
+            "maximum": 14,
+            "minimum": 1,
+            "title": "Daynum",
+            "type": "integer"
+          },
+          "people": {
+            "maximum": 30,
+            "minimum": 1,
+            "title": "People",
+            "type": "integer"
+          },
+          "roomCount": {
+            "maximum": 30,
+            "minimum": 1,
+            "title": "Roomcount",
+            "type": "integer"
+          },
+          "preferences": {
+            "items": {
+              "maxLength": 32,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "maxItems": 12,
+            "title": "Preferences",
+            "type": "array"
+          },
+          "constraints": {
+            "$ref": "#/components/schemas/Rules"
+          },
+          "checkIn": {
+            "format": "date",
+            "title": "Checkin",
+            "type": "string"
+          },
+          "checkOut": {
+            "format": "date",
+            "title": "Checkout",
+            "type": "string"
+          },
+          "budget": {
+            "maximum": 99999999,
+            "minimum": 0,
+            "multipleOf": 0.01,
+            "title": "Budget",
+            "type": "number"
+          }
+        },
+        "required": [
+          "destination",
+          "startDate",
+          "dayNum",
+          "people",
+          "roomCount",
+          "preferences",
+          "checkIn",
+          "checkOut",
+          "budget"
+        ],
+        "title": "Form",
+        "type": "object"
+      },
+      "ListResult": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "const": 0,
+            "maximum": 0,
+            "minimum": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "data": {
+            "$ref": "#/components/schemas/TaskList"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data"
+        ],
+        "title": "ListResult",
+        "type": "object"
+      },
+      "Option": {
+        "additionalProperties": false,
+        "properties": {
+          "optionId": {
+            "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$",
+            "title": "Optionid",
+            "type": "string"
+          },
+          "change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SingleChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "estimatedCents": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Estimatedcents",
+            "type": "integer"
+          },
+          "description": {
+            "pattern": "\\S",
+            "title": "Description",
+            "type": "string"
+          }
+        },
+        "required": [
+          "optionId",
+          "change",
+          "estimatedCents",
+          "description"
+        ],
+        "title": "Option",
+        "type": "object"
+      },
+      "PlanError": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              401,
+              403,
+              404,
+              409,
+              410,
+              422,
+              503
+            ],
+            "title": "Code",
+            "type": "integer"
+          },
+          "message": {
+            "pattern": "\\S",
+            "title": "Message",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Failure"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data"
+        ],
+        "title": "PlanError",
+        "type": "object"
+      },
+      "PlanEvent": {
+        "additionalProperties": false,
+        "description": "SSE id is data.eventSeq. Each data frame carries a complete Java snapshot.",
+        "properties": {
+          "event": {
+            "enum": [
+              "snapshot",
+              "progress",
+              "choice_required",
+              "decision_accepted",
+              "complete",
+              "failed",
+              "cancelled",
+              "expired"
+            ],
+            "title": "Event",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Snapshot"
+          }
+        },
+        "required": [
+          "event",
+          "data"
+        ],
+        "title": "PlanEvent",
+        "type": "object"
+      },
+      "RefreshDiff": {
+        "additionalProperties": false,
+        "description": "Changed evidence, independent of any user-requested itinerary change.",
+        "properties": {
+          "previousDraftVersion": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "title": "Previousdraftversion",
+            "type": "integer"
+          },
+          "previousTotalCents": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Previoustotalcents",
+            "type": "integer"
+          },
+          "sources": {
+            "items": {
+              "enum": [
+                "nightly_room",
+                "attractions",
+                "hotels",
+                "estimates",
+                "weather"
+              ],
+              "type": "string"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "previousDraftVersion",
+          "previousTotalCents",
+          "sources"
+        ],
+        "title": "RefreshDiff",
+        "type": "object"
+      },
+      "Rules": {
+        "additionalProperties": false,
+        "properties": {
+          "pace": {
+            "default": "标准",
+            "enum": [
+              "标准",
+              "轻松",
+              "紧凑"
+            ],
+            "title": "Pace",
+            "type": "string"
+          },
+          "group": {
+            "default": "普通",
+            "enum": [
+              "普通",
+              "亲子",
+              "长者"
+            ],
+            "title": "Group",
+            "type": "string"
+          },
+          "transport": {
+            "default": "公交",
+            "enum": [
+              "公交",
+              "步行",
+              "驾车"
+            ],
+            "title": "Transport",
+            "type": "string"
+          },
+          "maxWalkKm": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "maximum": 100,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Maxwalkkm"
+          },
+          "mustVisit": {
+            "items": {
+              "maxLength": 50,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "maxItems": 12,
+            "title": "Mustvisit",
+            "type": "array"
+          },
+          "avoid": {
+            "items": {
+              "maxLength": 50,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "maxItems": 12,
+            "title": "Avoid",
+            "type": "array"
+          },
+          "continuousStay": {
+            "default": false,
+            "title": "Continuousstay",
+            "type": "boolean"
+          }
+        },
+        "title": "Rules",
+        "type": "object"
+      },
+      "SingleChange": {
+        "additionalProperties": false,
+        "properties": {
+          "direction": {
+            "enum": [
+              "lodging",
+              "tickets"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "day": {
+            "maximum": 14,
+            "minimum": 1,
+            "title": "Day",
+            "type": "integer"
+          },
+          "before": {
+            "pattern": "^[0-9]{1,19}$",
+            "title": "Before",
+            "type": "string"
+          },
+          "after": {
+            "pattern": "^[0-9]{1,19}$",
+            "title": "After",
+            "type": "string"
+          },
+          "savingsCents": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Savingscents",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "direction",
+          "day",
+          "before",
+          "after",
+          "savingsCents"
+        ],
+        "title": "SingleChange",
+        "type": "object"
+      },
+      "Snapshot": {
+        "additionalProperties": false,
+        "properties": {
+          "taskId": {
+            "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$",
+            "title": "Taskid",
+            "type": "string"
+          },
+          "workflowVersion": {
+            "const": "budget-lg-v1",
+            "title": "Workflowversion",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "QUEUED",
+              "RUNNING",
+              "WAITING_CHOICE",
+              "WAITING_FINAL",
+              "SAVING",
+              "RECONCILING",
+              "COMPLETED",
+              "FAILED",
+              "CANCELLED",
+              "EXPIRED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "enum": [
+                  "FetchCandidates",
+                  "PlanItinerary",
+                  "WeatherInquiry",
+                  "DistanceCalculation",
+                  "RecommendHotel"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "Budget",
+                  "Save"
+                ],
+                "type": "string"
+              }
+            ],
+            "title": "Stage"
+          },
+          "eventSeq": {
+            "pattern": "^(0|[1-9][0-9]{0,18})$",
+            "title": "Eventseq",
+            "type": "string"
+          },
+          "draftVersion": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Draftversion",
+            "type": "integer"
+          },
+          "revisionCount": {
+            "maximum": 2,
+            "minimum": 0,
+            "title": "Revisioncount",
+            "type": "integer"
+          },
+          "maxRevisions": {
+            "const": 2,
+            "title": "Maxrevisions",
+            "type": "integer"
+          },
+          "actions": {
+            "items": {
+              "enum": [
+                "decide",
+                "cancel"
+              ],
+              "type": "string"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "expiresAt": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expiresat"
+          },
+          "interactionId": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interactionid"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "over_budget",
+                  "limit",
+                  "no_savings",
+                  "missing",
+                  "price_changed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "refresh": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RefreshDiff"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "estimate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Estimate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/Option"
+            },
+            "maxItems": 2,
+            "title": "Options",
+            "type": "array"
+          },
+          "planId": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,19}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planid"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "maximum": 2147483647,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "taskId",
+          "workflowVersion",
+          "status",
+          "stage",
+          "eventSeq",
+          "draftVersion",
+          "revisionCount",
+          "maxRevisions",
+          "actions",
+          "expiresAt",
+          "interactionId",
+          "reason",
+          "refresh",
+          "estimate",
+          "options",
+          "planId",
+          "version"
+        ],
+        "title": "Snapshot",
+        "type": "object"
+      },
+      "SnapshotResult": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "const": 0,
+            "maximum": 0,
+            "minimum": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Snapshot"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data"
+        ],
+        "title": "SnapshotResult",
+        "type": "object"
+      },
+      "TaskList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TaskSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "pattern": "\\S",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcursor"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "title": "TaskList",
+        "type": "object"
+      },
+      "TaskSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "taskId": {
+            "pattern": "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$",
+            "title": "Taskid",
+            "type": "string"
+          },
+          "destination": {
+            "pattern": "\\S",
+            "title": "Destination",
+            "type": "string"
+          },
+          "updatedAt": {
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?Z$",
+            "title": "Updatedat",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "QUEUED",
+              "RUNNING",
+              "WAITING_CHOICE",
+              "WAITING_FINAL",
+              "SAVING",
+              "RECONCILING",
+              "COMPLETED",
+              "FAILED",
+              "CANCELLED",
+              "EXPIRED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "expiresAt": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expiresat"
+          }
+        },
+        "required": [
+          "taskId",
+          "destination",
+          "updatedAt",
+          "status",
+          "expiresAt"
+        ],
+        "title": "TaskSummary",
+        "type": "object"
+      }
+    }
+  }
+}

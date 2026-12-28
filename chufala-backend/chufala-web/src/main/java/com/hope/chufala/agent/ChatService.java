@@ -99,9 +99,10 @@ public class ChatService {
         AiEvents.record("accepted", "chat", assistantMessageId, 1, "route", model);
         SseEmitter emitter;
         Flux<String> output;
+        var request = new ChatEngine.Request(userId, conversationId, assistantMessageId,
+                model, message, files, context, System.currentTimeMillis() + 300_000, selection);
         try {
-            output = engine.stream(new ChatEngine.Request(userId, conversationId, assistantMessageId,
-                    model, message, files, context, System.currentTimeMillis() + 300_000, selection));
+            output = engine.stream(request);
             chatStreamManager.create(assistantMessageId, userId, conversationId);
             emitter = chatStreamManager.subscribe(assistantMessageId, null);
         } catch (RuntimeException ex) {
@@ -109,7 +110,7 @@ public class ChatService {
             aiConversationService.updateAssistantMessageContent(assistantMessageId, "", false);
             throw ex;
         }
-        publish(userId, token, assistantMessageId, output);
+        publish(userId, token, request, output);
         return new Session(conversationId, assistantMessageId, emitter);
     }
 
@@ -139,7 +140,26 @@ public class ChatService {
         });
     }
 
-    private void publish(Long userId, String token, String assistantMessageId, Flux<String> output) {
+    private AttractionPhotos.Gallery saveAnswer(ChatEngine.Request request, String answer) {
+        var gallery = request.photos().gallery(answer);
+        if (!gallery.photos().isEmpty()) {
+            try {
+                aiConversationService.completeWithPhotos(request.messageId(), answer + gallery.suffix(), gallery.photos());
+                return gallery;
+            } catch (RuntimeException unavailable) {
+                // 配图与终态的事务已回滚，按原来的生成中条件保存文字，不能覆盖已结束的消息。
+                log.warn("保存配图失败，改为文字回复，messageId={}", request.messageId());
+                gallery = new AttractionPhotos.Gallery(List.of(), answer.length() < 31980 ? "\n\n图片暂不可用。" : "");
+            }
+        } else if (!request.files().isEmpty()) {
+            gallery = new AttractionPhotos.Gallery(List.of(), "");
+        }
+        aiConversationService.updateAssistantMessageContent(request.messageId(), answer + gallery.suffix(), true);
+        return gallery;
+    }
+
+    private void publish(Long userId, String token, ChatEngine.Request request, Flux<String> output) {
+        String assistantMessageId = request.messageId();
         StringBuilder contentBuilder = new StringBuilder();
         long startedAt = System.currentTimeMillis();
         AtomicBoolean firstOutput = new AtomicBoolean(true);
@@ -167,6 +187,10 @@ public class ChatService {
                     aiConversationService.savePartial(assistantMessageId, contentBuilder.toString());
                     chatStreamManager.publish(assistantMessageId, "delta", content);
                 })
+                // 最后一批文字仍在排队时也可能收到停止请求，不能只依赖每秒一次的轮询。
+                .doOnComplete(() -> {
+                    if (chatStreamManager.isCancelled(assistantMessageId)) throw new CancellationException();
+                })
                 .doFinally(signal -> chatStreamManager.release(userId, token))
                 .subscribe(ignored -> {}, error -> {
                     boolean cancelled = error instanceof CancellationException;
@@ -189,9 +213,9 @@ public class ChatService {
                         log.error("发布聊天失败事件失败，messageId={}", assistantMessageId);
                     }
                 }, () -> {
+                    AttractionPhotos.Gallery selected;
                     try {
-                        aiConversationService.updateAssistantMessageContent(assistantMessageId,
-                                contentBuilder.toString(), true);
+                        selected = saveAnswer(request, contentBuilder.toString());
                     } catch (RuntimeException e) {
                         AiEvents.record("save_error", "chat", assistantMessageId, 0);
                         log.error("保存聊天回复失败，messageId={}", assistantMessageId);
@@ -207,7 +231,9 @@ public class ChatService {
                     log.info("聊天生成完成 messageId={}, elapsedMs={}",
                             assistantMessageId, System.currentTimeMillis() - startedAt);
                     try {
-                        chatStreamManager.publish(assistantMessageId, "complete", "");
+                        if (!selected.suffix().isEmpty()) chatStreamManager.publish(assistantMessageId, "delta", selected.suffix());
+                        if (selected.photos().isEmpty()) chatStreamManager.publish(assistantMessageId, "complete", "");
+                        else chatStreamManager.completeWithPhotos(request.conversationId(), assistantMessageId, selected.photos());
                     } catch (RuntimeException publishError) {
                         log.error("发布聊天完成事件失败，messageId={}", assistantMessageId);
                     }

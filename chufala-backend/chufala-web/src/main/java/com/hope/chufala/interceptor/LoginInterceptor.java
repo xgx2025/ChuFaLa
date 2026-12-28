@@ -10,7 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.servlet.AsyncHandlerInterceptor;
 
 /**
  * 登录拦截器。
@@ -23,10 +23,16 @@ import org.springframework.web.servlet.HandlerInterceptor;
  */
 @Slf4j
 @Component
-public class LoginInterceptor implements HandlerInterceptor {
+public class LoginInterceptor implements AsyncHandlerInterceptor {
 
     @Autowired
     private JwtTokenService jwtTokenUtils;
+
+    @Override
+    public void afterConcurrentHandlingStarted(@NotNull HttpServletRequest request,
+            @NotNull HttpServletResponse response, @NotNull Object handler) {
+        ThreadLocalUtils.remove();
+    }
 
     /**
      * 请求前置校验：解析并缓存登录态。
@@ -40,17 +46,26 @@ public class LoginInterceptor implements HandlerInterceptor {
     @Override
     public boolean preHandle(HttpServletRequest request, @NotNull HttpServletResponse response, @NotNull Object handler) throws Exception {
         String fullPath = request.getRequestURI();
-        log.info("实际路径：{}", fullPath);
+        boolean interactive = fullPath.startsWith(request.getContextPath() + "/agent/interactive-plans");
+        if (interactive) response.setHeader("Cache-Control", "no-store");
         String authorization = request.getHeader("Authorization");
         try{
-            log.info("通过");
+            if (authorization == null || !authorization.regionMatches(true, 0, "Bearer ", 0, 7))
+                throw new IllegalArgumentException();
             String token =authorization.substring(7).trim();
             Claims claims = jwtTokenUtils.getClaimsFromAccessToken(token);
+            if (claims.get("userId", Long.class) == null) throw new IllegalArgumentException();
             ThreadLocalUtils.set(claims);
             return true;
         }catch (Exception e){
-            log.error("未登录", e);
+            ThreadLocalUtils.remove();
             response.setStatus(401);
+            if (interactive) {
+                response.setContentType("application/json;charset=UTF-8");
+                response.getWriter().write("""
+                        {"code":401,"message":"请重新登录","data":{"reason":"unauthorized","status":null}}
+                        """);
+            }
             return false;
         }
     }

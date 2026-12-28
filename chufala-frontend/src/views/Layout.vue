@@ -98,7 +98,8 @@
         新增页面时请把 <el-backtop> 之类的浮层放进根节点内部（它们多为 fixed 定位，不影响布局）。
       -->
       <router-view v-slot="{ Component, route }">
-        <transition name="page" mode="out-in">
+        <p v-if="route.path === '/guide' && !accountReady" role="status">正在核对登录账号…</p>
+        <transition v-else :key="account" name="page" mode="out-in">
           <keep-alive include="Guide">
             <component :is="Component" :key="route.path" />
           </keep-alive>
@@ -174,7 +175,7 @@
       </div>
     </el-dialog>
 
-    <SmartAssistant v-show="$route.path !== '/guide'" />
+    <SmartAssistant v-if="accountReady" :key="account" v-show="$route.path !== '/guide'" />
   </div>
 </template>
 
@@ -193,6 +194,20 @@ import SmartAssistant from '@/components/SmartAssistant.vue';
 const scrolled = ref(false);
 const userInfoStore = useUserInfoStore();
 const tokenStore = useTokenStore();
+const accountReady = ref(!tokenStore.accessToken)
+// 账号改变时销毁整个 KeepAlive 缓存，包括暂时离开的规划页与抽屉。
+const account = computed(() => [tokenStore.session, !!tokenStore.accessToken, userInfoStore.info.id].join(':'))
+function syncLogin(event) {
+  if (event.key !== null && event.key !== 'token' && event.key !== 'userInfo') return
+  const token = JSON.parse(localStorage.getItem('token') || '{}')
+  const user = JSON.parse(localStorage.getItem('userInfo') || '{}')
+  if ((token.accessToken || '') !== tokenStore.accessToken ||
+      String(user.info?.id || '') !== String(userInfoStore.info.id || '')) {
+    // 别的标签页切换登录时，不把旧请求带到新账号。
+    accountReady.value = false
+    window.location.reload()
+  }
+}
 const geoStore = useGeoStore();
 
 // 二维码弹窗逻辑
@@ -240,6 +255,7 @@ const handleScroll = () => {
 
 onMounted(() => {
   window.addEventListener('scroll', handleScroll, { passive: true });
+  window.addEventListener('storage', syncLogin)
   handleScroll();
   if (tokenStore.accessToken) {
     getUserInfo();
@@ -252,11 +268,19 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('scroll', handleScroll);
+  window.removeEventListener('storage', syncLogin)
 });
 
 const getUserInfo = async () => {
-  const result = await getUserInfoService();
-  userInfoStore.setInfo(result.data);
+  try {
+    const result = await getUserInfoService();
+    if (result.data?.id) userInfoStore.setInfo(result.data);
+    else userInfoStore.removeInfo()
+  } catch {
+    userInfoStore.removeInfo()
+  } finally {
+    accountReady.value = true
+  }
 };
 
 const logout = () => {

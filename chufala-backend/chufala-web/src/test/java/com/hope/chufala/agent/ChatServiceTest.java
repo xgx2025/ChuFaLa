@@ -169,6 +169,19 @@ class ChatServiceTest {
     }
 
     @Test
+    void stopDuringLastDeltaDoesNotAnnounceCompletion() {
+        var chat = request();
+        doAnswer(call -> {
+            when(streams.isCancelled("2")).thenReturn(true);
+            return null;
+        }).when(streams).publish("2", "delta", "回答");
+        chats.chat(7L, chat);
+        verify(streams, timeout(5000)).publish(eq("2"), eq("cancelled"), anyString());
+        verify(conversations).cancelAssistantMessage("2", "回答");
+        verify(streams, never()).publish(eq("2"), eq("complete"), anyString());
+    }
+
+    @Test
     void overlongReplyCannotComplete() {
         var chat = request();
         when(engine.stream(any())).thenReturn(Flux.just("字".repeat(32001)));
@@ -206,7 +219,8 @@ class ChatServiceTest {
     @Test
     void failedSaveCannotAnnounceCompletion() {
         var chat = request();
-        doThrow(new IllegalStateException()).when(conversations).updateAssistantMessageContent("2", "回答", true);
+        doThrow(new IllegalStateException()).when(conversations)
+                .updateAssistantMessageContent("2", "回答\n\n暂时没有匹配到可展示的景点图片。", true);
         chats.chat(7L, chat);
         verify(streams, timeout(5000)).publish(eq("2"), eq("failed"), anyString());
         verify(streams, never()).publish(eq("2"), eq("complete"), anyString());
@@ -218,7 +232,8 @@ class ChatServiceTest {
         doThrow(new IllegalStateException()).when(streams).publish("2", "complete", "");
         chats.chat(7L, chat);
         verify(streams, timeout(5000)).release(eq(7L), anyString());
-        verify(conversations, times(1)).updateAssistantMessageContent("2", "回答", true);
+        verify(conversations, times(1)).updateAssistantMessageContent("2", "回答\n\n暂时没有匹配到可展示的景点图片。", true);
+        verify(streams).publish("2", "delta", "\n\n暂时没有匹配到可展示的景点图片。");
         verify(streams, never()).publish(eq("2"), eq("failed"), anyString());
     }
 }

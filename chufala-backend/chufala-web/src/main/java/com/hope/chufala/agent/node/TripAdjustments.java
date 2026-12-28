@@ -48,7 +48,7 @@ public class TripAdjustments {
         var trip = history.queryPlanResult(plan,user);
         if (selection.baseVersion() != null && !selection.baseVersion().equals(trip.getVersion()))
             throw new PlanConstraintException("行程已更新，请重新打开最新版并比较");
-        if (trip.getPlanning() == null || !"python-v2".equals(trip.getPlanning().workflow())
+        if (trip.getPlanning() == null || !trip.getPlanning().supportsSchedule()
                 || number < 1 || number > 14 || trip.getDayNum() == null || number > trip.getDayNum()
                 || trip.getDailySchedules() == null || trip.getDailySchedules().size() < number
                 || trip.getDailySchedules().stream().anyMatch(d -> d == null || d.getActivities() == null)

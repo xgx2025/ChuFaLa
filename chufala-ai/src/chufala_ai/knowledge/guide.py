@@ -148,6 +148,13 @@ class Guide:
         trace: dict[str, Any] | None = None,
     ) -> str | None:
         info = trace if trace is not None else {}
+        query = self.prepare(question, info)
+        if isinstance(query, tuple):
+            return await self.search(http, query, info, day)
+        return query
+
+    def prepare(self, question: str, info: dict[str, Any]) -> tuple[str, str] | str | None:
+        """Only a validated place and topic may start a search."""
         info.update(reason="bypass", searched=False)
         q = re.sub(r"[\s，,、。？！!?：:]", "", question)
         if LIVE.search(q):
@@ -175,7 +182,16 @@ class Guide:
             info["reason"] = "ambiguous"
             return MISSING
         city, attraction = places.pop()
-        place = city + attraction
+        return city + attraction, topic
+
+    async def search(
+        self,
+        http: httpx.AsyncClient,
+        query: tuple[str, str],
+        info: dict[str, Any],
+        day: date | None = None,
+    ) -> str:
+        place, topic = query
         try:
             async with asyncio.timeout(1.5):
                 info["searched"] = True

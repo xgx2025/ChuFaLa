@@ -7,6 +7,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from fixtures import SETTINGS
+from test_knowledge import CATALOG, QUESTION, search
 
 from chufala_ai.api.chat import Chat
 from chufala_ai.assistant.chat import Session
@@ -37,6 +38,33 @@ def request(**changes):
 
 def unreachable(_: httpx.Request) -> httpx.Response:
     raise AssertionError("model must not run")
+
+
+def test_knowledge_progress_is_opt_in_and_only_for_actual_search():
+    from dataclasses import replace
+
+    settings = replace(SETTINGS, knowledge_url="http://index.invalid", knowledge_catalog=CATALOG)
+    with TestClient(create_app(settings, httpx.MockTransport(search))) as client:
+
+        def events(question, headers):
+            body = request(question=question)
+            response = client.post(BASE + "stream", json=body, headers=headers)
+            frames = [json.loads(line) for line in response.iter_lines()]
+            for seq, frame in enumerate(frames, 1):
+                assert frame["sequence"] == seq
+                assert all(frame[k] == body[k] for k in ("attempt", "grant", "messageId"))
+            return [(f["type"], f["payload"]) for f in frames]
+
+        plain = events(QUESTION, AUTH)
+        assert [kind for kind, _ in plain] == ["delta", "complete"]
+        headers = {**AUTH, "X-Chat-Progress": "1"}
+        assert events(QUESTION, headers) == [
+            ("knowledge", "running"),
+            ("knowledge", "done"),
+            *plain,
+        ]
+        assert [kind for kind, _ in events("云舟馆历史", headers)] == ["delta", "complete"]
+        assert events("杭州云舟馆无障碍设施", headers)[1] == ("knowledge", "empty")
 
 
 @pytest.mark.parametrize(
