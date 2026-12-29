@@ -144,6 +144,33 @@ test('Markdown 不发起图片请求，隐藏图址表格，保留引用和普�
   assert.match(renderChatMarkdown('资料来源 [导览](https://guide.example.org/page)', false), /href="https:\/\/guide.example.org\/page" rel="noopener noreferrer nofollow"/)
   assert.match(renderChatMarkdown('| 城市 | 预算 |\n|---|---|\n| 杭州 | 100元 |', false), /<table>/)
 })
+
+test('流式和历史回复都修复句末粘连的标题，保留代码、表格单元格和负温度', () => {
+  for (const streaming of [true, false]) {
+    for (const gap of ['', ' ']) {
+      const html = renderChatMarkdown('已确认天气。' + gap + '## 张家界行程\n\n-2℃', streaming)
+      assert.match(html, /<p>已确认天气。<\/p>\s*<h2>张家界行程<\/h2>\s*<p>-2℃<\/p>/)
+    }
+    const sample = '天气。## 示例'
+    for (const text of ['~~~\n' + sample + '\n~~~', '\x60' + sample + '\x60', '| 说明 |\n|---|\n| ' + sample + ' |']) {
+      const html = renderChatMarkdown(text, streaming)
+      assert.match(html, /天气。## 示例/)
+      assert.doesNotMatch(html, /<h2>/)
+    }
+  }
+})
+
+test('表格有独立滚动区域，显式对齐优先，天气列只标记对应的表格', () => {
+  const html = renderChatMarkdown('天气 | 气温 | 价格\n:---:|---|:---\n少云 | -2℃ | 20 元\n\n地点 | 预算\n---|---\n多云 | 30 元', false)
+  assert.equal((html.match(/<div data-reply-table/g) ?? []).length, 2)
+  assert.equal((html.match(/data-weather/g) ?? []).length, 1)
+  assert.doesNotMatch(html, /style=/)
+  assert.match(html, /<td[^>]*data-align="center"[^>]*>少云<\/td>/)
+  assert.match(html, /<td data-align="right">-2℃<\/td>/)
+  assert.match(html, /<td[^>]*data-align="left">20 元<\/td>/)
+  assert.match(html, /<td>多云<\/td>/)
+})
+
 const frame = (id, name, text) => `id:${id}\nevent:${name}\ndata:${JSON.stringify(text)}\n\n`
 
 test('进度只接受本会话本消息的已知动作，去掉额外字段，忽略回退和未编号事件', async () => {
@@ -163,6 +190,78 @@ test('进度只接受本会话本消息的已知动作，去掉额外字段，�
     frame(3, 'complete', '')), reply, () => {}, new AbortController().signal)
   assert.equal(reply.progress, undefined)
   assert.equal(reply.content, JSON.stringify(valid))
+})
+
+test('查询详情独立保留，连续同类查询不可合并或覆盖先前结果', () => {
+  const parse = (steps, prior) => parseProgress(snapshot(...steps), '31', snapshot().messageId, prior)
+  const start = step('ATTRACTIONS', 'RUNNING')
+  const place = { ...step('ATTRACTIONS'), elapsedMs: 0, detail: { subject: '杭州', items: ['西湖'] } }
+  const another = { ...place, detail: { subject: '苏州', items: ['拙政园'] } }
+  const done = parse([{ ...place, detail: { ...place.detail, raw: 'secret' } }, another], [start])
+  assert.deepEqual(done, [place, another])
+  const rows = progressRows(done)
+  assert.deepEqual(rows.map(row => row.label), ['已查询杭州景点', '已查询苏州景点'])
+  assert.deepEqual(rows.map(row => row.items), [['西湖'], ['拙政园']])
+  assert.equal(rows[0].duration, '不足 1 毫秒')
+  for (const changed of [another, { ...place, elapsedMs: 10 }, step('ATTRACTIONS')]) {
+    assert.equal(parse([changed, another], done), undefined)
+  }
+  for (const items of [[], [''], ['<b>'], ['https://tracker.invalid'], ['西湖', '西湖'],
+    [true], ['景'.repeat(81)], Array.from({ length: 51 }, (_, i) => String(i))]) {
+    assert.equal(parse([{ ...place, detail: { items } }]), undefined)
+  }
+  assert.equal(parse([{ ...start, detail: place.detail }]), undefined)
+  assert.equal(parse([{ ...place, state: 'EMPTY' }]), undefined)
+  assert.equal(parse([{ ...place, elapsedMs: -1 }]), undefined)
+  for (const kind of ['ORDERS', 'QUOTE', 'PROFILE']) {
+    assert.deepEqual(parse([{ ...step(kind), detail: { items: ['secret'] } }]), [step(kind)])
+  }
+  const types = ['TRIP', 'HOTELS', 'ROOMS', 'WEATHER', 'KNOWLEDGE', 'CLOCK']
+  const actions = types.map(kind => ({ ...step(kind), detail: { items: ['示例'] } }))
+  assert.deepEqual(parse(actions), actions)
+})
+
+test('每轮公开摘要只允许追加，结束后不能重写或混入工具行', () => {
+  const parse = (steps, prior) => parseProgress(snapshot(...steps), '31', snapshot().messageId, prior)
+  const first = { kind: 'THINKING', state: 'RUNNING', topics: [], summary: '和老人同行，' }
+  const prior = parse([first])
+  const done = { ...first, state: 'DONE', summary: first.summary + '优先平路。', elapsedMs: 810 }
+  const second = { ...first, summary: '天黑后选择有照明的路段。' }
+  const updates = parse([done, { ...step('CLOCK'), summary: '忽略' }, second], prior)
+  assert.deepEqual(updates, [done, step('CLOCK'), second])
+  assert.deepEqual(progressRows(updates).map(row => row.summary), [done.summary, undefined, second.summary])
+  for (const summary of [null, undefined, '', '  ', 123, '和老人', '改写', '和老人同行，'.repeat(30)]) {
+    assert.equal(parse([{ ...first, summary }], prior), undefined)
+  }
+  assert.equal(parse([{ ...done, summary: done.summary + '改写' }], [done]), undefined)
+})
+
+test('思考主题只能追加，保留耗时与工具顺序，忽略原文和不可信字段', () => {
+  const parse = (steps, prior) => parseProgress(snapshot(...steps), '31', snapshot().messageId, prior)
+  const thinking = { kind: 'THINKING', state: 'RUNNING', topics: ['WEATHER'] }
+  const done = { ...thinking, state: 'DONE', topics: ['WEATHER', 'TIME'], elapsedMs: 1281 }
+  const first = parse([{ ...thinking, reasoning_content: 'private-example' }])
+  assert.deepEqual(first, [thinking])
+  for (const item of [
+    { ...thinking, topics: [] }, { ...thinking, topics: ['WEATHER', 'WEATHER'] },
+    { ...thinking, topics: ['WEATHER', 'constructor'] }, { ...thinking, topics: ['WEATHER', '<b>'] },
+    { ...thinking, topics: ['WEATHER', 'TIME', 'ROUTE', 'SIGHTS'] }, { ...thinking, elapsedMs: 100 },
+    { ...done, elapsedMs: -1 }, { ...done, elapsedMs: 300001 }, { ...done, elapsedMs: undefined }
+  ]) assert.equal(parse([item], first), undefined)
+  const final = parse([done, step('WEATHER'), thinking], first)
+  assert.deepEqual(final, [done, step('WEATHER'), thinking])
+  assert.equal(parse([{ ...done, elapsedMs: 1300 }], [done]), undefined)
+  assert.equal(parse([{ ...done, topics: [...done.topics, 'ROUTE'] }], [done]), undefined)
+  assert.deepEqual(parse([done, thinking], [done]), [done, thinking])
+  const interrupted = { ...thinking, state: 'UNAVAILABLE' }
+  assert.deepEqual(parse([interrupted, thinking], first), [interrupted, thinking])
+  assert.equal(parse([done, done, done]), undefined)
+  assert.deepEqual(progressRows(final)[0], progressRows([{ ...done, topics: [] }])[0])
+  assert.equal(progressRows(final)[0].label, '已完成思考 · 1.281 秒')
+  assert.equal(progressRows([{ ...done, elapsedMs: 82 }])[0].label, '已完成思考 · 82 毫秒')
+  const limit = Array.from({ length: 8 }, () => [done, step('WEATHER')]).flat()
+  assert.equal(parse([...limit, done]).length, 17)
+  assert.equal(parse([...limit, done, step('HOTELS')]), undefined)
 })
 
 test('进度续传按快照覆盖，重复及逆序不重复计数，失败与停止保留未完成状态', async t => {

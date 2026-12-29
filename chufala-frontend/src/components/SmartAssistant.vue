@@ -294,7 +294,7 @@ const handleQuickReply = (text: string) => {
   border-bottom-left-radius: 2px;
 }
 
-.message.assistant:has(.reply-photos) { width: 94%; }
+.message.assistant:has(.reply-photos, table) { width: 94%; }
 
 .message.user {
   align-self: flex-end;
@@ -303,28 +303,6 @@ const handleQuickReply = (text: string) => {
   border-bottom-right-radius: 2px;
 }
 
-
-/* Streaming Cursor */
-.streaming-cursor::after {
-  content: '';
-  display: inline-block;
-  width: 6px;
-  height: 14px;
-  background-color: var(--c-success);
-  margin-left: 2px;
-  vertical-align: middle;
-  animation: blink 1s step-end infinite;
-  border-radius: 1px;
-}
-
-.streaming-cursor :deep(p:last-child) {
-  display: inline;
-}
-
-@keyframes blink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0; }
-}
 
 .chat-input {
   padding: 10px;
@@ -415,88 +393,4 @@ const handleQuickReply = (text: string) => {
   border-color: var(--c-primary-200);
 }
 
-/* Markdown Styles */
-:deep(.markdown-body) {
-  font-size: var(--fs-body);
-  line-height: 1.5;
-  color: var(--c-ink-2);
-}
-
-:deep(.markdown-body p) {
-  margin-bottom: 8px;
-}
-
-:deep(.markdown-body p:last-child) {
-  margin-bottom: 0;
-}
-
-:deep(.markdown-body h1),
-:deep(.markdown-body h2),
-:deep(.markdown-body h3),
-:deep(.markdown-body h4) {
-  margin-top: 12px;
-  margin-bottom: 6px;
-  font-weight: 600;
-  line-height: 1.25;
-}
-
-:deep(.markdown-body ul),
-:deep(.markdown-body ol) {
-  padding-left: 18px;
-  margin-bottom: 8px;
-}
-
-:deep(.markdown-body li) {
-  margin-bottom: 2px;
-}
-
-:deep(.markdown-body strong) {
-  font-weight: 600;
-  color: var(--c-ink);
-}
-
-:deep(.markdown-body code) {
-  padding: 0.2em 0.4em;
-  margin: 0;
-  font-size: 85%;
-  background-color: rgba(27,31,35,0.05);
-  border-radius: 3px;
-  font-family: monospace;
-}
-
-:deep(.markdown-body pre) {
-  padding: 10px;
-  overflow: auto;
-  font-size: 85%;
-  line-height: 1.45;
-  background-color: var(--c-bg-sub);
-  border-radius: 3px;
-  margin-bottom: 8px;
-}
-
-:deep(.markdown-body pre code) {
-  padding: 0;
-  margin: 0;
-  font-size: 100%;
-  word-break: normal;
-  white-space: pre;
-  background: transparent;
-  border: 0;
-}
-
-:deep(.markdown-body blockquote) {
-  padding: 0 1em;
-  color: var(--c-ink-3);
-  border-left: 0.25em solid var(--c-line);
-  margin: 0 0 8px 0;
-}
-
-:deep(.markdown-body a) {
-  color: var(--c-primary-600);
-  text-decoration: none;
-}
-
-:deep(.markdown-body a:hover) {
-  text-decoration: underline;
-}
 </style>

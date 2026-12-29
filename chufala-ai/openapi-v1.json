@@ -340,6 +340,54 @@
               ],
               "title": "X-Chat-Progress"
             }
+          },
+          {
+            "name": "X-Chat-Thinking",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Chat-Thinking"
+            }
+          },
+          {
+            "name": "X-Chat-Summary",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Chat-Summary"
+            }
+          },
+          {
+            "name": "X-Chat-Details",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Chat-Details"
+            }
           }
         ],
         "requestBody": {
@@ -1223,6 +1271,7 @@
               "delta",
               "toolCall",
               "knowledge",
+              "thinking",
               "complete",
               "failed"
             ],
@@ -1235,6 +1284,12 @@
               },
               {
                 "$ref": "#/components/schemas/ToolCall"
+              },
+              {
+                "$ref": "#/components/schemas/Thinking"
+              },
+              {
+                "$ref": "#/components/schemas/KnowledgeHit"
               }
             ],
             "title": "Payload"
@@ -1409,6 +1464,42 @@
           "rating"
         ],
         "title": "Hotel"
+      },
+      "KnowledgeHit": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "done",
+            "title": "Status",
+            "default": "done"
+          },
+          "attraction": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 2,
+            "title": "Attraction"
+          },
+          "topic": {
+            "type": "string",
+            "maxLength": 12,
+            "minLength": 1,
+            "title": "Topic"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 2,
+            "title": "Source"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "attraction",
+          "topic",
+          "source"
+        ],
+        "title": "KnowledgeHit"
       },
       "Plan": {
         "properties": {
@@ -1692,6 +1783,62 @@
           "missing"
         ],
         "title": "Stays"
+      },
+      "Thinking": {
+        "properties": {
+          "topics": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "ROUTE",
+                "TRANSIT",
+                "TIME",
+                "BUDGET",
+                "LODGING",
+                "SIGHTS",
+                "WEATHER",
+                "FOOD",
+                "PACKING",
+                "TICKETS"
+              ]
+            },
+            "type": "array",
+            "maxItems": 3,
+            "title": "Topics"
+          },
+          "elapsedMs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 300000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elapsedms"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 150,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "topics"
+        ],
+        "title": "Thinking"
       },
       "TimedRoutes": {
         "properties": {

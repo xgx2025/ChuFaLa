@@ -9,9 +9,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hope.chufala.infra.stream.ChatStreamManager;
 import com.hope.chufala.model.vo.ChatProgress;
+import com.hope.chufala.model.vo.ChatProgress.Detail;
 import com.hope.chufala.model.vo.ChatProgress.Kind;
 import com.hope.chufala.model.vo.ChatProgress.State;
 import com.hope.chufala.model.vo.ChatProgress.Step;
+import com.hope.chufala.model.vo.ChatProgress.Topic;
 import com.hope.chufala.model.entity.UploadedFile;
 import com.hope.chufala.service.IAiConversationService;
 import java.net.http.HttpClient;
@@ -92,7 +94,7 @@ public class PythonChatEngine implements ChatEngine {
                     var card = adjustments.propose(request.userId(), Long.parseLong(request.messageId()), request.selection(), day);
                     if (streams.isCancelled(request.messageId())) throw new CancellationException();
                     streams.publish(request.messageId(),"tripProposal",json.writeValueAsString(card));
-                    progress.finish(State.DONE);
+                    progress.finish(State.DONE, ChatStepDetails.proposal(card.diff()));
                     return "我按你说的雨天情况拟了第" + day + "天上午的替换方案。请核对差异，确认前不会改变行程。";
                 } catch (PlanConstraintException reason) {
                     progress.finish(State.EMPTY);
@@ -106,6 +108,8 @@ public class PythonChatEngine implements ChatEngine {
                 if (run.started || !transientError(error) || request.deadlineMs() - System.currentTimeMillis() < 1000) {
                     return Flux.error(error);
                 }
+                // 思考摘要不算作正文或工具调用，仍可在首段前按原规则重试一次。
+                if (run.progress.isThinking()) run.progress.finish(State.UNAVAILABLE);
                 return run.attempt(2);
             }).onErrorResume(InvalidForecast.class, ignored -> Flux.empty()),
                     () -> AiEvents.record("degraded", "chat", request.messageId(), 0, "reason", "unverified"));
@@ -181,17 +185,80 @@ public class PythonChatEngine implements ChatEngine {
     private final class Progress {
         final Request request;
         final List<Step> steps = new ArrayList<>();
+        long startedAt;
 
         Progress(Request request) { this.request = request; }
 
         void start(Kind kind) {
+            startedAt = System.nanoTime();
             steps.add(new Step(kind, State.RUNNING));
             publish();
         }
 
         void finish(State state) {
+            finish(state, null);
+        }
+
+        void finish(State state, Detail detail) {
             int last = steps.size() - 1;
-            steps.set(last, new Step(steps.get(last).kind(), state));
+            var step = steps.get(last);
+            Integer elapsed = step.kind() == Kind.THINKING ? null
+                    : (int) Math.min(300000, (System.nanoTime() - startedAt) / 1_000_000);
+            steps.set(last, new Step(step.kind(), state, step.topics(), elapsed, step.summary(), detail));
+            publish();
+        }
+
+        void finishTool(JsonNode args, String value) {
+            if (value == null) {
+                finish(State.EMPTY);
+                return;
+            }
+            try {
+                var data = json.readTree(value);
+                State state = toolState(data);
+                Kind kind = steps.get(steps.size() - 1).kind();
+                finish(state, state == State.DONE ? ChatStepDetails.tool(kind, args, data) : null);
+            } catch (java.io.IOException ignored) {
+                finish(State.UNAVAILABLE);
+            }
+        }
+
+        boolean isThinking() {
+            if (steps.isEmpty()) return false;
+            var last = steps.get(steps.size() - 1);
+            return last.kind() == Kind.THINKING && last.state() == State.RUNNING;
+        }
+
+        // 同一轮的公开说明和主题只可追加。未协商摘要的旧服务仍可只给主题和耗时。
+        void thinking(JsonNode payload) {
+            var items = payload.path("topics");
+            var elapsed = payload.path("elapsedMs");
+            if (!items.isArray() || items.size() > 3 || !(elapsed.isNull()
+                    || elapsed.isInt() && elapsed.intValue() >= 0 && elapsed.intValue() <= 300000)) {
+                throw new ProviderFailure();
+            }
+            var topics = new ArrayList<Topic>();
+            for (var item : items) {
+                var topic = Topic.valueOf(item.asText());
+                if (topics.contains(topic)) throw new ProviderFailure();
+                topics.add(topic);
+            }
+            String summary = payload.path("summary").textValue();
+            if (payload.hasNonNull("summary") && (summary == null || summary.isBlank()
+                    || summary.codePointCount(0, summary.length()) > 150)) throw new ProviderFailure();
+            var step = new Step(Kind.THINKING, elapsed.isNull() ? State.RUNNING : State.DONE,
+                    List.copyOf(topics), elapsed.isNull() ? null : elapsed.intValue(), summary, null);
+            if (isThinking()) {
+                int last = steps.size() - 1;
+                var previous = steps.get(last);
+                int size = previous.topics().size();
+                if (topics.size() < size || !topics.subList(0, size).equals(previous.topics())
+                        || previous.summary() != null && (summary == null || !summary.startsWith(previous.summary()))
+                        || previous.equals(step)) throw new ProviderFailure();
+                steps.set(last, step);
+            } else {
+                steps.add(step);
+            }
             publish();
         }
 
@@ -214,18 +281,12 @@ public class PythonChatEngine implements ChatEngine {
         };
     }
 
-    private State toolState(String value) {
-        if (value == null) return State.EMPTY;
-        try {
-            var data = json.readTree(value);
-            if (data.has("error")) return State.UNAVAILABLE;
-            if (data.isNull() || data.isArray() && data.isEmpty()
-                    || data.path("rooms").isArray() && data.path("rooms").isEmpty()
-                    || data.path("orders").isArray() && data.path("orders").isEmpty()) return State.EMPTY;
-            return State.DONE;
-        } catch (java.io.IOException ignored) {
-            return State.UNAVAILABLE;
-        }
+    private static State toolState(JsonNode data) {
+        if (data == null || data.isMissingNode() || data.has("error")) return State.UNAVAILABLE;
+        if (data.isNull() || data.isArray() && data.isEmpty()
+                || data.path("rooms").isArray() && data.path("rooms").isEmpty()
+                || data.path("orders").isArray() && data.path("orders").isEmpty()) return State.EMPTY;
+        return State.DONE;
     }
 
     private final class Run {
@@ -272,6 +333,9 @@ public class PythonChatEngine implements ChatEngine {
                 log.info("chat_run messageId={} attempt={} model={} promptVersion=chat-v4", key.messageId(), number, request.model());
                 AiEvents.record("attempt", "chat", key.messageId(), number, "route", request.model());
                 return bound.post().uri("/stream").header("X-Chat-Progress", "1")
+                        .header("X-Chat-Thinking", "1")
+                        .header("X-Chat-Summary", "1")
+                        .header("X-Chat-Details", "1")
                         .accept(MediaType.APPLICATION_NDJSON).bodyValue(body)
                         .retrieve().bodyToFlux(JsonNode.class)
                         .publishOn(Schedulers.boundedElastic(), 8)
@@ -293,6 +357,7 @@ public class PythonChatEngine implements ChatEngine {
             private volatile boolean complete;
             private boolean answered;
             private boolean searching;
+            private boolean canThink = true;
             private final WebClient bound;
             Events(Execution key, WebClient bound) { this.key = key; this.bound = bound; }
 
@@ -309,13 +374,25 @@ public class PythonChatEngine implements ChatEngine {
                 var payload = event.path("payload");
                 String type = event.path("type").asText();
                 if (searching && !"knowledge".equals(type) && !"failed".equals(type)) throw new ProviderFailure();
+                if (progress.isThinking() && !"thinking".equals(type) && !"failed".equals(type)) throw new ProviderFailure();
                 return switch (type) {
+                    case "thinking" -> {
+                        checkActive();
+                        if (!canThink) throw new ProviderFailure();
+                        progress.thinking(payload);
+                        canThink = progress.isThinking();
+                        yield Mono.empty();
+                    }
                     case "knowledge" -> {
                         checkActive();
-                        if (!started && "running".equals(payload.textValue()) && request.files().isEmpty()) {
+                        if (!started && sequence == 1 && "running".equals(payload.textValue()) && request.files().isEmpty()) {
+                            canThink = false;
                             started = true;
                             searching = true;
                             progress.start(Kind.KNOWLEDGE);
+                        } else if (searching && "done".equals(payload.path("status").textValue())) {
+                            progress.finish(State.DONE, ChatStepDetails.knowledge(payload));
+                            searching = false;
                         } else if (searching) {
                             progress.finish(switch (payload.asText()) {
                                 case "done" -> State.DONE;
@@ -328,6 +405,7 @@ public class PythonChatEngine implements ChatEngine {
                         yield Mono.empty();
                     }
                     case "delta" -> {
+                        canThink = false;
                         started = true;
                         if (!payload.isTextual() || payload.textValue().isEmpty()
                                 || (output += payload.textValue().length()) > 32000) {
@@ -338,6 +416,7 @@ public class PythonChatEngine implements ChatEngine {
                         yield Mono.just(payload.textValue());
                     }
                     case "toolCall" -> {
+                        canThink = true;
                         started = true;
                         answered = false;
                         yield invoke(payload, key, bound);
@@ -407,7 +486,7 @@ public class PythonChatEngine implements ChatEngine {
                         "index", calls.size(), "status", outcome, "elapsedMs", (System.nanoTime() - startedAt) / 1_000_000);
             }
             checkActive();
-            if (kind != null) progress.finish(toolState(value));
+            if (kind != null) progress.finishTool(args, value);
             return signal(bound, "/result", new Result(key.messageId(), key.attempt(), key.grant(), id,
                     value == null ? "null" : value), key)
                     .doOnError(e -> log.warn("chat_failure messageId={} attempt={} stage=tool_result",

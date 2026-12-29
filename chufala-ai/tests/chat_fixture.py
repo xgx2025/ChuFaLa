@@ -49,8 +49,19 @@ def tool(name: str, args: dict[str, Any]):
 
 
 async def chat_provider(request: httpx.Request, scenario: str):
-    calls[scenario] += 1
     body = json.loads(request.content)
+    if body.get("thinking") == {"type": "disabled"}:
+        assert scenario == "苏州四月一日天气适合步行吗？"
+        assert "private-example" not in str(body) and "合成晴" not in str(body)
+        context = json.loads(body["messages"][1]["content"])
+        if context["刚执行的查询类别"]:
+            assert context["刚执行的查询类别"] == ["天气"]
+            assert context["上一段说明"] == "步行时间较长，雨天要留出避雨的余地。"
+            first, last = "若天气晴朗，", "沿河走也要注意防晒。"
+        else:
+            first, last = "步行时间较长，", "雨天要留出避雨的余地。"
+        return httpx.Response(200, content=frame({"content": first}) + completion(last).content)
+    calls[scenario] += 1
     names = {item["function"]["name"] for item in body["tools"]}
     assert len(names) == len(body["tools"])
     for item in body["tools"]:
@@ -105,6 +116,22 @@ async def chat_provider(request: httpx.Request, scenario: str):
     if scenario == "会员问答":
         assert body["model"] == "deepseek-flash"
         return completion("会员回复")
+    if scenario == "苏州四月一日天气适合步行吗？":
+        assert body["model"] == "deepseek-flash"
+        if messages[-1]["role"] != "tool":
+            return httpx.Response(
+                200,
+                content=frame({"reasoning_content": "private-example 天"})
+                + frame({"reasoning_content": "气"})
+                + tool("getCityForecast", {"city": "苏州"}).content,
+            )
+        assert messages[-2]["reasoning_content"] == "private-example 天气"
+        assert json.loads(messages[-1]["content"])[0]["daytime"] == "合成晴"
+        return httpx.Response(
+            200,
+            content=frame({"reasoning_content": "步行路线"})
+            + completion("合成晴，适合步行。").content,
+        )
     if scenario == "恢复":
         assert [m["content"] for m in messages[1:]] == [
             "重试",
@@ -245,6 +272,10 @@ def chat_stream(body: dict[str, Any]):
             }
         ],
         "空白完成": [{**first, "payload": "  \n"}, last],
+        "非法思考摘要": [
+            {**first, "type": "thinking", "payload": {"topics": ["private-example"], "elapsedMs": 1}},
+            last,
+        ],
         "工具后空完成": [
             first,
             {
@@ -307,6 +338,8 @@ def verify_chat(stopped: bool):
             "第二账号": 1,
             "春天出门踏青，给我两条随身物品建议，限五十字。": 1,
             "会员问答": 1,
+            "苏州四月一日天气适合步行吗？": 2,
+            "非法思考摘要": 1,
             "恢复": 1,
             "缺终态": 1,
             "未知工具": 1,

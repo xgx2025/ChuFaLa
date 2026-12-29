@@ -44,7 +44,7 @@ export function placePhotos(body: HTMLElement, photos: ChatPhoto[]): PhotoGroup[
     br.remove()
     p.after(continuation)
   }
-  const blocks = [...body.querySelectorAll<HTMLElement>('p, li, h1, h2, h3, h4, h5, h6, table')]
+  const blocks = [...body.querySelectorAll<HTMLElement>('p, li, h1, h2, h3, h4, h5, h6, [data-reply-table]')]
   const anchors = new Map<HTMLElement, ChatPhoto[]>()
   for (const photo of photos) {
     const anchor = description(blocks, photo.name, names) ?? body

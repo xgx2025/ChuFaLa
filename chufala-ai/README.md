@@ -51,6 +51,11 @@ Java 使用 `AI_INTERNAL_URL` 和 `AI_INTERNAL_TOKEN`。Python 聊天与规划�
 
 - `/internal/v1/chat/stream` 按行发送 NDJSON。每行带执行身份、从 1 递增的 `sequence`、`type` 及 `payload`。默认类型为 delta、toolCall、complete、failed。收到 toolCall 后由调用方 Java 执行受限回调。模型不能发布报价卡。
 - Java 可在此请求中带 `X-Chat-Progress: 1`。只有真正开始资料检索才会返回 `knowledge`，依次发送 `running` 和 `done`、`empty`、`unavailable` 三者之一。检索关闭、跳过或未匹配到唯一景点时不发。旧 Java 不传此头，旧 Python 会忽略此头。
+- 同时带 `X-Chat-Details: 1` 时，检索命中会把结束载荷从字符串 `done` 扩展为对象，包含 `status=done`、`attraction`、`topic` 和 `source`。信息来自经过校验的知识库条目，只展示正文实际引用的资料。未命中、不可用和旧客户端仍使用原有字符串。这里未调用互联网搜索服务。
+- Java 另传 `X-Chat-Thinking: 1` 时，模型在正文或工具调用前返回非空的独立思考片段才会触发 `thinking`。每轮发送的 `topics` 按关键词出现顺序列出最多三个旅行主题，可能为空。开始时 `elapsedMs` 为 null，出现新主题时更新快照，首段正文或工具调用到达时给出这一轮的毫秒数。主题仅表示提及，不能用来确认天气、价格或订单状态。无此请求头时保持原有事件集。
+- 同时传入 `X-Chat-Summary: 1` 时，符合条件的思考轮次会向同一模型额外请求一次公开摘要，DeepSeek 的摘要请求关闭深度思考。输入限本轮问题、上一段公开摘要和允许展示的查询类别。成功核对时间后只补充“上午”“夜间”等时段。摘要请求不含历史、行程快照、工具参数、原始结果或思考原文。
+- 可选的 `thinking.payload.summary` 是截至当前的完整文本，最多 150 个字符，后续快照只追加内容。客户端按同一轮覆盖展示。每次摘要请求最多生成 200 个 token，可能增加费用和延迟，单次等候最多 6 秒，计入该轮耗时。图片、订单等敏感问题及过短问题会跳过。超时、过滤或失败时保留已发送的部分和主题，继续生成正文。
+- 同一次回答调用工具后，Python 按 [DeepSeek 思考模式说明](https://api-docs.deepseek.com/guides/thinking_mode/)向原模型回传本轮的 `reasoning_content`。原文只用于本次工具续答，不进入 Java 事件、聊天记录或日志。
 - `/internal/v1/chat/result` 按同一身份和 `toolCallId` 交还一次工具结果。已停止、重复或无等待者返回 409。工具结构化金额以分计。旧行程摘要中的元有显式单位。
 - `/internal/v1/chat/stop` 通知停止在途处理，已关闭的执行标记保留 310 秒。上游接收后的请求可能仍会产生费用。流中断时以 Java 的生成状态为准，Python 不重做模型或工具请求。
 
@@ -115,3 +120,5 @@ uv run pytest
 使用 JDK 21 和 Maven。杭州选点样例现通过完整工作流入口验证。模拟模型只存在于测试脚本中。
 
 按 [隔离测试说明](../chufala-backend/REGRESSION.md#复现) 配置专用本机 MySQL 与 Redis 后，执行 `uv run python tests/replay.py --workflow` 运行规划故障回放。只用可清空的专用实例，测试会扫描活动任务并在随机测试库内建表，结束后移除该库。执行 `uv run python tests/replay.py --chat` 做 [聊天与工具回放](../chufala-backend/M7.md)，同样需要隔离实例。各项回放均可加 `-o` 让 Maven 离线运行。
+
+真实聊天验收需同样的隔离服务，并在进程环境设置 `DEEPSEEK_API_KEY`。显式执行 `uv run python tests/replay.py --deepseek` 会向 DeepSeek 官方服务提出一条苏州一日游问题，验证思考摘要、景点和天气查询。景点和天气使用隔离样例，不代表实时预报。此模式最多发送六次付费模型请求，即使 Maven 离线也需要联网。公开聊天事件及相对时间保存在 `chufala-backend/chufala-web/target/deepseek-preview.json`。普通 `--chat` 仅使用模拟模型。

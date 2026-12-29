@@ -9,7 +9,9 @@ from typing import Any
 
 import httpx
 
-from chufala_ai.api.chat import Chat, Event, ToolCall
+from chufala_ai.api.chat import Chat, Event, KnowledgeHit, Thinking, ToolCall
+from chufala_ai.assistant.brief import lookup_label, stream_brief
+from chufala_ai.assistant.thinking import ThinkingSummary
 from chufala_ai.core.settings import Settings
 from chufala_ai.knowledge.guide import Guide
 from chufala_ai.telemetry import Invocation, event
@@ -55,8 +57,20 @@ class Unavailable(Exception):
 
 
 class Session:
-    def __init__(self, chat: Chat, guide: Guide | None = None, *, progress: bool = False):
+    def __init__(
+        self,
+        chat: Chat,
+        guide: Guide | None = None,
+        *,
+        progress: bool = False,
+        thinking: bool = False,
+        summaries: bool = False,
+        details: bool = False,
+    ):
         self.progress = progress
+        self.thinking = thinking
+        self.summaries = summaries
+        self.details = details
         self.guide = guide
         self.chat = chat
         self.pending: dict[str, asyncio.Future[str]] = {}
@@ -71,7 +85,7 @@ class Session:
         if self.worker:
             self.worker.cancel()
 
-    def event(self, kind: Any, payload: str | ToolCall) -> str:
+    def event(self, kind: Any, payload: str | ToolCall | Thinking | KnowledgeHit) -> str:
         self.sequence += 1
         return (
             Event(
@@ -81,7 +95,11 @@ class Session:
                 sequence=self.sequence,
                 type=kind,
                 payload=payload,
-            ).model_dump_json()
+            ).model_dump_json(
+                exclude={"payload": {"summary"}}
+                if isinstance(payload, Thinking) and payload.summary is None
+                else None
+            )
             + "\n"
         )
 
@@ -159,7 +177,17 @@ class Session:
                     status = {"hit": "done", "rejected": "empty"}.get(
                         trace["reason"], "unavailable"
                     )
-                    yield self.event("knowledge", status)
+                    # Read only the selected, verified catalog entry, never raw index hits.
+                    if self.details and status == "done":
+                        note = self.guide.notes[trace["noteId"]]
+                        yield self.event(
+                            "knowledge",
+                            KnowledgeHit(
+                                attraction=note.attraction, topic=note.topic, source=note.source
+                            ),
+                        )
+                    else:
+                        yield self.event("knowledge", status)
             else:
                 answer = query
             event(
@@ -185,6 +213,8 @@ class Session:
         tools = {t.name: {"type": "function", "function": t.model_dump()} for t in chat.tools}
         output = 0
         seen: set[str] = set()
+        previous_brief = ""
+        lookups: list[str | None] = []
         while True:
             self.remaining()
             body = {
@@ -197,6 +227,11 @@ class Session:
             fragments: dict[int, dict[str, str]] = {}
             finish = ""
             text = ""
+            thinking = ThinkingSummary() if self.thinking else None
+            brief = None
+            # DeepSeek requires this field when resuming a tool call in the same turn.
+            # Keep it in the provider conversation only, never in public deltas or logs.
+            continuation: list[str] = []
             invocation = Invocation(
                 "chat",
                 chat.messageId,
@@ -236,6 +271,29 @@ class Session:
                             raise ValueError("data after finish")
                         finish = choice.get("finish_reason") or ""
                         delta = choice.get("delta") or {}
+                        part_text = delta.get("reasoning_content")
+                        if chat.model == "deepseek" and tools and isinstance(part_text, str):
+                            continuation.append(part_text)
+                        if thinking and (snapshot := thinking.observe(delta)):
+                            snapshot.summary = brief or None
+                            yield self.event("thinking", snapshot)
+                            # Start only on an actual provider signal. Keep public notes separate
+                            # from both the main answer and the tool continuation.
+                            if self.summaries and brief is None and snapshot.elapsedMs is None:
+                                brief = ""
+                                async for note in stream_brief(
+                                    http,
+                                    settings,
+                                    chat,
+                                    len(self.tokens) + 1,
+                                    lookups,
+                                    previous_brief,
+                                    self.remaining(),
+                                ):
+                                    if note != brief:
+                                        brief = note
+                                        snapshot.summary = note
+                                        yield self.event("thinking", snapshot)
                         if content := delta.get("content"):
                             invocation.content()
                             output += len(content)
@@ -289,10 +347,13 @@ class Session:
                     raise ValueError("invalid call")
                 seen.add(call.toolCallId)
                 calls.append(call)
+            previous_brief = brief or previous_brief
+            lookups = []
             history.append(
                 {
                     "role": "assistant",
                     "content": text or None,
+                    **({"reasoning_content": "".join(continuation)} if continuation else {}),
                     "tool_calls": [
                         {
                             "id": c.toolCallId,
@@ -325,4 +386,6 @@ class Session:
                     )
                 finally:
                     self.pending.pop(call.toolCallId, None)
+                if self.summaries:
+                    lookups.append(lookup_label(call.name, result))
                 history.append({"role": "tool", "tool_call_id": call.toolCallId, "content": result})

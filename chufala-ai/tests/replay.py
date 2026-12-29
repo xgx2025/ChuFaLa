@@ -1,4 +1,4 @@
-"""Run Java against loopback FastAPI with fixtures, local Qwen or read-only knowledge."""
+"""Run Java against loopback FastAPI with fixtures or an explicitly selected live service."""
 
 import argparse
 import asyncio
@@ -156,8 +156,39 @@ async def wait_for_model():
     return {"ready": True}
 
 
+class DeepSeekOnly(httpx.AsyncHTTPTransport):
+    """Keep the paid smoke test limited to one synthetic conversation."""
+
+    remaining = 6
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if (
+            str(request.url) != "https://api.deepseek.com/v1/chat/completions"
+            or body.get("model") != "deepseek-flash"
+            or self.remaining <= 0
+        ):
+            raise RuntimeError("unexpected provider request")
+        self.remaining -= 1
+        body.setdefault("max_tokens", 1200)
+        return await super().handle_async_request(
+            httpx.Request(
+                "POST",
+                request.url,
+                headers={"Authorization": request.headers["Authorization"]},
+                json=body,
+                extensions=request.extensions,
+            )
+        )
+
+
 async def run(
-    offline: bool, workflow: bool, chat: bool, local_qwen: bool = False, knowledge: bool = False
+    offline: bool,
+    workflow: bool,
+    chat: bool,
+    local_qwen: bool = False,
+    knowledge: bool = False,
+    deepseek: bool = False,
 ) -> None:
     if not all(os.environ.get(k) for k in ("CHUFALA_TEST_MYSQL_PORT", "CHUFALA_TEST_REDIS_PORT")):
         raise RuntimeError("replay requires isolated MySQL and Redis ports")
@@ -175,6 +206,14 @@ async def run(
             for k, v in os.environ.items()
             if not k.startswith(("AI_", "DEEPSEEK_", "DOUBAO_", "CHUFALA_TEST_REVIEWED_CASES"))
         }
+        java_env.pop("CHUFALA_TEST_DEEPSEEK_PREVIEW", None)
+        if deepseek:
+            key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
+            if not key:
+                raise RuntimeError("--deepseek requires DEEPSEEK_API_KEY")
+            target = create_app(replace(SETTINGS, model_key=key), DeepSeekOnly(trust_env=False))
+            suite = "ChatReplayIT#deepSeekPreview"
+            java_env["CHUFALA_TEST_DEEPSEEK_PREVIEW"] = "1"
         if knowledge:
             settings = configuration()
             target = create_app(settings, SearchOnly(settings.knowledge_url))
@@ -252,7 +291,12 @@ if __name__ == "__main__":
     )
     mode.add_argument("--local-qwen", action="store_true", help="real loopback Qwen, synthetic DB")
     mode.add_argument(
+        "--deepseek", action="store_true", help="paid DeepSeek smoke test, synthetic DB"
+    )
+    mode.add_argument(
         "--knowledge", action="store_true", help="read-only Milvus, disposable MySQL and Redis"
     )
     args = parser.parse_args()
-    asyncio.run(run(args.offline, args.workflow, args.chat, args.local_qwen, args.knowledge))
+    asyncio.run(
+        run(args.offline, args.workflow, args.chat, args.local_qwen, args.knowledge, args.deepseek)
+    )

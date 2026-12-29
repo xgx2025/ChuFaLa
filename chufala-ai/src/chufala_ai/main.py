@@ -208,6 +208,9 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
         auth: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
         owner: Annotated[str | None, Header(alias="X-AI-Owner")] = None,
         progress: Annotated[str | None, Header(alias="X-Chat-Progress")] = None,
+        thinking: Annotated[str | None, Header(alias="X-Chat-Thinking")] = None,
+        summaries: Annotated[str | None, Header(alias="X-Chat-Summary")] = None,
+        details: Annotated[str | None, Header(alias="X-Chat-Details")] = None,
     ):
         if not authorized(auth):
             return JSONResponse({"error": "unauthorized"}, 401)
@@ -220,7 +223,14 @@ def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = 
             settings.chat_provider(payload.model)
         except ValueError:
             return JSONResponse({"error": "not_configured"}, 503)
-        session = chats[key] = Session(payload, app.state.guide, progress=progress == "1")
+        session = chats[key] = Session(
+            payload,
+            app.state.guide,
+            progress=progress == "1",
+            thinking=thinking == "1",
+            summaries=summaries == "1",
+            details=details == "1",
+        )
 
         async def lines():
             try:

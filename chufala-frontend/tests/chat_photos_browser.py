@@ -352,6 +352,11 @@ def check(browser, server, width, widget):
     finish(run, PHOTOS[1:4])
     expect(body.locator("p + div .reply-photos img")).to_have_count(3)
     expect(body.locator("figcaption")).to_have_text(PLACES[1:4])
+    run = send("用表格对比袁家界和天子山，附上配图")
+    run.text(3, "| 景点 | 看点 |\n|---|---|\n| 袁家界 | 石柱 |\n| 天子山 | 峰林 |\n\n建议上午出发。")
+    finish(run, PHOTOS[1:3])
+    expect(body.locator("[data-reply-table] + div .reply-photos img")).to_have_count(2)
+    expect(body.locator("[data-reply-table] img")).to_have_count(0)
     assert not errors and not forbidden and not server.unexpected, (errors, forbidden, server.unexpected)
     ctx.close()
 

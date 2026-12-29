@@ -49,7 +49,7 @@ import static org.springframework.test.util.ReflectionTestUtils.setField;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-/** Run only through tests/replay.py --chat with a loopback provider and disposable services. */
+/** Run through tests/replay.py with a loopback AI service and disposable databases. */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ChatReplayIT {
     private final String url = "http://127.0.0.1:" + Integer.parseInt(System.getenv("CHUFALA_TEST_AI_PORT"));
@@ -297,6 +297,11 @@ class ChatReplayIT {
         String events = finish(reply, "complete");
         int terminal = events.indexOf("event:complete");
         assertTrue(events.contains("ATTRACTIONS") && events.contains("DONE"));
+        var places = conversations.getConversationById(Long.valueOf(reply.session()), owner)
+                .get(1).getProgress().steps().get(0);
+        assertEquals("张家界", places.detail().subject());
+        assertEquals(List.of("金鞭溪", "天子山", "张家界国家森林公园", "袁家界"), places.detail().items());
+        assertTrue(places.elapsedMs() >= 0);
         assertFalse(events.substring(0, terminal).contains("aliyuncs") || events.contains("tracker.invalid"));
         String data = events.substring(terminal).lines().filter(s -> s.startsWith("data:")).findFirst().orElseThrow();
         var snapshot = json.readTree(json.readTree(data.substring(5)).textValue());
@@ -410,6 +415,10 @@ class ChatReplayIT {
         assertEquals(events.substring(events.indexOf("id:2\n")),replay);
         var list = conversations.getConversationById(Long.valueOf(conversation),owner);
         var card = list.get(list.size()-1).getProposal();
+        var plan = list.get(list.size()-1).getProgress().steps().get(0);
+        assertEquals(ChatProgress.Kind.TRIP, plan.kind());
+        assertEquals("第 2 天", plan.detail().subject());
+        assertEquals("丝绸博物馆", plan.detail().items().get(0));
         assertEquals("PENDING",card.status());
         assertEquals("茶园",card.diff().before().stops().get(0).name());
         assertEquals("丝绸博物馆",card.diff().after().stops().get(0).name());
@@ -781,6 +790,99 @@ class ChatReplayIT {
         return checks;
     }
 
+    @TestFactory
+    List<DynamicTest> deepSeekPreview() {
+        if (!"1".equals(System.getenv("CHUFALA_TEST_DEEPSEEK_PREVIEW"))) return List.of();
+        return List.of(DynamicTest.dynamicTest("DeepSeek streaming summaries", this::capturePreview));
+    }
+
+    private void capturePreview() throws Exception {
+        String question = "我想带爸妈去苏州玩一天，老人不能爬坡。请先按城市查询苏州景点和天气预报，"
+                + "再结合预报选两处，安排一条轻松的路线。百字以内，不配图。";
+        var rows = new ArrayList<AttractionInfoVO>();
+        for (var name : List.of("拙政园", "苏州博物馆", "平江路", "虎丘", "留园", "山塘街")) {
+            var row = new AttractionInfoVO();
+            row.setId(String.valueOf(rows.size() + 1));
+            row.setName(name);
+            rows.add(row);
+        }
+        when(attractions.queryAttractionByCity("苏州")).thenReturn(rows);
+        when(users.isVipUser(owner)).thenReturn(true);
+        long start = System.nanoTime();
+        var res = mvc.perform(post("/agent/chat").contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsBytes(Map.of("message", question, "model", "deepseek"))))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        var reply = new Reply(res.getHeader("X-Message-Id"), res.getHeader("X-Conversation-Id"), res);
+        var frames = new ArrayList<Map<String, Object>>();
+        int seen = 0;
+        for (int i = 0; i < 2400; i++) {
+            streams.deliverPendingEvents();
+            String events = reply.events();
+            if (events.length() > seen) {
+                frames.add(Map.of("ms", (System.nanoTime() - start) / 1_000_000, "sse", events.substring(seen)));
+                seen = events.length();
+            }
+            if (events.contains("event:complete") || events.contains("event:failed")) break;
+            Thread.sleep(35);
+        }
+        assertTrue(reply.events().contains("event:complete"));
+        assertFalse(reply.events().contains("reasoning_content"));
+        var answer = conversations.getConversationById(Long.valueOf(reply.session()), owner).get(1);
+        Files.writeString(Path.of("target/deepseek-preview.json"), json.writeValueAsString(Map.of(
+                "question", question, "messageId", reply.id(), "conversationId", reply.session(),
+                "frames", frames, "content", answer.getContent(), "progress", answer.getProgress())));
+        var steps = answer.getProgress().steps();
+        assertTrue(steps.stream().anyMatch(step -> step.kind() == ChatProgress.Kind.ATTRACTIONS
+                && step.detail() != null && step.detail().items().contains("拙政园")));
+        assertTrue(steps.stream().anyMatch(step -> step.kind() == ChatProgress.Kind.WEATHER
+                && step.detail() != null && step.detail().items().get(0).contains("合成晴")));
+        assertTrue(steps.stream().filter(step -> step.summary() != null).count() >= 2);
+    }
+
+    @Test
+    void thinkingIsSeparateFromAnswerAndReplaysWithTools() throws Exception {
+        when(users.isVipUser(owner)).thenReturn(true);
+        Reply reply;
+        try {
+            var res = mvc.perform(post("/agent/chat").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"message\":\"苏州四月一日天气适合步行吗？\",\"model\":\"deepseek\"}"))
+                    .andExpect(status().isOk()).andReturn().getResponse();
+            reply = new Reply(res.getHeader("X-Message-Id"), res.getHeader("X-Conversation-Id"), res);
+        } finally {
+            when(users.isVipUser(owner)).thenReturn(false);
+        }
+        var events = finish(reply, "complete");
+        assertFalse(events.contains("private-example") || events.contains("reasoning_content"));
+        assertTrue(events.indexOf("THINKING") < events.indexOf("WEATHER"));
+        assertTrue(events.indexOf("TRANSIT") < events.indexOf("event:delta"));
+        var replay = mvc.perform(get(reply.path()).header("Last-Event-ID", "2"))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertEquals(events.substring(events.indexOf("id:3\n")), replay);
+        var messages = conversations.getConversationById(Long.valueOf(reply.session()), owner);
+        var answer = messages.get(1);
+        assertTrue(answer.getContent().startsWith("合成晴，适合步行。"));
+        assertFalse(ChatContext.from(messages, "").toString().contains("private-example"));
+        var steps = answer.getProgress().steps();
+        assertEquals(List.of("THINKING", "WEATHER", "THINKING"),
+                steps.stream().map(step -> step.kind().name()).toList());
+        assertTrue(steps.stream().allMatch(step -> step.state().name().equals("DONE")));
+        assertEquals("[WEATHER]", steps.get(0).topics().toString());
+        assertNull(steps.get(0).detail());
+        assertEquals("苏州", steps.get(1).detail().subject());
+        assertEquals(List.of("4月1日 合成晴 15～20℃"), steps.get(1).detail().items());
+        assertEquals("[TRANSIT, ROUTE]", steps.get(2).topics().toString());
+        assertEquals("步行时间较长，雨天要留出避雨的余地。", steps.get(0).summary());
+        assertEquals("若天气晴朗，沿河走也要注意防晒。", steps.get(2).summary());
+        assertTrue(events.contains("步行时间较长，\\\""));
+        assertTrue(events.contains("若天气晴朗，\\\""));
+        assertFalse(ChatContext.from(messages, "").toString().contains("沿河走"));
+        assertFalse(answer.getContent().contains("沿河走"));
+        assertTrue(steps.get(2).elapsedMs() >= 0);
+        assertTrue(streams.recentProgress(owner + 1, Long.valueOf(reply.session()), List.of(reply.id())).isEmpty());
+        var rejected = run("非法思考摘要", "failed");
+        assertFalse(rejected.contains("private-example") || rejected.contains("event:progress"));
+    }
+
     @Test
     void sourcesAndLiveLookupsAreSeparate() throws Exception {
         if ("1".equals(System.getenv("CHUFALA_TEST_KNOWLEDGE_OFF"))) {
@@ -815,6 +917,8 @@ class ChatReplayIT {
         assertEquals(1, progress.steps().size());
         assertEquals("KNOWLEDGE", progress.steps().get(0).kind().name());
         assertEquals("DONE", progress.steps().get(0).state().name());
+        assertEquals("云舟馆建筑特色", progress.steps().get(0).detail().subject());
+        assertEquals(List.of("合成展馆导览第六页"), progress.steps().get(0).detail().items());
         assertTrue(streams.recentProgress(owner+1, Long.valueOf(reply.session()), List.of(reply.id())).isEmpty());
         assertTrue(streams.recentProgress(owner, 0L, List.of(reply.id())).isEmpty());
         assertRetained("chat:stream:" + reply.id());

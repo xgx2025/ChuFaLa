@@ -62,7 +62,34 @@ class ToolResult(ChatExecution):
     result: str = Field(max_length=100000)
 
 
+Topic = Literal[
+    "ROUTE",
+    "TRANSIT",
+    "TIME",
+    "BUDGET",
+    "LODGING",
+    "SIGHTS",
+    "WEATHER",
+    "FOOD",
+    "PACKING",
+    "TICKETS",
+]
+
+
+class Thinking(Contract):
+    topics: list[Topic] = Field(max_length=3)
+    elapsedMs: int | None = Field(default=None, ge=0, le=300000)
+    summary: str | None = Field(default=None, min_length=1, max_length=150)
+
+
+class KnowledgeHit(Contract):
+    status: Literal["done"] = "done"
+    attraction: str = Field(min_length=2, max_length=40)
+    topic: str = Field(min_length=1, max_length=12)
+    source: str = Field(min_length=2, max_length=80)
+
+
 class Event(ChatExecution):
     sequence: int = Field(ge=1)
-    type: Literal["delta", "toolCall", "knowledge", "complete", "failed"]
-    payload: str | ToolCall
+    type: Literal["delta", "toolCall", "knowledge", "thinking", "complete", "failed"]
+    payload: str | ToolCall | Thinking | KnowledgeHit
